@@ -1,0 +1,35 @@
+import { expect, it } from 'vitest'
+import { TaskWrites } from '../../src/main/agents/task-writes'
+
+it('two shared holds coexist; an exclusive request waits; a later shared request waits behind it; when both shared release the exclusive is held on its next request', () => {
+  const writes = new TaskWrites()
+  expect(writes.request('task', 'a', 'shared', false)).toBe('held')
+  expect(writes.request('task', 'b', 'shared', true)).toBe('held')
+  expect(writes.request('task', 'front', 'exclusive', true)).toBe('waiting')
+  expect(writes.request('task', 'c', 'shared', true)).toBe('waiting')
+  expect(writes.exclusiveHolder('task')).toBeNull()
+  writes.release('task', 'a')
+  expect(writes.request('task', 'front', 'exclusive', true)).toBe('waiting')
+  writes.release('task', 'b')
+  expect(writes.request('task', 'c', 'shared', false)).toBe('waiting')
+  expect(writes.request('task', 'front', 'exclusive', false)).toBe('held')
+  expect(writes.exclusiveHolder('task')).toBe('front')
+  expect(writes.request('task', 'front', 'exclusive', true)).toBe('held')
+  expect(writes.request('task-b', 'd', 'exclusive', false)).toBe('held')
+  writes.release('task', 'front')
+  expect(writes.request('task', 'c', 'shared', false)).toBe('held')
+  expect(writes.request('task', 'front', 'exclusive', false)).toBe('waiting')
+  expect(writes.holders('task')).toEqual(['c', 'front'])
+})
+
+it('exclusive with othersBusy waits; release drops a waiting request and the next head is served', () => {
+  const writes = new TaskWrites()
+  expect(writes.request('task', 'front', 'exclusive', true)).toBe('waiting')
+  expect(writes.request('task', 'main', 'shared', false)).toBe('waiting')
+  writes.release('task', 'front')
+  expect(writes.request('task', 'main', 'shared', false)).toBe('held')
+  writes.release('task', 'main')
+  expect(writes.holders('task')).toEqual([])
+  expect(writes.request('task', 'main', 'shared', false)).toBe('held')
+  expect(writes.holders('task')).toEqual(['main'])
+})

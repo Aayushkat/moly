@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+const { appendFileSync, existsSync } = require('node:fs')
+const { join } = require('node:path')
+
+const env = process.env
+const argv = process.argv.slice(2)
+if (env.STUB_LOG) {
+  const {
+    CLAUDE_CONFIG_DIR,
+    CODEX_HOME,
+    GH_CONFIG_DIR,
+    GH_TOKEN,
+    GIT_CONFIG_GLOBAL,
+    GH_PROMPT_DISABLED,
+    CLAUDE_CODE_OAUTH_REFRESH_TOKEN,
+    CODEX_ACCESS_TOKEN,
+    DISABLE_AUTOUPDATER
+  } = env
+  appendFileSync(
+    env.STUB_LOG,
+    `${JSON.stringify({ argv, CLAUDE_CONFIG_DIR, CODEX_HOME, GH_CONFIG_DIR, GH_TOKEN, GIT_CONFIG_GLOBAL, GH_PROMPT_DISABLED, CLAUDE_CODE_OAUTH_REFRESH_TOKEN, CODEX_ACCESS_TOKEN, DISABLE_AUTOUPDATER })}\n`
+  )
+}
+
+if (argv.join(' ') === 'login') {
+  import('./sign-in.mjs').then(({ default: login }) => login('codex'))
+  return
+}
+
+if (argv.join(' ') === 'login status') {
+  if (existsSync(join(env.CODEX_HOME ?? '', '.stub-logged-in'))) {
+    process.stdout.write('Logged in using ChatGPT\n')
+    process.exit(0)
+  }
+  process.stderr.write('Not logged in\n')
+  process.exit(1)
+}
+process.stderr.write(`stub codex: unsupported arguments: ${argv.join(' ')}\n`)
+process.exit(2)

@@ -1,0 +1,41 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.14.4, pytest-9.0.3, pluggy-1.6.0 -- /opt/homebrew/opt/python@3.14/bin/python3.14
+rootdir: /tmp/sample
+collecting ... collected 7 items
+
+tests/test_board.py::test_counts_columns FAILED                          [ 14%]
+tests/test_board.py::test_keeps_order PASSED                             [ 28%]
+tests/test_board.py::test_drags_card SKIPPED (not yet)                   [ 42%]
+tests/test_board.py::test_parses[1] PASSED                               [ 57%]
+tests/test_board.py::test_parses[a b] FAILED                             [ 71%]
+tests/test_queue.py::test_takes_first PASSED                             [ 85%]
+tests/test_queue.py::test_skips_held PASSED                              [100%]
+
+=================================== FAILURES ===================================
+_____________________________ test_counts_columns ______________________________
+
+    def test_counts_columns():
+>       assert len(["todo", "doing"]) == 3
+E       AssertionError: assert 2 == 3
+E        +  where 2 = len(['todo', 'doing'])
+
+tests/test_board.py:5: AssertionError
+_______________________________ test_parses[a b] _______________________________
+
+text = 'a b'
+
+    @pytest.mark.parametrize("text", ["1", "a b"])
+    def test_parses(text):
+>       assert text.isdigit()
+E       AssertionError: assert False
+E        +  where False = <built-in method isdigit of str object at 0x10a96b900>()
+E        +    where <built-in method isdigit of str object at 0x10a96b900> = 'a b'.isdigit
+
+tests/test_board.py:19: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_board.py::test_counts_columns - AssertionError: assert 2 == 3
+ +  where 2 = len(['todo', 'doing'])
+FAILED tests/test_board.py::test_parses[a b] - AssertionError: assert False
+ +  where False = <built-in method isdigit of str object at 0x10a96b900>()
+ +    where <built-in method isdigit of str object at 0x10a96b900> = 'a b'.isdigit
+==================== 2 failed, 4 passed, 1 skipped in 0.01s ====================

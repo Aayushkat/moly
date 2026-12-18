@@ -1,0 +1,551 @@
+import type { Translation } from '../t'
+import type { KeysOf } from '../groups'
+
+export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
+  resumeNotice: {
+    continued: {
+      one: '{count} sesión continuó {reason}',
+      many: '{count} sesiones continuaron {reason}'
+    },
+    restart: 'tras un reinicio',
+    connection: 'al volver la conexión',
+    sleep: 'tras la suspensión',
+    process: 'tras una interrupción del agente',
+    view: 'Ver',
+    hide: 'Ocultar',
+    close: 'Descartar aviso de continuación'
+  },
+  preview: {
+    desktop: 'Escritorio',
+    tablet: 'Tableta',
+    phone: 'Teléfono',
+    devices: 'Tamaño del dispositivo',
+    openInBrowser: 'Abrir en el navegador',
+    moreActions: 'Más acciones de vista previa',
+    scheme: 'Esquema de color de la página',
+    schemeHint:
+      'Sustituye las media queries de CSS. No cubre hojas de estilo de otros orígenes, iframes ni listeners de media queries creados antes del cambio.',
+    schemeSystem: 'Sistema',
+    schemeLight: 'Claro',
+    schemeDark: 'Oscuro',
+    schemeFailed: 'No se pudo aplicar el esquema de color a esta página',
+    schemeUnreadable: 'La página respondió de forma inesperada al cambio de esquema de color',
+    browserUrlRefused: 'En el navegador solo se abren páginas http y https',
+    deviceClamped: '{device} necesita {width} px; ensancha el panel o usa Ventana completa',
+    empty: 'Ninguna página abierta',
+    emptyHint:
+      'Cuando un agente inicie un servidor de desarrollo, su dirección aparecerá en la barra de arriba.',
+    suggestHint: 'El servidor de desarrollo está en {url}.',
+    title: 'Vista previa',
+    url: 'URL de la vista previa',
+    back: 'Atrás',
+    forward: 'Adelante',
+    reload: 'Recargar',
+    close: 'Cerrar vista previa',
+    full: 'Ventana completa',
+    restore: 'Volver al panel',
+    separate: 'Ventana aparte',
+    detached: 'Abierta en una ventana aparte',
+    dock: 'Traer de vuelta',
+    driven: 'La controla {label}',
+    openUrl: 'Abrir {url}',
+    resize: 'Cambiar tamaño de la vista previa',
+    invalidUrl: 'En la vista previa solo se abren páginas http, https y about:',
+    captureFailed: 'Falló la captura de la vista previa: la página no generó ningún fotograma',
+    loadFailed: 'No se pudo cargar la página de la vista previa',
+    downloadBlocked: '{filename} es una descarga, y la vista previa no guarda archivos',
+    hostUnavailable: 'La ventana de vista previa no está disponible',
+    pageTimeout: 'La página no respondió a tiempo'
+  },
+  directEdit: {
+    notFound: 'No se encontró el elemento en el código fuente',
+    ambiguous: 'Más de un elemento del código fuente coincide con este',
+    ambiguousClass: 'No se sabe qué clase define esta propiedad',
+    unparsable: 'No se pudo analizar el archivo fuente',
+    dynamic: 'El elemento tiene atributos o contenido dinámicos',
+    shared: 'Componente compartido {component}, {places} lugares',
+    sharedUnknown: 'No se pudo saber si {component} es compartido',
+    notInTheme: 'El valor elegido está fuera del tema del proyecto',
+    inlineOverride: 'Un estilo en línea sustituye esta propiedad',
+    conflict: 'Una clase de un lado concreto choca con este cambio',
+    summary: {
+      one: 'Cambia {count} elemento generado por esta línea',
+      many: 'Cambia {count} elementos generados por esta línea'
+    },
+    unavailable:
+      'Elige un solo elemento con una línea de código verificada para editarlo directamente',
+    pickAgain: 'La página cambió desde que elegiste el elemento. Elígelo de nuevo.',
+    pinGone: 'Se quitó la marca. Marca el elemento de nuevo para editarlo.',
+    stale: '{file} cambió desde que elegiste el elemento. Elígelo de nuevo.',
+    undoChanged: '{file} cambió después de la edición, así que Deshacer lo sobrescribiría.',
+    notText: '{file} no es texto UTF-8, así que no se puede editar directamente',
+    noHotReload:
+      'Aún no se ha visto una recarga en caliente. Recarga la vista previa para comprobar la edición.',
+    nothingToApply: 'Primero elige un valor del tema para aplicarlo',
+    nothingToSend: 'Solo se envía al agente una edición que no se puede escribir',
+    nothingToUndo: 'No hay ninguna edición que deshacer'
+  },
+  compact: {
+    alreadyCompacting: 'Esta sesión ya está compactando.',
+    missingFile: 'No se encontró el archivo de traspaso',
+    freshContext: 'Contexto nuevo · mismo worktree, misma cuenta',
+    recoveredFresh: 'No se pudo cargar el historial de la sesión. Se continuó en una sesión nueva.',
+    historyUnavailable: 'No se pudo cargar el historial de esta sesión: {message}',
+    compacting: 'Compactando…',
+    more: 'Otras formas de compactar',
+    menuLabel: 'Liberar contexto · {agent} al',
+    fresh: 'Traspaso a una sesión nueva',
+    savedStopped: 'Compactación detenida. El traspaso está guardado en {file}.',
+    nativeInterrupted: 'La compactación no terminó. Se continúa con el traspaso guardado.',
+    nativeFailed: 'Falló la compactación: {message}. Se continúa con el traspaso guardado.',
+    smartHint: '{agent} escribe un traspaso, compacta y continúa en la misma sesión.',
+    freshHint:
+      '{agent} escribe un archivo de traspaso y continúa en una sesión nueva en este worktree, con la misma cuenta',
+    recommended: 'Recomendado',
+    nativeHint: '{agent} resume dentro de la misma sesión; pueden perderse detalles.',
+    contents:
+      'Objetivo, decisiones, estado actual, archivos tocados, hecho y pendiente, próximos pasos, preguntas abiertas, cómo verificar',
+    file: 'Archivo de traspaso',
+    fileHelp: 'Lo escribe el agente antes de compactar o de pasar a una sesión nueva.',
+    kept: 'Se guarda con la sesión.',
+    openNext: 'Abrir la sesión más reciente',
+    openHistory: 'Abrir sesión archivada de {agent}',
+    fallback: 'No se pudo escribir un traspaso; se usó el /compact propio de {agent}.',
+    recovered:
+      'No se pudo cargar el historial de la sesión. Se continuó en una sesión nueva con el traspaso guardado.',
+    invalidFile: 'No es un archivo de traspaso',
+    readOnly: 'Esta sesión es historial de solo lectura.',
+    native: '/compact propio del agente',
+    handover: 'Traspaso del worktree',
+    view: 'Ver',
+    save: 'Guardar'
+  },
+  history: {
+    mergePending:
+      '{count} archivos del historial chocaron con el historial compartido; las copias de esta cuenta se guardan en las carpetas .moly-merge-pending de {path}',
+    differentDisks: 'La carpeta de cuentas y el historial compartido están en discos distintos',
+    wrongLink: '{dir} está enlazado a {target}, no a {sharedDir}',
+    failed:
+      'Falló el uso compartido del historial: {message}. Se cancelará el cambio a esta cuenta.',
+    unshared: 'El historial de {label} no está compartido',
+    notShareable: 'Windows no puede enlazar carpetas en una unidad de red ({path})'
+  },
+  permissionModes: {
+    ask: {
+      name: 'Pedir aprobación',
+      description: 'Pregunta antes, salvo para leer y lo ya permitido',
+      claude:
+        'Pregunta antes de cada edición y de cada comando que sus reglas de permisos no permiten. Los comandos que sabe que solo leen, como ls, se ejecutan sin preguntar.',
+      codex:
+        'Ejecuta los comandos en un sandbox de solo lectura, así que leer no pide permiso, en cualquier parte del disco. Pregunta antes de cada edición, de cada comando que escribe, de los commits de git y del uso de la red.',
+      grok: 'Pregunta antes de cada edición de archivo y de cada comando. Las lecturas se ejecutan sin preguntar: Grok no tiene ningún ajuste para pedirlas.'
+    },
+    'accept-edits': {
+      name: 'Aceptar ediciones',
+      description: 'Acepta ediciones sin preguntar; las demás acciones siguen sus reglas',
+      claude:
+        'Acepta sin preguntar las ediciones de archivos, y comandos de archivos como mkdir, mv y rm, en el worktree. Los demás comandos siguen sus reglas de permisos.',
+      codex:
+        'Ejecuta ediciones y comandos sin preguntar mientras solo escriban en el worktree o en carpetas temporales. Pregunta antes de escribir en otro sitio, commits de git incluidos, y antes de usar la red.',
+      grok: 'Acepta sin preguntar las ediciones de archivos en la carpeta del worktree. Pregunta antes de cada comando. Las lecturas se ejecutan sin preguntar.'
+    },
+    'approve-for-me': {
+      name: 'Aprobar por mí',
+      description:
+        'El revisor del agente decide la mayoría de solicitudes; Codex puede rendirse ante comandos de red bloqueados',
+      claude:
+        'El revisor de Claude aprueba o bloquea cada acción que pediría permiso, y te pregunta cuando no puede decidir. Donde Claude no puede revisar, la sesión funciona con Aceptar ediciones y explica por qué.',
+      codex:
+        'Ejecuta ediciones y comandos en el worktree y en carpetas temporales sin revisión. La revisión automática de Codex decide las solicitudes para ir más allá, como un commit; unas pocas aún pueden llegarte. Codex puede rendirse ante comandos que el sandbox bloquea, incluidos los de red, en lugar de enviarlos a revisión. Acceso total deja ejecutar comandos de red, en el mismo sandbox.',
+      grok: 'Grok no tiene revisor, así que la sesión funciona con Aceptar ediciones.'
+    },
+    full: {
+      name: 'Acceso total',
+      description: 'Nunca pregunta antes de ediciones ni comandos',
+      claude:
+        'Ejecuta cada edición y cada comando sin preguntar. Moly Lab también aprueba las pocas solicitudes de permiso que Claude aún plantea.',
+      codex:
+        'Nunca pregunta. Las ediciones y los comandos se ejecutan en un sandbox que solo escribe en el worktree y en carpetas temporales, con acceso a la red.',
+      grok: 'Moly Lab aprueba cada solicitud que plantea Grok: comandos y ediciones en cualquier parte del disco.'
+    }
+  },
+  chatText: {
+    notice: 'Texto del chat {size}%',
+    invalid: 'El tamaño del texto del chat debe ir de {min}% a {max}% en pasos de {step}%.'
+  },
+  status: {
+    agentWorking: 'Agente trabajando',
+    backgroundTasks: {
+      one: '{count} tarea en segundo plano en curso',
+      many: '{count} tareas en segundo plano en curso'
+    },
+    waiting: 'Te necesita',
+    error: 'Error',
+    paused: 'En pausa',
+    done: 'Hecho',
+    running: 'En curso',
+    queued: 'En cola',
+    idle: 'Sin actividad',
+    info: 'Información',
+    warning: 'Advertencia'
+  },
+  newSession: {
+    title: 'Nueva sesión en “{task}”',
+    separator: '·'
+  },
+  queue: {
+    title: 'En cola',
+    label: 'Prompts en cola',
+    edit: 'Editar prompt en cola',
+    delete: 'Eliminar prompt en cola',
+    up: 'Subir prompt',
+    down: 'Bajar prompt',
+    drag: 'Arrastra para reordenar el prompt',
+    sendNow: 'Enviar ya',
+    messageHint: 'Espera tu próximo mensaje',
+    steer: 'Dirigir',
+    steerHint:
+      'Enviar al turno en curso. Claude actúa de inmediato: detiene su paso actual y pasa la herramienta en ejecución a segundo plano, salvo si hay una solicitud de permiso abierta.',
+    save: 'Guardar',
+    continue: 'Reanudar tras la interrupción',
+    spawn: 'Worktree ayudante',
+    handoff: 'Traspaso'
+  },
+  chat: {
+    find: {
+      label: 'Buscar en el chat',
+      count: '{current} de {total}',
+      none: 'Sin coincidencias',
+      previous: 'Coincidencia anterior',
+      next: 'Coincidencia siguiente',
+      close: 'Cerrar búsqueda'
+    },
+    fold: {
+      earlier: { one: 'Antes · {count} mensaje', many: 'Antes · {count} mensajes' },
+      fold: 'Plegar',
+      clickToFold: 'Haz clic para plegar',
+      range: '{from} – {to}',
+      yesterday: 'Ayer',
+      events: { one: '{count} evento', many: '{count} eventos' },
+      messages: { one: '{count} mensaje', many: '{count} mensajes' },
+      stuck: {
+        one: '{count} se atascó en verificaciones',
+        many: '{count} se atascaron en verificaciones'
+      }
+    },
+    archivedBar: 'Esta sesión está archivada.',
+    failed: {
+      title: 'No se pudo mostrar este chat',
+      body: 'El resto de Moly sigue funcionando. Moly no abrirá este chat por sí solo tras reiniciar.',
+      close: 'Cerrar este chat'
+    },
+    waitingForConnection: 'Esperando conexión',
+    connectionRestored: 'Conexión restablecida. El trabajo continuó automáticamente.',
+    liveThinking: '{agent} está pensando…',
+    liveWriting: 'Escribiendo una respuesta…',
+    liveCompacting: 'Compactando…',
+    liveSwitching: 'Cambiando a {account}…',
+    liveTool: 'Ejecutando: {title}',
+    reconnecting: 'Reconectando…',
+    starting: '{agent} se está iniciando…',
+    openImage: 'Abrir imagen',
+    image: 'Imagen',
+    openVideo: 'Abrir video en grande',
+    video: 'Video',
+    audio: 'Audio',
+    media: {
+      kind: { image: 'la imagen', video: 'el video', audio: 'el clip de audio' },
+      loading: 'Cargando {kind}…',
+      failed: 'No se pudo descargar {kind}.',
+      tooLarge: 'Moly no puede guardar {kind}: es demasiado grande.',
+      refused: 'Moly solo descarga de Higgsfield, así que no cargó {kind}.',
+      unplayable: 'Aquí no se puede mostrar {kind}.'
+    },
+    copyCode: 'Copiar código',
+    copyCodeFailed: 'No se pudo copiar el código',
+    highlightFailed: 'No se pudo resaltar el código',
+    fileLinkMissing: 'El archivo enlazado no existe',
+    openLinkFailed: 'No se pudo abrir el enlace en tu navegador',
+    permissionsFallback:
+      '{agent} no puede usar {wanted}: {reason}. Esta sesión funciona con {mode}. {modeLine}',
+    permissionsReasonModel: 'este modelo no lo admite',
+    permissionsReasonUnlisted: 'no se ofrece en esta sesión',
+    permissionsReasonGrok: 'no tiene revisor propio',
+    permissionsNextTurn: '{agent} pasa a {mode} cuando termine el turno actual.',
+    compactStopped: 'Compactación inteligente detenida',
+    compactFailed: 'Falló la compactación inteligente',
+    compactFallback: 'Compactación inteligente · ejecutando el /compact propio de {agent}…',
+    handoverWriting: 'Compactación inteligente · escribiendo el traspaso…',
+    handoverWritten: 'Traspaso escrito',
+    openNewSession: 'Abrir la sesión nueva',
+    continuedHereLine: 'Trabajo continuado en el worktree',
+    addedContextLine: 'Moly Lab añadió una nota a tu mensaje',
+    continuedLine: 'Continuación de la sesión anterior',
+    restartedLine: 'Moly Lab se reinició y pidió continuar',
+    reopenedLine: 'Moly Lab se volvió a abrir y pidió continuar',
+    switchedLine: 'Moly Lab cambió de cuenta y pidió continuar',
+    limitResetLine: 'El límite se restableció y Moly Lab pidió continuar',
+    askedToContinueLine: 'Moly Lab pidió continuar',
+    waitMovedOnLine: 'Un elemento te espera, así que Moly Lab pidió seguir adelante',
+    handoffRequestedLine: 'Moly Lab pidió un traspaso',
+    transferRequestedLine: 'Moly Lab pasó el trabajo a este agente',
+    adapterNotice: '{title}: {description}',
+    tasksStopped: {
+      one: 'Detuviste {count} tarea en segundo plano',
+      many: 'Detuviste {count} tareas en segundo plano'
+    },
+    tasksStoppedByAccountSwitch: {
+      one: 'Moly Lab detuvo {count} tarea en segundo plano para cambiar de cuenta',
+      many: 'Moly Lab detuvo {count} tareas en segundo plano para cambiar de cuenta'
+    },
+    tasksStoppedByRestart: {
+      one: 'Moly Lab se reinició y detuvo {count} tarea en segundo plano',
+      many: 'Moly Lab se reinició y detuvo {count} tareas en segundo plano'
+    },
+    backgroundStopped: 'Se detuvo: {work}',
+    stoppedFromSession: 'Se detuvo desde la sesión “{name}”',
+    viewHandover: 'Ver traspaso',
+    compactingLine: '{agent} está compactando su contexto.',
+    compactLine: 'Se pidió a {agent} un traspaso para que el trabajo continúe.',
+    appPrompt: 'envió esto para continuar el trabajo en el worktree',
+    handoffAppPrompt: 'envió esto para pedir un traspaso',
+    transferAppPrompt: 'envió esto para pasar el trabajo a este agente',
+    transcript: 'Conversación',
+    copyReply: 'Copiar',
+    giveToOrchestrator: 'Dar al orquestador',
+    givenToOrchestrator: 'Entregado al orquestador',
+    turnDuration: 'tardó {duration}',
+    messageDate: '{day} {month}, {time}',
+    you: 'Tú',
+    askedAbout: 'Preguntaste por “{name}”',
+    thinking: 'Pensando',
+    fromSession: 'De',
+    queuedMessage: '{label} · {text}',
+    sessionPreview: '· {text}',
+    railSender: 'De {sender}',
+    railPlace: '{index} de {count}',
+    toolInterrupted: 'Interrumpido',
+    steps: { one: '{count} paso', many: '{count} pasos' },
+    stepsSummary: '{steps} · {duration}',
+    composerLabel: 'Mensaje',
+    skillMenu: 'Habilidades',
+    skillMenuNone: 'Aquí no hay habilidades activadas.',
+    skillMenuOpen: 'Abrir este lugar en Habilidades',
+    placeholder: 'Responder a {agent}',
+    denyPlaceholder: 'Escribe para decirle a {agent} por qué lo deniegas',
+    send: 'Enviar',
+    stop: 'Detener',
+    anotherAgent:
+      '{name} también trabaja en la carpeta de este worktree y puede cambiar los mismos archivos.',
+    errorTitle: 'Sesión detenida',
+    notStartedTitle: '{agent} no se inició',
+    copyPath: 'Copiar ruta',
+    mcpSkipped: '{name}: {reason} — servidor no iniciado',
+    isolationRefused:
+      'Se rechazó “{title}”: toca archivos de acceso o el Llavero, que esta sesión no puede usar',
+    outputTruncated: '… salida anterior truncada',
+    imagesHidden: '{count} sin mostrar (tipo no admitido o tamaño excesivo)'
+  },
+  session: {
+    defaultName: 'Nueva sesión',
+    rename: 'Renombrar sesión',
+    nameField: 'Nombre de la sesión',
+    clearName: 'Borrar nombre',
+    nameTooLong: 'El nombre de una sesión puede tener como máximo {max} caracteres',
+    nameUnreadable:
+      'El nombre de una sesión no puede contener caracteres de control ni de dirección del texto'
+  },
+  header: {
+    copied: 'Copiado',
+    copyFailed: 'No se pudo copiar. Inténtalo de nuevo.',
+    context: 'Contexto',
+    noContext: '—',
+    percent: '{percent}%',
+    compact: 'Compactación inteligente',
+    acpSession: 'Sesión ACP {id}',
+    restart: 'Reiniciar sesión',
+    restartTitle: 'Los ajustes cambiaron desde que empezó esta sesión',
+    signInWait: 'Esperando el inicio de sesión'
+  },
+  permission: {
+    label: 'Solicitud de permiso',
+    title: '{agent} pide permiso',
+    runTitle: '{agent} quiere ejecutar un comando',
+    sessionAgent: '{session} ({agent})',
+    helperTitle: 'El ayudante {helper} pide permiso',
+    helperRunTitle: 'El ayudante {helper} quiere ejecutar un comando',
+    prompt: '$',
+    allow: 'Permitir',
+    allowKey: 'A',
+    alwaysAllow: {
+      claude: 'Permitir siempre {title} en este proyecto',
+      codex: 'Permitir siempre {title} en todas las sesiones de Codex',
+      grok: 'Permitir siempre {title} en todas las sesiones de Grok'
+    },
+    alwaysAllowPlain: {
+      claude: 'Permitir siempre en este proyecto',
+      codex: 'Permitir siempre en todas las sesiones de Codex',
+      grok: 'Permitir siempre en todas las sesiones de Grok'
+    },
+    deny: 'Denegar',
+    denyKey: 'D',
+    hint: 'o escribe para decirle a {agent} por qué',
+    spaceMode: '{space} usa {mode}',
+    spaceModeRunning: 'esta sesión funciona con {running}',
+    change: 'Cambiar',
+    thisSpace: 'Este espacio'
+  },
+  model: {
+    label: 'Modelo y esfuerzo',
+    search: 'Buscar modelos',
+    noMatch: 'Ningún modelo coincide',
+    effort: 'Esfuerzo',
+    fast: 'Modo rápido'
+  },
+  quickReplies: {
+    secretRestart: 'El agente hizo una pregunta secreta que debe volver a hacerse.',
+    elsewhere: '¿Otra cosa? Escríbela abajo',
+    hint: '↑↓ para moverte · Esc para contraer',
+    collapse: 'Contraer pregunta',
+    summary: {
+      one: '{agent} pregunta · {count} opción',
+      many: '{agent} pregunta · {count} opciones'
+    },
+    preparing: 'Preparando respuestas',
+    recommended: 'Recomendada',
+    secretAnswer: 'Tu próximo mensaje responde a esta pregunta y no se guarda en el historial.',
+    stale: 'Esta pregunta ya no espera respuesta.',
+    submit: 'Enviar {count}',
+    submitNone: 'Enviar'
+  },
+  images: {
+    attach: 'Adjuntar imágenes',
+    remove: 'Quitar imagen',
+    thumbnail: 'Imagen adjunta',
+    chip: 'Imagen #{number}',
+    number: '#{number}',
+    preparing: 'Preparando imagen',
+    count: { one: '{count} imagen', many: '{count} imágenes' },
+    converting: 'Espera a que las imágenes estén listas y luego envía.',
+    unsupportedType: 'Solo se pueden adjuntar imágenes PNG, JPEG, GIF y WebP.',
+    unreadable: 'No se pudo leer esta imagen.',
+    sourceTooLarge:
+      'Esta imagen es demasiado grande para adjuntarla (más de 32 MB o 32 megapíxeles).',
+    tooLarge:
+      'Esta imagen sigue siendo demasiado grande tras reducirla. Recórtala y adjúntala de nuevo.',
+    gifTooLarge:
+      'Los GIF se envían sin cambios, así que deben medir como máximo 2000 px por lado y 3,75 MB.',
+    tooMany: 'Un mensaje puede llevar como máximo 20 imágenes.',
+    messageTooLarge: 'Estas imágenes suman más de 20 MB. Quita algunas y luego envía.',
+    notKept:
+      'No se guardaron las imágenes del prompt fallido. Adjúntalas de nuevo para reintentar.',
+    offer: {
+      title: 'Captura de pantalla en el portapapeles',
+      size: '{width} × {height} px',
+      attach: 'Adjuntar',
+      dismiss: 'No ofrecer esta captura'
+    }
+  },
+  frontend: {
+    toggle: 'Frontend',
+    title: 'Marcas del frontend',
+    select: 'Seleccionar',
+    selectHint:
+      'Un clic marca un elemento. Mayús+clic añade a la última marca, Mayús+arrastrar marca un área, ↑↓ eligen el padre o el hijo, Enter marca, Esc sale.',
+    empty:
+      'Aún no hay marcas. Activa Seleccionar para hacer clic en un elemento o Mayús+arrastrar un área, o marca la página entera.',
+    pin: 'Marca {n}',
+    removePin: 'Quitar marca {n}',
+    clear: 'Borrar marcas',
+    notOnPage: 'No está en esta página',
+    unreadable: 'La página envió una selección que Moly Lab no pudo leer',
+    unreadableReply: 'La página envió una respuesta que Moly Lab no pudo leer',
+    pageChanged: 'La página cambió antes de responder. Inténtalo de nuevo.',
+    pageStalled:
+      'La página dejó de responder. Seleccionar volverá a funcionar cuando la página se recargue.',
+    tooManyPins: 'Como máximo {max} marcas por worktree',
+    tooManyElements: 'Una marca admite como máximo {max} elementos',
+    noPreview: 'Primero abre una página en la vista previa',
+    findingSource: 'Buscando el código fuente…',
+    unverified: '(sin verificar)',
+    noSource: 'No se encontró el código fuente. El agente recibe el selector.',
+    servedElsewhere: 'Esta página se sirve desde {dir}, no desde este worktree.',
+    ambiguousSource: 'Varios archivos coinciden con {path}. El agente recibe el selector.',
+    noSourceMap: 'No hay source map en {url}',
+    unreadableSourceMap: 'No se pudo leer el source map de {url}',
+    sourceStale:
+      'La página se recargó antes de encontrar su código fuente. Elige el elemento de nuevo.',
+    sharedComponent: 'Componente compartido {component}, {places} lugares',
+    sharedUnknown: 'Puede ser un componente compartido; no se pudieron contar sus lugares',
+    producers: {
+      one: '{count} elemento generado por esta línea',
+      many: '{count} elementos generados por esta línea'
+    },
+    sourceOtherOrigin: 'Moly Lab solo lee código fuente del propio origen de la vista previa',
+    sourceTooLarge: '{url} ocupa más de {max} MiB',
+    sourceStatus: '{url} respondió {status}',
+    sourceTimeout: '{url} no respondió en {seconds} s',
+    sourceUnreachable: 'No se pudo llegar a {url}',
+    wholePage: 'Página entera',
+    areaRow: '{element} · {summary}',
+    pageRow: 'Página entera · {route} · {title}',
+    pageComponent: 'Componente {component}',
+    cropChip: 'Recorte',
+    snapshotChip: 'Instantánea',
+    cropFailed: 'No se pudo medir el área, así que no tiene recorte',
+    cropStale: 'La página se recargó antes de hacer el recorte. Márcala de nuevo.',
+    captureMissing:
+      'La marca {n} no tiene imagen porque falló su captura. Vuelve a marcarla o quítala.',
+    freeze: 'Congelar',
+    freezeHint:
+      'Congela animaciones y estados hover. F lo activa o desactiva mientras Seleccionar o una herramienta de dibujo está activa.',
+    notHeld: 'No se pudo congelar: {items}',
+    skip: {
+      crossOriginStylesheet: {
+        one: '{count} hoja de estilo de otro origen',
+        many: '{count} hojas de estilo de otros orígenes'
+      },
+      iframe: { one: '{count} iframe', many: '{count} iframes' },
+      hoverRule: { one: '{count} regla hover', many: '{count} reglas hover' },
+      timerDrivenAnimation: 'animación por temporizador'
+    },
+    drawArrow: 'Flecha',
+    drawOutline: 'Contorno',
+    drawHint: 'Arrastra para dibujar sobre la marca activa. Esc sale.',
+    drawOnPin: 'Dibujar sobre la marca {n}',
+    drawingsChip: 'Dibujos ×{count}',
+    send: 'Enviar',
+    sending: 'Enviando…',
+    note: 'Nota para la marca {n}',
+    notePlaceholder: '¿Qué debe cambiar? Pega o suelta imágenes.',
+    tooManyBatchPins: 'Un lote admite hasta {max} marcas',
+    tooManyBatchImages: 'Un lote admite hasta {max} imágenes ({count} ahora)',
+    pinGone: 'Se quitó una marca antes de enviarla. Envía de nuevo.',
+    pinChanged: 'Se editó una marca mientras se enviaba. Envía de nuevo.',
+    editWhileSending: 'Las marcas no se pueden editar mientras se envían.',
+    nothingToSend: 'Marca algo para enviarlo',
+    pinSending: 'Estas marcas ya se están enviando',
+    batchTooLarge:
+      'Estas marcas describen demasiada parte de la página para un lote. Envía menos a la vez.',
+    queuedCount: '{count} en cola',
+    replies: 'Respuestas',
+    files: { one: '{count} archivo', many: '{count} archivos' },
+    revert: 'Revertir',
+    revertWith: 'Revertir (incluye cambios de {labels})',
+    reverted: 'Revertido',
+    tooManyFiles: 'Demasiados archivos para revertir ({count})',
+    notCovered: 'Sin cubrir: {paths}',
+    noReply: 'Sin respuesta',
+    checkpointFailed: 'No se pudo guardar un punto de control antes del lote: {message}',
+    revertConflict:
+      'Estos archivos cambiaron después del lote, así que no se revirtió nada: {files}',
+    interrupted: 'La app se cerró durante este lote',
+    turnGone: 'Este lote ya no está en la lista',
+    turnNotRevertable: 'Este lote no se puede revertir',
+    consoleErrors: 'Errores de consola',
+    consoleEditErrors: 'Errores de consola tras la edición',
+    noConsoleErrors: 'No hay errores de consola que enviar',
+    sendConsoleErrors: 'Enviar al agente',
+    dismissConsoleErrors: 'Descartar'
+  }
+}

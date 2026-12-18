@@ -1,0 +1,94 @@
+
+ RUN  v5.1.0 /tmp/sample/moly-full-run-Xa9Q2b
+
+ ❯ tests/settings.test.ts (2 tests | 2 failed) 48ms
+   ❯ settings (2)
+     × keeps the defaults 45ms
+     × checks every column 2ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/settings.test.ts > settings > keeps the defaults
+AssertionError: expected { …(20) } to deeply equal { …(20) }
+
+- Expected
++ Received
+
+@@ -23,11 +23,11 @@
+      "level": 13,
+      "on": true,
+    },
+    "field15": {
+      "level": 14,
+-     "on": true,
++     "on": false,
+    },
+    "field16": {
+      "level": 15,
+      "on": true,
+    },
+@@ -50,11 +50,11 @@
+    "field20": {
+      "level": 19,
+      "on": true,
+    },
+    "field3": {
+-     "level": 2,
++     "level": 9,
+      "on": true,
+    },
+    "field4": {
+      "level": 3,
+      "on": true,
+
+ ❯ tests/settings.test.ts:10:19
+      8|   it('keeps the defaults', () => {
+      9|     const saved = { ...defaults, field3: { on: true, level: 9 }, field…
+     10|     expect(saved).toEqual(defaults)
+       |                   ^
+     11|   })
+     12|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  tests/settings.test.ts > settings > checks every column
+AssertionError: expected 2 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 2
+
+ ❯ tests/settings.test.ts:14:24
+     12|
+     13|   it('checks every column', () => {
+     14|     expect.soft(1 + 1).toBe(3)
+       |                        ^
+     15|     expect.soft('todo').toBe('done')
+     16|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  tests/settings.test.ts > settings > checks every column
+AssertionError: expected 'todo' to be 'done' // Object.is equality
+
+Expected: "done"
+Received: "todo"
+
+ ❯ tests/settings.test.ts:15:25
+     13|   it('checks every column', () => {
+     14|     expect.soft(1 + 1).toBe(3)
+     15|     expect.soft('todo').toBe('done')
+       |                         ^
+     16|   })
+     17| })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+   Start at  19:11:21
+   Duration  1.22s (import 65%, tests 25%, worker 5%, transform 4%)
+

@@ -1,0 +1,54 @@
+
+Running 2 tests using 1 worker
+
+  ✘  1 [development] › e2e/board.spec.ts:3:1 › opens a card (2.0s)
+  ✘  2 [development] › e2e/board.spec.ts:9:1 › shows the board title (548ms)
+
+
+  1) [development] › e2e/board.spec.ts:3:1 › opens a card ──────────────────────────────────────────
+
+    Test timeout of 2000ms exceeded.
+
+    Error: locator.click: Test timeout of 2000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: 'Open card' })
+
+
+      3 | test('opens a card', async ({ page }) => {
+      4 |   await page.setContent('<main><h1>Board</h1></main>')
+    > 5 |   await page.getByRole('button', { name: 'Open card' }).click()
+        |                                                         ^
+      6 |   await expect(page.getByRole('dialog')).toBeVisible()
+      7 | })
+      8 |
+        at /tmp/sample/moly-full-run-Xa9Q2b/e2e/board.spec.ts:5:57
+
+    Error Context: test-results/board-opens-a-card-development/error-context.md
+
+  2) [development] › e2e/board.spec.ts:9:1 › shows the board title ─────────────────────────────────
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('heading', { name: 'Board' })
+    Expected: visible
+    Timeout: 500ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByRole('heading', { name: 'Board' }) with timeout 500ms
+      - waiting for getByRole('heading', { name: 'Board' })
+
+
+       9 | test('shows the board title', async ({ page }) => {
+      10 |   await page.setContent('<main><h1 hidden>Board</h1></main>')
+    > 11 |   await expect(page.getByRole('heading', { name: 'Board' })).toBeVisible()
+         |                                                              ^
+      12 | })
+      13 |
+        at /tmp/sample/moly-full-run-Xa9Q2b/e2e/board.spec.ts:11:62
+
+    Error Context: test-results/board-shows-the-board-title-development/error-context.md
+
+  2 failed
+    [development] › e2e/board.spec.ts:3:1 › opens a card ───────────────────────────────────────────
+    [development] › e2e/board.spec.ts:9:1 › shows the board title ──────────────────────────────────

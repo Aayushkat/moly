@@ -1,0 +1,23 @@
+{
+  "extends": "@electron-toolkit/tsconfig/tsconfig.node.json",
+  "include": [
+    "electron.vite.config.*",
+    "vitest.config.mts",
+    "playwright.config.ts",
+    "src/main/**/*",
+    "src/preload/**/*",
+    "src/shared/**/*",
+    "src/renderer/src/strings/*",
+    "src/renderer/src/env.d.ts",
+    "tests/**/*",
+    "selfcheck/**/*",
+    "e2e/**/*",
+    "scripts/**/*"
+  ],
+  "compilerOptions": {
+    "composite": true,
+    "allowJs": true,
+    "noImplicitAny": true,
+    "types": ["electron-vite/node"]
+  }
+}

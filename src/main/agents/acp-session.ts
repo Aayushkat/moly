@@ -1,0 +1,409 @@
+import {
+  type RequestError,
+  client,
+  methods,
+  ndJsonStream,
+  type ClientConnection,
+  type InitializeResponse,
+  type McpServer,
+  type NewSessionRequest,
+  type RequestPermissionRequest,
+  type RequestPermissionResponse,
+  type SessionConfigOption,
+  type CreateElicitationRequest,
+  type CreateElicitationResponse
+} from '@agentclientprotocol/sdk'
+import { spawnProcess, type ChildProcessByStdio } from '../process/spawn'
+import { randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import { assertTaskFolder } from '../git'
+import { withDeadline } from '../deadline'
+import { Readable, Writable } from 'node:stream'
+import { promptBlocks, joinPromptParts, type PromptPart } from './prompt-images'
+import type { AgentKind, AgentProcess, PromptImage } from '../../shared/types'
+import { t } from '../../renderer/src/strings/t'
+import { AGENT_GROUP_MARKER, withStartTime } from './agent-processes'
+import { platform } from '../platform'
+import { adapterCommand } from './adapters'
+import { stopProcessTree } from '../process/stop-tree'
+import { airMeta, parseAirEnvelope, type AirMethods, type UpdateEnvelope } from './air'
+import { airMessages, AIR_NOTIFICATION } from './air-stream'
+
+// claude-agent-acp sends the replay-end marker before its load response, so a marker still
+// missing this long after the response never comes.
+const REPLAY_END_TIMEOUT_MS = 10_000
+// Enough for Grok's refusal: the reason, an example profile and the closing error line.
+const STDERR_TAIL_CHARS = 2_000
+
+export type AcpMeta = {
+  claudeCode?: { options?: object; emitRawSDKMessages?: { type: 'rate_limit_event' }[] }
+}
+
+// The SDK's stable types leave out client system prompts, which both adapters accept.
+type SystemPromptRequest = NewSessionRequest & {
+  systemPrompt?: { mode: 'append'; content: { type: 'text'; text: string }[] }
+}
+
+export interface StartOptions {
+  /** Persists the record; called a second time on Windows with its start time added, same pid and token. */
+  onSpawn?: (record: AgentProcess) => Promise<void>
+  onStopped?: (record: AgentProcess) => Promise<void>
+  kind: AgentKind
+  cwd: string
+  pathValue: string
+  baseEnv?: NodeJS.ProcessEnv
+  onQuestion?: (
+    request: CreateElicitationRequest,
+    signal: AbortSignal
+  ) => Promise<CreateElicitationResponse>
+  onPermission: (request: RequestPermissionRequest) => Promise<RequestPermissionResponse>
+}
+
+type AcpSessionEvents = { update: [UpdateEnvelope]; exit: [code: number | null, reason: Error] }
+type AdapterProcess = ChildProcessByStdio<Writable, Readable, Readable | null>
+
+// The adapter process and its ACP connection live and die together: when either ends, the other
+// is torn down, and requests cut off by that reject with the process's exit reason.
+export class AcpSession extends EventEmitter<AcpSessionEvents> {
+  private readonly connection: ClientConnection
+  private readonly exitReason: Promise<Error>
+  private terminated: Promise<void>
+  private terminationFailed = false
+  private sessionId: string | null = null
+  private initialized: InitializeResponse | null = null
+  private rulesInPrompts: string | null = null
+  private stderrTail = ''
+
+  get initializeResponse(): InitializeResponse | null {
+    return this.initialized
+  }
+
+  private constructor(
+    private readonly child: AdapterProcess,
+    private readonly kind: AgentKind,
+    private readonly cwd: string,
+    onPermission: StartOptions['onPermission'],
+    onQuestion: StartOptions['onQuestion'],
+    private processRecord: AgentProcess | null,
+    private readonly onStopped: StartOptions['onStopped']
+  ) {
+    super()
+    const stream = ndJsonStream(
+      Writable.toWeb(child.stdin),
+      // stdout has no encoding set, so it yields Buffers
+      Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>
+    )
+    this.connection = client({ name: 'moly-lab' })
+      .onRequest(
+        methods.client.elicitation.create,
+        ({ params, signal }) =>
+          onQuestion?.(params, signal) ?? Promise.resolve({ action: 'cancel' as const })
+      )
+      .onRequest(methods.client.session.requestPermission, ({ params }) => onPermission(params))
+      .onNotification(methods.client.session.update, ({ params }) => {
+        this.emit('update', params)
+      })
+      .onNotification(AIR_NOTIFICATION, parseAirEnvelope, ({ params }) => {
+        this.emit('update', params)
+      })
+      .connect({ writable: stream.writable, readable: stream.readable.pipeThrough(airMessages()) })
+    child.stderr?.on('data', (chunk: Buffer) => {
+      process.stderr.write(chunk)
+      this.stderrTail = (this.stderrTail + chunk.toString('utf8')).slice(-STDERR_TAIL_CHARS)
+    })
+    this.exitReason = new Promise((resolve) => {
+      const exited = (code: number | null, signal: NodeJS.Signals | null): void => {
+        const reason = new Error(this.exitMessage(code, signal))
+        this.connection.close(reason)
+        resolve(reason)
+        this.emit('exit', code, reason)
+      }
+      child.once('exit', (code, signal) => {
+        // Grok writes why it refused to start just before it exits, so that is read to the end.
+        // Before initialize it has started no command that could hold the stream open.
+        const stderr = child.stderr
+        if (stderr && !this.initialized && !stderr.closed)
+          stderr.once('close', () => exited(code, signal))
+        else exited(code, signal)
+      })
+      child.on('error', (error) => {
+        this.connection.close(error)
+        resolve(error)
+      })
+    })
+    // The whole group, even after the adapter exits, so CLIs it started do not outlive it.
+    this.terminated = this.connection.closed.then(() => this.terminate())
+    this.watchTermination()
+  }
+
+  // Resolves once the process runs, before it answers anything, so a caller can dispose an
+  // adapter that is still starting; initialize() completes the start.
+  static async spawn(opts: StartOptions): Promise<AcpSession> {
+    assertTaskFolder(opts.cwd)
+    const { command, args, env } = await adapterCommand(opts.kind, opts.pathValue, opts.baseEnv)
+    const token = randomUUID()
+    const options = { cwd: opts.cwd, env: { ...env, [AGENT_GROUP_MARKER]: token }, detached: true }
+    // Grok is the CLI itself and says on stderr why it refused to start.
+    const child: AdapterProcess =
+      opts.kind === 'grok'
+        ? spawnProcess(command, args, { ...options, stdio: ['pipe', 'pipe', 'pipe'] })
+        : spawnProcess(command, args, { ...options, stdio: ['pipe', 'pipe', 'inherit'] })
+    const record = child.pid === undefined ? null : { pid: child.pid, token }
+    const session = new AcpSession(
+      child,
+      opts.kind,
+      opts.cwd,
+      opts.onPermission,
+      opts.onQuestion,
+      record,
+      opts.onStopped
+    )
+    try {
+      if (record) {
+        // Remembered before the slow start-time read, so a crash during it still leaves the agent to sweep.
+        await opts.onSpawn?.(record)
+        const timed = await withStartTime(record, platform)
+        // Once exited, the record may be forgotten already and must not come back.
+        if (timed !== record && child.exitCode === null && child.signalCode === null) {
+          session.processRecord = timed
+          await opts.onSpawn?.(timed)
+        }
+      }
+      return session
+    } catch (error) {
+      await session.dispose()
+      throw error
+    }
+  }
+
+  async initialize(): Promise<void> {
+    this.initialized = await this.withExitReason(
+      this.connection.agent.request(methods.agent.initialize, {
+        protocolVersion: 1,
+        clientCapabilities: {
+          elicitation: { form: {} },
+          session: { notices: {} },
+          fs: { readTextFile: false, writeTextFile: false },
+          terminal: false,
+          _meta: {
+            // codex-acp gives an AIR client shell output only as these chunks; with it,
+            // claude-agent-acp sends Bash output the same way.
+            terminal_output_delta: true,
+            jetbrains: {
+              air: {
+                version: 1,
+                capabilities: [
+                  'asyncTasks',
+                  'nativeSubagentSessions',
+                  'loadReplayEnd',
+                  // Makes adapters report the concrete model and effort instead of a Default entry.
+                  'recommendedValue'
+                ]
+              }
+            }
+          }
+        }
+      })
+    )
+  }
+
+  async newSession(
+    meta?: AcpMeta,
+    mcpServers: McpServer[] = [],
+    systemPrompt?: string
+  ): Promise<{ sessionId: string; configOptions: SessionConfigOption[] }> {
+    const response = await this.withExitReason(
+      this.connection.agent.request(
+        methods.agent.session.new,
+        this.sessionParams(meta, mcpServers, systemPrompt)
+      )
+    )
+    this.sessionId = response.sessionId
+    return {
+      sessionId: response.sessionId,
+      configOptions: response.configOptions ?? []
+    }
+  }
+
+  async loadSession(
+    sessionId: string,
+    meta?: AcpMeta,
+    mcpServers: McpServer[] = [],
+    systemPrompt?: string
+  ): Promise<{ configOptions: SessionConfigOption[] }> {
+    let onUpdate: ((envelope: UpdateEnvelope) => void) | undefined
+    let onAbort: (() => void) | undefined
+    const replayed =
+      this.kind === 'claude'
+        ? new Promise<void>((resolve) => {
+            onUpdate = (envelope) => {
+              if (
+                envelope.sessionId === sessionId &&
+                envelope.update.sessionUpdate === 'session_info_update' &&
+                airMeta(envelope.update._meta)?.loadReplayEnd === true
+              )
+                resolve()
+            }
+            this.on('update', onUpdate)
+          })
+        : null
+    const aborted = new Promise<never>((_, reject) => {
+      onAbort = () => reject(this.connection.signal.reason)
+      this.connection.signal.addEventListener('abort', onAbort, { once: true })
+      if (this.connection.signal.aborted) onAbort()
+    })
+    try {
+      const response = await this.withExitReason(
+        Promise.race([
+          this.connection.agent.request(methods.agent.session.load, {
+            sessionId,
+            ...this.sessionParams(meta, mcpServers, systemPrompt)
+          }),
+          aborted
+        ])
+      )
+      if (replayed) {
+        await this.withExitReason(
+          withDeadline(
+            Promise.race([replayed, aborted]),
+            REPLAY_END_TIMEOUT_MS,
+            t('errors.replayEndTimeout', { agent: this.kind })
+          )
+        )
+      }
+      this.sessionId = sessionId
+      return { configOptions: response.configOptions ?? [] }
+    } finally {
+      if (onUpdate) this.off('update', onUpdate)
+      if (onAbort) this.connection.signal.removeEventListener('abort', onAbort)
+    }
+  }
+
+  ext<M extends keyof AirMethods>(method: M, params: AirMethods[M]): Promise<unknown> {
+    return this.withExitReason(this.connection.agent.request(method, params))
+  }
+
+  async prompt(
+    text: string | PromptPart[],
+    images: PromptImage[] = []
+  ): Promise<{ stopReason: string; usage?: unknown; tokenUsage?: unknown }> {
+    const response = await this.withExitReason(
+      this.connection.agent.request(methods.agent.session.prompt, {
+        sessionId: this.activeSessionId(),
+        prompt: promptBlocks(
+          joinPromptParts([
+            ...(this.rulesInPrompts ? [{ text: this.rulesInPrompts, images: false }] : []),
+            ...[text].flat()
+          ]),
+          images
+        )
+      })
+    )
+    // Claude and Codex report token usage at the top level of the response; Grok keeps its own in _meta.
+    return {
+      stopReason: response.stopReason,
+      usage: response._meta?.usage,
+      tokenUsage: 'usage' in response ? response.usage : undefined
+    }
+  }
+
+  async cancel(): Promise<void> {
+    await this.withExitReason(
+      this.connection.agent.notify(methods.agent.session.cancel, {
+        sessionId: this.activeSessionId()
+      })
+    )
+  }
+
+  async setMode(modeId: string): Promise<void> {
+    await this.withExitReason(
+      this.connection.agent.request(methods.agent.session.setMode, {
+        sessionId: this.activeSessionId(),
+        modeId
+      })
+    )
+  }
+
+  async setConfigOption(configId: string, value: string): Promise<SessionConfigOption[]> {
+    const response = await this.withExitReason(
+      this.connection.agent.request(methods.agent.session.setConfigOption, {
+        sessionId: this.activeSessionId(),
+        configId,
+        value
+      })
+    )
+    return response.configOptions
+  }
+
+  dispose(): Promise<void> {
+    this.removeAllListeners()
+    this.connection.close()
+    if (this.terminationFailed) {
+      this.terminationFailed = false
+      this.terminated = this.terminate()
+      this.watchTermination()
+    }
+    return this.terminated
+  }
+
+  private async terminate(): Promise<void> {
+    await stopProcessTree(this.child, this.processRecord?.startedAt)
+    await this.exitReason
+    if (this.processRecord) await this.onStopped?.(this.processRecord)
+  }
+
+  private watchTermination(): void {
+    void this.terminated.catch(() => {
+      this.terminationFailed = true
+    })
+  }
+
+  // Only a refusal to start quotes Grok: later its stderr may carry tool output.
+  private exitMessage(code: number | null, signal: NodeJS.Signals | null): string {
+    const refusal = this.kind === 'grok' && !this.initialized ? this.stderrTail.trim() : ''
+    if (code !== null && code !== 0 && refusal)
+      return t('errors.grok.refusedToStart', { code, output: refusal })
+    return t('errors.agentExited', { code: String(code ?? signal) })
+  }
+
+  private async withExitReason<T>(request: Promise<T>): Promise<T> {
+    try {
+      return await request
+    } catch (error) {
+      if (!this.connection.signal.aborted) throw error
+      throw await this.exitReason
+    }
+  }
+
+  // An agent that cannot take system guidance gets the rules ahead of every prompt instead.
+  private sessionParams(
+    meta: AcpMeta | undefined,
+    mcpServers: McpServer[],
+    systemPrompt: string | undefined
+  ): SystemPromptRequest {
+    const capabilities: object = this.initialized?.agentCapabilities?.sessionCapabilities ?? {}
+    const supported = 'systemPrompt' in capabilities && Boolean(capabilities.systemPrompt)
+    this.rulesInPrompts = supported ? null : (systemPrompt ?? null)
+    return {
+      cwd: this.cwd,
+      mcpServers,
+      _meta: meta,
+      ...(systemPrompt !== undefined &&
+        supported && {
+          systemPrompt: { mode: 'append', content: [{ type: 'text', text: systemPrompt }] }
+        })
+    }
+  }
+
+  private activeSessionId(): string {
+    if (!this.sessionId) throw new Error('No ACP session: call newSession or loadSession first')
+    return this.sessionId
+  }
+}
+
+export function requestErrorReason(error: RequestError): string {
+  const data = error.data
+  const details =
+    typeof data === 'object' && data !== null && 'details' in data ? data.details : null
+  return (typeof details === 'string' ? details : error.message).trim().replace(/\.$/, '')
+}

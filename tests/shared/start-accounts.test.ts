@@ -1,0 +1,74 @@
+import { expect, it } from 'vitest'
+import { defaultState } from '../../src/main/store'
+import {
+  startAccounts,
+  bestAccount,
+  remainingPct,
+  liveUsedPct
+} from '../../src/shared/start-accounts'
+import type { LimitSnapshot } from '../../src/shared/types'
+
+const snapshot = (accountId: string, five: number, week: number): LimitSnapshot => ({
+  accountId,
+  fiveHour: { usedPct: five, resetsAt: null },
+  weekly: { usedPct: week, resetsAt: null },
+  fetchedAt: '',
+  source: 'live-event',
+  stale: false
+})
+it('ranks by the tighter window, preserves list order on ties, and handles unknown usage', () => {
+  const limits = [snapshot('a', 10, 80), snapshot('b', 30, 10), snapshot('c', 30, 20)]
+  expect(remainingPct(limits[0], 0)).toBe(20)
+  expect(bestAccount(['a', 'b', 'c'], limits, 0)).toBe('b')
+  expect(bestAccount(['c', 'b'], limits, 0)).toBe('c')
+  expect(bestAccount(['unknown', 'a'], limits, 0)).toBe('a')
+  expect(bestAccount(['unknown'], [], 0)).toBe('unknown')
+})
+it('lists only assigned accounts of the agent, including a single exhausted account', () => {
+  const state = defaultState()
+  const space = state.spaces[0]
+  space.identity.claudeAccountIds = ['a']
+  state.projects = [
+    { id: 'p', spaceId: space.id, name: 'P', slug: 'p', repoPath: '/p', overrides: {} }
+  ]
+  state.aiAccounts = [
+    { id: 'a', vendor: 'claude', label: 'A', configDir: '/a', email: null, createdAt: '' }
+  ]
+  expect(startAccounts(state, 'p', 'claude').map((a) => a.id)).toEqual(['a'])
+  expect(startAccounts(state, 'p', 'codex')).toEqual([
+    { id: 'default:codex', vendor: 'codex', label: 'Default login' }
+  ])
+  expect(remainingPct(snapshot('a', 100, 2), 0)).toBe(0)
+})
+
+it('offers default logins for Claude and Codex on a fresh install, but none for Grok', () => {
+  const state = defaultState()
+  state.projects = [
+    { id: 'p', spaceId: state.spaces[0].id, name: 'P', slug: 'p', repoPath: '/p', overrides: {} }
+  ]
+  for (const agent of ['claude', 'codex'] as const)
+    expect(startAccounts(state, 'p', agent)).toEqual([
+      { id: `default:${agent}`, vendor: agent, label: 'Default login' }
+    ])
+  expect(startAccounts(state, 'p', 'grok')).toEqual([])
+})
+it('ignores an exhausted window after its reset when choosing Best', () => {
+  const reset = snapshot('reset', 100, 10)
+  reset.fiveHour = { usedPct: 100, resetsAt: '2026-01-01T00:00:00Z' }
+  const now = Date.parse('2026-01-02T00:00:00Z')
+  expect(remainingPct(reset, now)).toBe(90)
+  expect(bestAccount(['other', 'reset'], [snapshot('other', 50, 50), reset], now)).toBe('reset')
+  expect(bestAccount([], [], now)).toBeUndefined()
+  expect(remainingPct(undefined, now)).toBeNull()
+})
+
+it.each([
+  [undefined, undefined],
+  [null, undefined],
+  [{ usedPct: 100, resetsAt: '2026-01-01T00:00:00Z' }, undefined],
+  [{ usedPct: 100, resetsAt: '2026-01-02T00:00:00Z' }, undefined],
+  [{ usedPct: 30, resetsAt: '2026-01-03T00:00:00Z' }, 30],
+  [{ usedPct: 40, resetsAt: null }, 40]
+] as const)('returns only live usage for %j', (window, expected) => {
+  expect(liveUsedPct(window, Date.parse('2026-01-02T00:00:00Z'))).toBe(expected)
+})

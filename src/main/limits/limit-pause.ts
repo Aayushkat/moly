@@ -1,0 +1,203 @@
+import { remainingPct } from '../../shared/start-accounts'
+import {
+  defaultLimitId,
+  LIMIT_WINDOWS,
+  type ContinueReason,
+  type LimitHit,
+  type LimitSnapshot,
+  type Session,
+  type TurnEnd
+} from '../../shared/types'
+import { clockTime } from '../../renderer/src/format'
+import { t } from '../../renderer/src/strings/t'
+import { CONTINUE_PROMPT, type SessionManager } from '../agents/session-manager'
+import { withStoppedWork } from '../accounts/switch-account'
+import { signInText } from '../accounts/sign-in'
+import { byId } from '../../shared/by-id'
+import type { Notifier } from '../notifier'
+import type { StateStore } from '../store'
+import { type LimitService, UNKNOWN_RESET_MS } from './limit-service'
+import { classifyTurnError, type LiveRateLimit } from './live-event'
+
+export const PAUSE_TICK_MS = 60_000
+export const STILL_EXHAUSTED_RETRY_MS = 900_000
+
+export function exhaustedWindow(
+  live: LiveRateLimit | null,
+  snapshot: LimitSnapshot | null,
+  now: number
+): { window: LimitHit['window']; resetsAt: string | null } {
+  const window =
+    live?.window ?? LIMIT_WINDOWS.find((w) => (snapshot?.[w]?.usedPct ?? 0) >= 100) ?? null
+  const resetsAt = live?.resetsAt ?? (window ? snapshot?.[window]?.resetsAt : null) ?? null
+  return { window, resetsAt: resetsAt !== null && Date.parse(resetsAt) > now ? resetsAt : null }
+}
+
+export class LimitPause {
+  private readonly now: () => number
+
+  constructor(
+    private readonly d: {
+      store: StateStore
+      sessions: SessionManager
+      limits: LimitService
+      notifier: Notifier
+      now?: () => number
+      resumeElsewhere?: (sessionId: string) => boolean
+    }
+  ) {
+    this.now = d.now ?? Date.now
+  }
+
+  async onTurnEnd(e: TurnEnd): Promise<void> {
+    const session = byId(this.d.store.get().sessions, e.sessionId, 'session')
+    const kind = classifyTurnError(session.agent, e.error)
+    if (kind === 'auth') {
+      // A held prompt gets its notice from sign-in recovery.
+      if (session.signInWait === null)
+        this.d.sessions.notice(session.id, signInText(this.d.store.get(), session))
+      return
+    }
+    if (kind !== 'exhausted' || session.limitHit) return
+    const limitId = session.accountId ?? defaultLimitId(session.agent)
+    const live = this.d.limits.lastLive(limitId)
+    const snapshot = this.d.limits.snapshot(limitId)
+    const { window, resetsAt: knownReset } = exhaustedWindow(live, snapshot, this.now())
+    this.d.limits.markExhausted(limitId, knownReset)
+    const resetsAt = new Date(
+      this.d.limits.exhaustedUntil(limitId) ?? this.now() + UNKNOWN_RESET_MS
+    ).toISOString()
+    this.d.store.update((draft) => {
+      const current = byId(draft.sessions, session.id, 'session')
+      current.limitHit = {
+        limitId,
+        window,
+        resetsAt,
+        estimated: knownReset === null,
+        kind,
+        error: t('limitPause.exhausted'),
+        ...(e.stoppedWork !== undefined ? { stoppedWork: e.stoppedWork } : {})
+      }
+      current.pausedUntil = resetsAt
+    })
+    const time = clockTime(resetsAt)
+    this.notify(
+      session,
+      t(
+        this.d.store.get().settings.switching.autoContinueAtReset
+          ? 'limitPause.hitContinue'
+          : 'limitPause.hitReset',
+        {
+          agent: t(`vendor.${session.agent}`),
+          window: t(`limitPause.${window ?? 'usage'}`),
+          time
+        }
+      )
+    )
+  }
+
+  recheck(): void {
+    for (const s of this.d.store.get().sessions)
+      if (s.pausedUntil !== null && !s.removing && !s.archivedAt) this.d.resumeElsewhere?.(s.id)
+  }
+
+  async tick(): Promise<void> {
+    this.recheck()
+    await Promise.all(
+      this.d.store
+        .get()
+        .sessions.filter((s) => this.due(s))
+        .map((s) => this.reset(s.id))
+    )
+  }
+
+  private due(s: Session): boolean {
+    if (s.removing || s.archivedAt) return false
+    return (
+      s.pausedUntil !== null &&
+      Date.parse(s.pausedUntil) <= this.now() &&
+      this.d.store.get().settings.switching.autoContinueAtReset &&
+      !this.d.sessions.quitSignal.aborted
+    )
+  }
+
+  private async reset(sessionId: string): Promise<void> {
+    const resumed = await this.d.sessions.transition(sessionId, async () => {
+      const before = byId(this.d.store.get().sessions, sessionId, 'session')
+      if (!this.due(before)) return false
+      // Only starts the switch: it queues behind this step, so awaiting it here deadlocks.
+      if (this.d.resumeElsewhere?.(sessionId)) return false
+      const limitId = before.limitHit?.limitId ?? before.accountId ?? defaultLimitId(before.agent)
+      const snapshot = await this.d.limits.refresh(limitId)
+      const current = byId(this.d.store.get().sessions, sessionId, 'session')
+      if (current.pausedUntil !== before.pausedUntil || !this.due(current)) return false
+      if (
+        this.d.limits.exhaustedUntil(limitId) !== null ||
+        remainingPct(snapshot, this.now()) === 0
+      ) {
+        this.d.store.update((draft) => {
+          const session = byId(draft.sessions, sessionId, 'session')
+          session.pausedUntil = new Date(this.now() + STILL_EXHAUSTED_RETRY_MS).toISOString()
+          if (session.limitHit) {
+            session.limitHit.resetsAt = session.pausedUntil
+            session.limitHit.estimated = true
+          }
+        })
+        return false
+      }
+      const stoppedWork = current.limitHit?.stoppedWork
+      this.clear(sessionId)
+      return { stoppedWork }
+    })
+    if (!resumed) return
+    await this.continue(sessionId, resumed.stoppedWork, 'limit')
+    this.d.sessions.notice(sessionId, t('limitPause.resetNotice'))
+    const session = byId(this.d.store.get().sessions, sessionId, 'session')
+    this.notify(session, t('limitPause.resumed', { agent: t(`vendor.${session.agent}`) }))
+  }
+
+  async resumeNow(sessionId: string): Promise<void> {
+    const resumed = await this.d.sessions.transition(sessionId, async () => {
+      if (this.d.sessions.quitSignal.aborted) throw new Error(t('errors.quitting'))
+      const session = byId(this.d.store.get().sessions, sessionId, 'session')
+      if (!session.pausedUntil) return false
+      const stoppedWork = session.limitHit?.stoppedWork
+      this.clear(sessionId)
+      return { stoppedWork }
+    })
+    if (resumed) await this.continue(sessionId, resumed.stoppedWork)
+  }
+
+  // Ends a session's wait for a reset without continuing it.
+  drop(sessionId: string): void {
+    this.clear(sessionId)
+  }
+
+  private clear(sessionId: string): void {
+    this.d.store.update((draft) => {
+      const session = byId(draft.sessions, sessionId, 'session')
+      session.pausedUntil = null
+      session.limitHit = null
+    })
+  }
+  private async continue(
+    sessionId: string,
+    stoppedWork: string[] | undefined,
+    reason?: ContinueReason
+  ): Promise<void> {
+    await this.d.sessions.enqueue(sessionId, {
+      origin: 'continue',
+      reason,
+      text: withStoppedWork(stoppedWork ?? [], CONTINUE_PROMPT),
+      startsTurn: true
+    })
+  }
+  private notify(session: Session, title: string): void {
+    this.d.notifier.notify({
+      type: 'limits',
+      sessionId: session.id,
+      title,
+      body: byId(this.d.store.get().tasks, session.taskId, 'task').title
+    })
+  }
+}

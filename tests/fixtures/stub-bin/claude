@@ -1,0 +1,18 @@
+#!/usr/bin/env node
+const { spawnSync } = require('node:child_process')
+
+// Through a shell, as an agent reaches a shim: a direct start on Windows would find only an .exe.
+const run = (line, env) => spawnSync(line, { shell: true, stdio: 'inherit', env }).status
+
+if (process.argv[2] === 'nested') {
+  process.stdout.write(`gh:${run('gh auth token', process.env)}\n`)
+  process.stdout.write(
+    `codex:${run('codex --version', { ...process.env, CODEX_HOME: '/foreign' })}\n`
+  )
+} else {
+  process.stdout.write(
+    [process.argv[1], process.env.PATH, ...process.argv.slice(2)]
+      .map((line) => `${line}\n`)
+      .join('')
+  )
+}

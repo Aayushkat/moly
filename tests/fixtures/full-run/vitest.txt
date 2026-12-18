@@ -1,0 +1,71 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.0 [39m[90m/tmp/sample/moly-full-run-Xa9Q2b[39m
+
+ [31m❯[39m tests/board.test.ts [2m([22m[2m4 tests[22m[2m | [22m[31m3 failed[39m[2m)[22m[32m 4[2mms[22m[39m
+   [31m❯[39m board [2m(4)[22m
+[31m     [31m×[31m counts the columns[39m[32m 3[2mms[22m[39m
+[31m     [31m×[31m keeps the order[39m[32m 1[2mms[22m[39m
+[31m     [31m×[31m reads a number[39m[32m 0[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 3 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m tests/board.test.ts[2m > [22mboard[2m > [22mcounts the columns
+[31m[1mAssertionError[22m: expected 2 to be 3 // Object.is equality[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 3[39m
+[31m+ 2[39m
+
+[36m [2m❯[22m tests/board.test.ts:[2m12:19[22m[39m
+    [90m 10|[39m     [35mconst[39m columns [33m=[39m [[32m'todo'[39m[33m,[39m [32m'doing'[39m]
+    [90m 11|[39m     [35mconst[39m extra [33m=[39m columns[33m.[39mlength
+    [90m 12|[39m     [34mexpect[39m(extra)[33m.[39m[34mtoBe[39m([34m3[39m)
+    [90m   |[39m                   [31m^[39m
+    [90m 13|[39m     [34mexpect[39m(columns)[33m.[39m[34mtoHaveLength[39m([34m2[39m)
+    [90m 14|[39m   })
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m tests/board.test.ts[2m > [22mboard[2m > [22mkeeps the order
+[31m[1mAssertionError[22m: expected { first: 'a', second: 'b' } to deeply equal { first: 'a', second: 'c' }[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[2m  {[22m
+[2m    "first": "a",[22m
+[32m-   "second": "c",[39m
+[31m+   "second": "b",[39m
+[2m  }[22m
+
+[36m [2m❯[22m tests/board.test.ts:[2m18:19[22m[39m
+    [90m 16|[39m   [34mit[39m([32m'keeps the order'[39m[33m,[39m () [33m=>[39m {
+    [90m 17|[39m     [35mconst[39m order [33m=[39m { first[33m:[39m [32m'a'[39m[33m,[39m second[33m:[39m [32m'b'[39m }
+    [90m 18|[39m     [34mexpect[39m(order)[33m.[39m[34mtoEqual[39m({ first[33m:[39m [32m'a'[39m[33m,[39m second[33m:[39m [32m'c'[39m })
+    [90m   |[39m                   [31m^[39m
+    [90m 19|[39m   })
+    [90m 20|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m tests/board.test.ts[2m > [22mboard[2m > [22mreads a number
+[31m[1mError[22m: empty input[39m
+[36m [2m❯[22m parse tests/board.test.ts:[2m4:26[22m[39m
+    [90m  2|[39m
+    [90m  3|[39m [35mfunction[39m [34mparse[39m(text[33m:[39m string)[33m:[39m number {
+    [90m  4|[39m   [35mif[39m (text [33m===[39m [32m''[39m) [35mthrow[39m [35mnew[39m [33mError[39m([32m'empty input'[39m)
+    [90m   |[39m                          [31m^[39m
+    [90m  5|[39m   [35mreturn[39m [33mNumber[39m(text)
+    [90m  6|[39m }
+[90m [2m❯[22m tests/board.test.ts:[2m22:12[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m3 failed[39m[22m[2m | [22m[1m[32m1 passed[39m[22m[90m (4)[39m
+[2m   Start at [22m 20:09:21
+[2m   Duration [22m 88ms[2m (tests 38%, import 36%, transform 14%, worker 12%)[22m
+

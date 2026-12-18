@@ -1,0 +1,9 @@
+--- FAIL: TestCountsColumns (0.00s)
+    board_test.go:7: got 2 columns, want 3
+--- FAIL: TestParse (0.00s)
+    --- FAIL: TestParse/empty (0.00s)
+        board_test.go:14: empty input
+FAIL
+FAIL	example.com/sample/board	0.289s
+ok  	example.com/sample/queue	0.531s
+FAIL

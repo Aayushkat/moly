@@ -1,0 +1,64 @@
+
+> test
+> vitest run
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.0 [39m[90m/tmp/sample[39m
+
+ [31m❯[39m tests/board.test.ts [2m([22m[2m3 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[32m 7[2mms[22m[39m
+   [31m❯[39m board [2m(3)[22m
+     [32m✓[39m counts the columns[32m 1[2mms[22m[39m
+     [32m✓[39m keeps the order[32m 0[2mms[22m[39m
+[31m     [31m×[31m reads a number[39m[32m 5[2mms[22m[39m
+ [32m✓[39m tests/queue.test.ts [2m([22m[2m3 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[32m 3[2mms[22m[39m
+ [31m❯[39m tests/merge.test.ts [2m([22m[2m2 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[32m 5[2mms[22m[39m
+   [31m❯[39m merge [2m(2)[22m
+     [31m❯[39m conflicts [2m(2)[22m
+[31m       [31m×[31m stops on a conflict[39m[32m 5[2mms[22m[39m
+       [32m✓[39m names the file[32m 0[2mms[22m[39m
+ [32m✓[39m tests/slow.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 414[2mms[22m[39m
+   [33m[2m✓[22m[39m waits a while[33m 402[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 2 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m tests/board.test.ts[2m > [22mboard[2m > [22mreads a number
+[31m[1mAssertionError[22m: expected 2 to be 5 // Object.is equality[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 5[39m
+[31m+ 2[39m
+
+[36m [2m❯[22m tests/board.test.ts:[2m5:52[22m[39m
+    [90m  3|[39m   it('counts the columns', () => { expect(['todo', 'doing'].length).to…
+    [90m  4|[39m   [34mit[39m([32m'keeps the order'[39m[33m,[39m () [33m=>[39m { [34mexpect[39m([34m1[39m)[33m.[39m[34mtoBe[39m([34m1[39m) })
+    [90m  5|[39m   [34mit[39m([32m'reads a number'[39m[33m,[39m () [33m=>[39m { [34mexpect[39m([33mNumber[39m([32m'2'[39m))[33m.[39m[34mtoBe[39m([34m5[39m) })
+    [90m   |[39m                                                    [31m^[39m
+    [90m  6|[39m })
+    [90m  7|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m tests/merge.test.ts[2m > [22mmerge[2m > [22mconflicts[2m > [22mstops on a conflict
+[31m[1mAssertionError[22m: expected 'a' to be 'b' // Object.is equality[39m
+
+Expected: [32m"b"[39m
+Received: [31m"a"[39m
+
+[36m [2m❯[22m tests/merge.test.ts:[2m4:51[22m[39m
+    [90m  2|[39m [34mdescribe[39m([32m'merge'[39m[33m,[39m () [33m=>[39m {
+    [90m  3|[39m   [34mdescribe[39m([32m'conflicts'[39m[33m,[39m () [33m=>[39m {
+    [90m  4|[39m     [34mit[39m([32m'stops on a conflict'[39m[33m,[39m () [33m=>[39m { [34mexpect[39m([32m'a'[39m)[33m.[39m[34mtoBe[39m([32m'b'[39m) })
+    [90m   |[39m                                                   [31m^[39m
+    [90m  5|[39m     [34mit[39m([32m'names the file'[39m[33m,[39m () [33m=>[39m { [34mexpect[39m([35mtrue[39m)[33m.[39m[34mtoBe[39m([35mtrue[39m) })
+    [90m  6|[39m   })
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m2 failed[39m[22m[2m | [22m[1m[32m2 passed[39m[22m[90m (4)[39m
+[2m      Tests [22m [1m[31m2 failed[39m[22m[2m | [22m[1m[32m7 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (10)[39m
+[2m   Start at [22m 20:48:59
+[2m   Duration [22m 505ms[2m (tests 93%, import 4%, worker 2%, transform 1%)[22m
+

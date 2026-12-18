@@ -1,0 +1,40 @@
+#!/usr/bin/env node
+const { appendFileSync, readFileSync } = require('node:fs')
+const { join } = require('node:path')
+
+const env = process.env
+const argv = process.argv.slice(2)
+if (env.STUB_LOG) {
+  const {
+    CLAUDE_CONFIG_DIR,
+    CODEX_HOME,
+    GH_CONFIG_DIR,
+    GH_TOKEN,
+    GIT_CONFIG_GLOBAL,
+    GH_PROMPT_DISABLED,
+    CLAUDE_CODE_OAUTH_REFRESH_TOKEN,
+    CODEX_ACCESS_TOKEN,
+    DISABLE_AUTOUPDATER
+  } = env
+  appendFileSync(
+    env.STUB_LOG,
+    `${JSON.stringify({ argv, CLAUDE_CONFIG_DIR, CODEX_HOME, GH_CONFIG_DIR, GH_TOKEN, GIT_CONFIG_GLOBAL, GH_PROMPT_DISABLED, CLAUDE_CODE_OAUTH_REFRESH_TOKEN, CODEX_ACCESS_TOKEN, DISABLE_AUTOUPDATER })}\n`
+  )
+}
+
+if (argv.join(' ') === 'auth login --claudeai') {
+  import('./sign-in.mjs').then(({ default: login }) => login('claude'))
+  return
+}
+
+if (argv.join(' ') === 'auth status --json') {
+  let status = '{"loggedIn":false}'
+  try {
+    status = readFileSync(join(env.CLAUDE_CONFIG_DIR ?? '', '.stub-status.json'), 'utf8')
+  } catch {}
+  process.stdout.write(`${status}\n`)
+  process.exit(JSON.parse(status).loggedIn ? 0 : 1)
+}
+if (argv[0] === '-p' && argv[1] === '/usage') process.exit(Number(env.STUB_USAGE_EXIT ?? 0))
+process.stderr.write(`stub claude: unsupported arguments: ${argv.join(' ')}\n`)
+process.exit(2)

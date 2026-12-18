@@ -1,0 +1,699 @@
+import type { Translation } from '../t'
+import type { KeysOf } from '../groups'
+
+// A time from resetTime or dayOrTime may carry a weekday ("вт 14:05"), so it follows a noun, a
+// colon or "до" ("сброс {time}", "Сброс: {time}"), never "в". A bare clock time may take "в".
+export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-settings'>> = {
+  apps: {
+    title: 'Приложения на этом Mac',
+    enable: 'Разрешить приложениям на этом Mac использовать Moly',
+    description:
+      'Подключённые приложения могут читать и изменять работу в выбранном пространстве, пока Moly работает.',
+    on: 'Включено',
+    off: 'Выключено',
+    claude: 'Приложение Claude',
+    chatgpt: 'ChatGPT',
+    connectClaude: 'Подключить приложение Claude',
+    connectChatgpt: 'Подключить ChatGPT',
+    space: 'Пространство',
+    noSpaces: 'Создайте пространство, прежде чем подключать приложение.',
+    connections: 'Подключённые приложения',
+    empty: 'Пока нет подключённых приложений.',
+    never: 'Обращений ещё не было',
+    lastCalled: 'Последнее обращение: {time}',
+    disconnectedSpace: 'Пространство больше не существует',
+    disconnect: 'Отключить',
+    ready: 'Готово к вставке',
+    claudeInstructions:
+      'В приложении Claude откройте Настройки → Разработчик → Изменить конфигурацию. Добавьте запись moly в mcpServers в файле claude_desktop_config.json, затем перезапустите приложение Claude.',
+    chatgptInstructions:
+      'В ChatGPT откройте Настройки → Серверы MCP → Добавить сервер → STDIO. Используйте поля command, args и env ниже.',
+    once: 'Этот блок содержит ваш токен и показывается только один раз. Сохраните его сейчас. Если вы его потеряете, отключите приложение и подключите снова.',
+    copy: 'Скопировать блок настройки',
+    copied: 'Скопировано',
+    dismiss: 'Готово',
+    saveFailed: 'Не удалось сохранить доступ приложений. Попробуйте ещё раз.',
+    connectFailed: 'Не удалось подключить приложение. Попробуйте ещё раз.',
+    disconnectFailed: 'Не удалось сохранить отключение. Попробуйте ещё раз.',
+    copyFailed: 'Не удалось скопировать блок настройки. Выделите и скопируйте его вручную.',
+    disabledError: 'Включите доступ для приложений на этом Mac, прежде чем подключать приложение.',
+    spaceMissing: 'Это пространство больше не существует. Выберите другое.',
+    working: 'Сохранение…'
+  },
+
+  outsideApps: {
+    bridgeOpenMoly:
+      'Откройте Moly на этом Mac и включите подключённые приложения в настройках, затем повторите попытку.',
+    bridgeReconnect: 'Подключите это приложение заново в настройках Moly и скопируйте новый токен.',
+    bridgeTimeout: 'Moly слишком долго отвечает. Попробуйте более короткий скрипт.',
+    bridgeConfiguration:
+      'Скопируйте полную конфигурацию подключения из настроек Moly, затем повторите попытку.',
+    bridgeParseError: 'Приложение отправило некорректный JSON.',
+    bridgeInvalidRequest: 'Приложение отправило некорректный запрос MCP.'
+  },
+  limits: {
+    startWindow: 'Автозапуск 5-часового лимита',
+    autoStartSummary:
+      'Когда 5-часовой лимит сбрасывается, Moly отправляет одно короткое сообщение самой дешёвой модели, чтобы следующие 5 часов начали отсчитываться, пока никто не работает. Для отдельных аккаунтов это выключается ниже.',
+    cadence:
+      'Расход читается каждые {read} мин; после неудачного чтения — снова через {retries} мин, затем каждые {read} мин. Вход проверяется каждые {check} мин.',
+    andJoin: '{list} и {last}',
+    startWindowForNewAccounts: 'Включено для новых аккаунтов',
+    nextStart: 'Следующий запуск в {time}',
+    nextStartNow: 'Следующий запуск сейчас',
+    nextStartUnreadable: 'Следующий запуск — когда удастся прочитать расход',
+    percentOnly: '{percent}%',
+    staleRow: '{text} · {asOf}',
+    failureNextTry: '{why} {nextTry}.',
+    autoStartStatus: '· {text}',
+    usedResets: '{percent}% · сброс {time}',
+    notStarted: '{percent}% · не начат',
+    readAgo: 'прочитано {age} назад',
+    readNow: 'прочитано только что',
+    nextTry: 'Следующая попытка через {time}',
+    tryingNow: 'Пробуем сейчас',
+    minutes: '{count} мин',
+    windowStarted: 'Отсчёт с {started} · сброс в {reset}',
+    windowStartFailed:
+      'Не удалось запустить 5-часовой лимит. Выключите и снова включите переключатель, чтобы повторить.',
+
+    button: 'Лимиты',
+    hint: {
+      allRoom: 'у всех аккаунтов есть запас',
+      rests: '{account} отдыхает до {time}, Moly использует {inUse}',
+      restsUndated: '{account} отдыхает, Moly использует {inUse}',
+      lastRoom: 'последний аккаунт с запасом',
+      allPastLow: 'у каждого аккаунта с запасом израсходовано {percent}% или больше',
+      lowPercent: '{agent}: запас на исходе — {why} ({account}, {percent}%)',
+      low: '{agent}: запас на исходе — {why} ({account})',
+      blocked: '{agent} заблокирован до {time} — свободных аккаунтов нет',
+      blockedUndated: '{agent} заблокирован — свободных аккаунтов нет'
+    },
+    popoverTitle: 'Лимиты · {space}',
+    openSettings: 'Настройки →',
+    noAccounts: 'В этом пространстве нет аккаунтов.',
+    rowMenu: 'Действия: {account}',
+    moveSessions: 'Перенести сессии',
+    noSessionsToMove: 'Нет запущенных сессий для переноса',
+    grokSpend: '{cost} за неделю',
+    shortWindow: { fiveHour: '5 часов', weekly: 'Неделя' },
+    noPercent: '—',
+    reachedReset: 'Лимит исчерпан · сброс {time}',
+    resetAt: 'Сброс: {time} · не начат',
+    windowLine: '{window}: {state}',
+    unavailable: 'Нет данных о расходе',
+    noFiveHour: 'У Codex нет 5-часового лимита',
+    cost: '${amount}',
+    fiveHour: '5 ч: израсходовано {percent}%',
+    weekly: 'неделя: израсходовано {percent}%',
+    resets: 'сброс {time}',
+    asOf: 'данные на {time}',
+    switch: 'Сменить аккаунт',
+    switchTo: 'Перейти на',
+    summary: '(продолжит по сводке)',
+    noAlternate: 'Нет другого аккаунта {vendor}, на который можно переключиться',
+    addToProject: 'Чтобы переключаться, добавьте в этот проект ещё один аккаунт {vendor}',
+    addToSpace: 'Чтобы переключаться, добавьте в это пространство ещё один аккаунт {vendor}',
+    reached: 'Лимит исчерпан',
+    hit: '{agent} исчерпал {window} лимит. Сброс: {time}.',
+    estimated: ' (примерно)',
+    window: { fiveHour: '5-часовой', weekly: 'недельный', usage: 'общий' },
+    continue: 'Продолжить сейчас',
+    handoff: 'Передать другому агенту',
+    handoffTo: 'Передать {agent}',
+    autoContinue: 'Продолжать автоматически после сброса лимитов',
+    pausedContinue: 'На паузе до {time}, потом продолжит',
+    pausedReset: 'На паузе — сброс лимита: {time}',
+    table: {
+      label: 'Лимиты всех аккаунтов',
+      account: 'Аккаунт',
+      reset: 'Сброс',
+      spaces: 'Пространства',
+      meter: '{account} · {window}',
+      resetsIn: 'сброс через {time}',
+      empty: '—',
+      none: 'Аккаунтов агентов пока нет.'
+    },
+    cell: {
+      countdown: 'через {time}',
+      back: '⏸ до {time}'
+    },
+    frozenTag: {
+      until: '❄ до {time}',
+      plain: '❄ заморожен'
+    },
+    freeze: {
+      action: 'Заморозить',
+      unfreeze: 'Разморозить',
+      periodLabel: 'Срок заморозки',
+      scopeLabel: 'Где заморозить',
+      untilReset: 'До недельного сброса · {time}',
+      untilUnfrozen: 'Пока не разморожу',
+      thisSpace: 'В этом пространстве',
+      allSpaces: 'Во всех пространствах',
+      confirm: 'Заморозить аккаунт',
+      frozen: 'Заморожен',
+      accountFrozen: '{label} заморожен',
+      allFrozen: 'Все аккаунты {agent} в этом пространстве заморожены',
+      moveTitle: 'Перенести запущенные сессии',
+      moveQuestion: {
+        one: 'Перенести {count} сессию на {label} (осталось {percent}%)?',
+        few: 'Перенести {count} сессии на {label} (осталось {percent}%)?',
+        many: 'Перенести {count} сессий на {label} (осталось {percent}%)?'
+      },
+      moveUnknownLeft: {
+        one: 'Перенести {count} сессию на {label}?',
+        few: 'Перенести {count} сессии на {label}?',
+        many: 'Перенести {count} сессий на {label}?'
+      },
+      move: 'Перенести',
+      chooseAnother: 'Выбрать другой',
+      keep: 'Оставить',
+      moveTo: 'Перенести на {label}',
+      noOther: 'Нет другого аккаунта {vendor}, куда перенести сессии. Они остаются на этом.',
+      moveFailed: 'Не удалось перенести все сессии: {message}'
+    },
+    short: { fiveHour: '5 ч', weekly: 'Неделя' },
+    account: '{vendor} ({label})',
+    pace: 'Прошло {percent}% окна',
+    used: 'израсходовано {percent}%'
+  },
+  limitPause: {
+    exhausted: 'Лимит исчерпан.',
+    signIn: '{label}: нужно войти заново (Аккаунты).',
+    signInSwitched: '{from}: нужно войти заново · продолжаем на {to}',
+    signInWaiting:
+      '{label}: нужно войти заново. Промпт отправится снова, когда вход будет выполнен.',
+    hitContinue: '{agent} исчерпал {window} лимит. Продолжит в {time}.',
+    hitReset: '{agent} исчерпал {window} лимит. Сброс в {time}.',
+    fiveHour: '5-часовой',
+    weekly: 'недельный',
+    usage: 'общий',
+    resetNotice: 'Лимит сброшен, продолжаем.',
+    resumed: '{agent} продолжает после сброса лимита'
+  },
+  switching: {
+    otherSessions: {
+      one: 'Ещё {count} сессия в этом пространстве работает на {account}.',
+      few: 'Ещё {count} сессии в этом пространстве работают на {account}.',
+      many: 'Ещё {count} сессий в этом пространстве работают на {account}.'
+    },
+    switchThemToo: 'Переключить и их',
+    onlyThisOne: 'Только эту',
+    peersFailed: 'Не удалось переключить все сессии: {message}',
+
+    codexFallback:
+      'Codex не смог продолжить этот чат на новом аккаунте. Работа продолжена в новой сессии с передачей контекста; сообщения в очереди сохранены.',
+    codexHistoryUnavailable:
+      'Не удалось безопасно подготовить историю треда Codex для новой попытки.',
+    thresholdError: 'Введите число от 0 до 100.',
+    offer: '{from}: израсходовано {percent}. Продолжить на {to}?',
+    switch: 'Переключить',
+    notNow: 'Не сейчас',
+    thresholdLabel: 'Переносить сессию на другой аккаунт, когда останется',
+    remaining: '% запаса',
+    automatic: 'Переключать аккаунты автоматически (того же поставщика)',
+    threshold: 'Переключено на {to} (у {from} израсходовано {percent}%).',
+    exhausted: 'Переключено на {to} ({from} исчерпан).',
+    defaultLogin: '{vendor} (вход по умолчанию)',
+    alreadyOn: 'Уже на {label}.',
+    notAssigned: 'Аккаунт {label} не назначен этому пространству',
+    switched: 'Теперь на {label}.',
+    continuing: 'Теперь на {label} · продолжаем',
+    notification: 'Переключено на {label}',
+    cancelled: 'Переключение отменено: {message}',
+    handedOff: 'Продолжено в новой сессии на {label}.',
+    noTarget:
+      '{agent} не может работать в этом пространстве. Сначала добавьте аккаунт {agent} в настройках пространства.',
+    summaryUnfinished: 'Ход со сводкой для передачи не завершился',
+    stoppedAgent: 'Агент не остановился, поэтому Moly Lab остановил его процесс.',
+    stopFailed:
+      'Не удалось остановить текущую работу: {message}. Переключение подождёт, пока она закончится.',
+    workingTitle: 'Эта сессия работает',
+    workingQuestion: 'Остановить текущую работу и продолжить на {label}?'
+  },
+  identity: {
+    title: 'Профиль',
+    source: '{field}: источник',
+    claudeAccountIds: 'Аккаунты Claude',
+    codexAccountIds: 'Аккаунты Codex',
+    grokAccountId: 'Аккаунт Grok',
+    grokNone: 'Нет',
+    githubAccountId: 'Аккаунт GitHub',
+    commitName: 'Имя в коммитах',
+    commitEmail: 'Почта в коммитах',
+    sshKeyPath: 'Закрытый SSH-ключ',
+    pickKey: 'Выбрать закрытый ключ',
+    inherit: 'Унаследовать ({value})',
+    override: 'Своё значение',
+    default: 'Вход по умолчанию',
+    unset: 'Не задано',
+    addAccount: 'Добавить аккаунт',
+    up: 'Поднять {name} выше',
+    remove: 'Убрать {name}',
+    save: 'Сохранить профиль',
+    primary: 'Основной',
+    alternate: 'Запасной',
+    sshPlaceholder: 'Необязательно, для адресов git@'
+  },
+  space: {
+    noLiveSessions: 'В этом пространстве нет активных сессий',
+    icon: 'Значок',
+    color: 'Цвет',
+    preview: 'Предпросмотр рамки',
+    icons: {
+      briefcase: 'Портфель',
+      paw: 'Лапа',
+      rocket: 'Ракета',
+      flask: 'Колба',
+      leaf: 'Лист',
+      star: 'Звезда',
+      heart: 'Сердце',
+      home: 'Дом',
+      code: 'Код',
+      book: 'Книга',
+      music: 'Музыка',
+      camera: 'Камера',
+      globe: 'Глобус',
+      bolt: 'Молния',
+      coffee: 'Кофе',
+      game: 'Игра',
+      palette: 'Палитра',
+      shield: 'Щит',
+      cloud: 'Облако',
+      moon: 'Луна',
+      sun: 'Солнце',
+      diamond: 'Ромб',
+      anchor: 'Якорь',
+      flag: 'Флаг'
+    },
+    colors: {
+      '0': 'Синий',
+      '1': 'Индиго',
+      '2': 'Фиолетовый',
+      '3': 'Розовый',
+      '4': 'Красный',
+      '5': 'Оранжевый',
+      '6': 'Песочный',
+      '7': 'Зелёный',
+      '8': 'Бирюзовый',
+      '9': 'Графитовый'
+    },
+    defaultName: 'Основное',
+    name: 'Название пространства',
+    rename: 'Изменить название, значок и цвет…',
+    edit: 'Изменить пространство',
+    new: 'Новое пространство',
+    create: 'Создать пространство',
+    save: 'Сохранить',
+    picker: 'Пространство',
+    menu: 'Меню {name}',
+    move: 'Перенести в пространство',
+    invalidName: 'Название пространства — от 1 до 40 символов',
+    unreadableName:
+      'В названии пространства нужен видимый символ и не должно быть символов управления направлением текста',
+    duplicateName: 'Пространство с таким названием уже есть',
+    moveRefused: 'В другое пространство можно перенести только проект без worktree'
+  },
+  switcher: {
+    title: 'Недавние сессии',
+    next: 'дальше',
+    back: 'назад',
+    open: 'отпустите, чтобы открыть',
+    cancel: 'отмена'
+  },
+  settings: {
+    idleReaperMinutes: 'Останавливать простаивающего агента через',
+    minutesUnit: 'мин',
+    idleReaperHelp:
+      'Агенты останавливаются после простоя, чтобы освободить память. Их чаты остаются доступны, а при открытии агенты подключаются снова.',
+    idleReaperInvalid: 'Введите целое число минут больше нуля.',
+    tasksOnThisMac: 'Задач одновременно на этом Mac',
+    machineStatus: {
+      one: 'Этот Mac: {cores} ядро, {memoryGB} ГБ · сейчас занят на {busyPct}%',
+      few: 'Этот Mac: {cores} ядра, {memoryGB} ГБ · сейчас занят на {busyPct}%',
+      many: 'Этот Mac: {cores} ядер, {memoryGB} ГБ · сейчас занят на {busyPct}%'
+    },
+    machineAutoChoice: {
+      one: ' · Авто выбрал {count} задачу',
+      few: ' · Авто выбрал {count} задачи',
+      many: ' · Авто выбрал {count} задач'
+    },
+    tasksOnThisMacHelp:
+      'Каждый оркестратор собирает одновременно до своего числа задач; вместе они никогда не собирают больше этого.',
+    mergePolicyHelp: 'Каждый проект следует этому правилу, если на его странице не выбрано другое.',
+    back: 'Назад',
+    title: 'Настройки',
+    scopeTitle: '{name} · Настройки',
+    permissions: 'Разрешения',
+    permissionsHelp:
+      'Применяется сразу ко всем сессиям этого пространства. Уже идущий ход Codex завершится в прежнем режиме.',
+    permissionsAgentLine: '{agent}: {line}',
+    appearance: 'Оформление',
+    light: 'Светлое',
+    dark: 'Тёмное',
+    system: 'Как в системе',
+    notifications: 'Уведомления',
+    waiting: 'Ждут вас',
+    limits: 'Лимиты',
+    spawned: 'Сессии, запущенные агентами',
+    finished: 'Завершённые',
+    offerClipboardScreenshots: 'Предлагать скриншоты из буфера обмена',
+    keepAwake: 'Не давать компьютеру засыпать',
+    on: 'Всегда',
+    agent: 'Пока работают агенты',
+    off: 'Никогда',
+    awakeHelp: 'Не даёт засыпать при простое. Что делает закрытая крышка, задаётся ниже.',
+    macSleepPermissionPrompt:
+      'Moly Lab хочет изменить, может ли она отключать и включать сон Mac, пока работают агенты.',
+    lid: {
+      title: 'С закрытой крышкой',
+      menuNote:
+        'Пока Moly не даёт компьютеру засыпать. Когда работа закончится, Moly снова включит сон Mac.',
+      sleep: 'Засыпать',
+      adapter: 'Работать дальше от адаптера питания',
+      battery: 'Работать дальше, и от батареи тоже',
+      sleepLine: 'Закрытая крышка усыпляет Mac.',
+      sleepRow:
+        'Закрытая крышка усыпляет Mac. Выберите другой вариант, чтобы работа шла с закрытой крышкой.',
+      adapterLine: 'Пока идёт работа, сон Mac выключен. От батареи Mac всё равно заснёт.',
+      batteryLine: 'В закрытой сумке Mac может перегреться и разрядить батарею.',
+      adapterRow: 'От батареи Mac всё равно заснёт.',
+      off: 'Работает, только пока Moly не даёт компьютеру засыпать. Сначала включите это.',
+      holding:
+        'Сейчас закрытая крышка ничего не делает {where}, пока идёт работа. Ваша настройка: {setting}.',
+      putBack: 'Вернуть сейчас',
+      restored: 'Действие крышки снова {setting}.',
+      restoredAgain:
+        'Действие крышки снова {setting}. Moly изменит его снова со следующей работой.',
+      refused:
+        'Windows не дала изменить настройку {where}: возможно, ею управляет ваша организация. Закрытая крышка по-прежнему делает то, что задано в Windows.',
+      summary: 'Крышка закрыта: работа идёт {where}',
+      notice:
+        'Moly вернула действие крышки Windows: {setting}. Оно осталось изменённым, когда Moly неожиданно закрылась.',
+      dismissNotice: 'Закрыть уведомление о крышке',
+      where: { ac: 'от адаптера', dc: 'от батареи', both: 'от адаптера и от батареи' },
+      split: '{ac} от адаптера, {dc} от батареи',
+      action: {
+        nothing: 'Действие не требуется',
+        sleep: 'Сон',
+        hibernate: 'Гибернация',
+        shutDown: 'Завершение работы',
+        other: 'вариант Windows {index}'
+      },
+      mac: {
+        holding: 'Сейчас сон Mac выключен до конца работы; закрытая крышка её не остановит.',
+        restored: 'Сон Mac снова включён.',
+        restoredAgain: 'Сон Mac снова включён. Moly выключит его снова со следующей работой.',
+        needsPermission:
+          'Moly нужно один раз получить ваше разрешение выключать сон Mac, поэтому закрытая крышка пока усыпляет Mac.',
+        refused:
+          'sudo не разрешил Moly выключить сон Mac, поэтому закрытая крышка по-прежнему усыпляет Mac.',
+        usersOwn: 'Вы сами выключили сон Mac, поэтому Moly его не трогает.',
+        notice:
+          'Moly снова включила сон Mac. Он остался выключенным, когда Moly неожиданно закрылась.',
+        allowOnce:
+          'Чтобы работа шла с закрытой крышкой, macOS один раз спросит ваш пароль. После этого Moly сможет выключать сон Mac, пока работают агенты, и включать его после — и ничего больше.',
+        allow: 'Разрешить…',
+        allowAgain: 'Разрешить снова',
+        permission: 'Moly может выключать и включать сон Mac',
+        permissionLine: 'Разрешено один раз вашим паролем. «Удалить» забирает это разрешение.',
+        remove: 'Удалить…'
+      }
+    },
+    languageSystem: 'Системный — {language}',
+    languageSystemMissing: 'Языка вашего Mac в Moly пока нет, поэтому Moly показывает английский.',
+    summaryLanguage: 'Язык сводок и оркестратора',
+    summarySameAsMoly: 'Как у Moly — {language}',
+    summaryLanguageHelp:
+      'На этом языке пишутся сводки целей, заметки «готово» и ответы оркестратора.',
+    about: 'О программе',
+    build: 'Moly Lab {version} · сборка {builtAt}',
+    changelog: 'Список изменений',
+    help: 'Справка',
+    accounts: 'Аккаунты',
+    sidebar: 'Разделы настроек',
+    close: 'Закрыть настройки',
+    app: 'Приложение',
+    spaces: 'Пространства',
+    projects: 'Проекты',
+    general: 'Основные',
+    language: 'Язык',
+    agents: 'Агенты',
+    switchingRules: 'Когда аккаунт исчерпан',
+    accountsToSignIn: {
+      one: '{count} аккаунту нужно войти заново',
+      few: '{count} аккаунтам нужно войти заново',
+      many: '{count} аккаунтам нужно войти заново'
+    },
+    mcpSecretsMissing: {
+      one: '{count} MCP-серверу не хватает секрета',
+      few: '{count} MCP-серверам не хватает секрета',
+      many: '{count} MCP-серверам не хватает секрета'
+    },
+    version: 'v{version}',
+    aboutVersion: 'О Moly Lab {version}',
+    cliMissing: 'не установлен',
+    openChangelog: 'Открыть'
+  },
+  accounts: {
+    lead: 'При добавлении аккаунта в браузере открывается официальная страница входа.',
+    github: 'GitHub',
+    none: 'Аккаунтов пока нет.',
+    add: 'Добавить аккаунт',
+    labelPlaceholder: 'Название (необязательно)',
+    defaultLabel: '{vendor} {n}',
+    rename: 'Переименовать аккаунт',
+    nameField: 'Название аккаунта',
+    signedIn: 'Вход выполнен',
+    signedOut: 'Вход не выполнен',
+    folderMissing: 'Нет папки',
+    unknown: 'Статус неизвестен',
+    checking: 'Проверка…',
+    signInAgain: 'Войти заново',
+    usageNotRead: 'Пока вход не выполнен, расход этого аккаунта не читается',
+    signedOutSince: 'замечено {time}',
+    signingIn: 'Вход…',
+    starting: 'Запуск входа…',
+    waiting: 'Завершите вход в браузере.',
+    sameEmail: 'Та же почта, что у {label}, — добавлен как отдельный профиль',
+    remove: 'Удалить',
+    removeConfirm: 'Убирает аккаунт из Moly Lab и удаляет его папку.',
+    codeCopied: 'Код скопирован. Вставьте его на открывшейся странице GitHub.',
+    copyCode: 'Скопировать код',
+    openGithub: 'Открыть GitHub',
+    browserDidNotOpen: 'Браузер не открылся? Откройте страницу входа',
+    pastedCode: 'Код со страницы входа',
+    continue: 'Продолжить',
+    unownedFolder: 'У папки аккаунта нет владельца: {path}',
+    folderLeftBehind: 'Вход отменён, но его папку не удалось удалить',
+    defaultLogin: 'Вход по умолчанию',
+    defaultLoginUse: 'Используется пространствами без аккаунта {vendor}',
+    defaultLoginDetail:
+      'Это вход в {vendor}, который уже есть на этом компьютере, — тот же, что в терминале. На нём работает пространство без аккаунта {vendor}. Аккаунт, добавленный здесь, входит отдельно, и пользоваться им могут только пространства, которым вы его дали.',
+    defaultSignedOut: 'Войдите в {vendor} в терминале, чтобы пользоваться этим входом здесь.'
+  },
+  accountsPage: {
+    lead: 'Сколько израсходовано по каждому плану и когда сброс.',
+    account: 'Аккаунт',
+    fiveHour: '5 часов · сброс',
+    week: 'Неделя · сброс',
+    noSpaces: 'Не используется ни в одном пространстве',
+    grokTurns: {
+      one: '{count} ход за неделю · этот план не сообщает лимит',
+      few: '{count} хода за неделю · этот план не сообщает лимит',
+      many: '{count} ходов за неделю · этот план не сообщает лимит'
+    },
+    vendor: { claude: 'Claude Code', codex: 'Codex', grok: 'Grok' },
+    settings: 'Переименовать, удалить, выбрать пространства и аккаунты GitHub или Linear:',
+    openSettings: 'Настройки'
+  },
+  isolation: {
+    launcherPathUnsupported:
+      'Moly Lab не может записать защиту команд: командные файлы Windows не могут содержать путь {path}. Установите Moly Lab на тот же диск, что и папка пользователя, в папку, путь к которой содержит только латинские буквы, цифры, пробелы и обычные знаки препинания и не содержит кавычек.',
+    installFailed: 'Не удалось установить защиту сессии: {message}'
+  },
+  config: {
+    title: 'Навыки',
+    vendors: 'Агент',
+    scopes: 'Области конфигурации',
+    loading: 'Загрузка конфигурации…',
+    loadFailed: 'Не удалось загрузить конфигурацию агента. Попробуйте снова.',
+    enabled: 'Включено',
+    disabled: 'Выключено',
+    empty: 'В этой области ничего нет.',
+    pluginNote:
+      'В v1 плагины не копируются. Данные плагинов общие, если у пространства нет своей конфигурации.',
+    groups: {
+      skill: 'Навыки',
+      agent: 'Агенты',
+      command: 'Команды',
+      plugin: 'Плагины',
+      hook: 'Хуки',
+      mcp: 'MCP-серверы',
+      setting: 'Настройки',
+      claudemd: 'CLAUDE.md',
+      agentsmd: 'AGENTS.md'
+    },
+    baseLabel: 'Все пространства',
+    unknownScope: 'Этой области конфигурации больше нет',
+    notFile: '{path} — не обычный файл',
+    tooLarge: '{path} больше {limit}',
+    unreadable: 'Не удалось прочитать {path} ({code})',
+    notObject: '{path} — не JSON-объект',
+    malformed: 'Не удалось разобрать {path}',
+    badFrontmatter: 'Front matter в {path} — некорректный YAML',
+    badServer: 'MCP-сервер {name} в {path} — не объект',
+    badHooks: 'Хуки для {name} в {path} записаны в неожиданном виде'
+  },
+  strict: {
+    linkInvalid: 'Введите путь внутри домашней папки, например .nvm или .config/mise',
+    folderUnreadable:
+      'Moly Lab не может прочитать {path}, поэтому не может проверить его на ссылки в личные папки',
+    linkMolylab: 'Собственная папка Moly Lab в строгом режиме никогда не подключается',
+    linkLibrary: 'Подключите папку внутри Library, например Library/Keychains, а не саму Library',
+    linkStartupFile: 'Файлы запуска оболочки в строгом режиме никогда не подключаются',
+    homeImport:
+      '{file} импортирует {path}, который строгие сессии не видят; укажите абсолютный путь',
+    probeFailed: 'Не удалось проверить инструменты в {shell}: {message}'
+  },
+  spaceAccounts: {
+    title: 'Аккаунты',
+    lead: 'Сессии в этом пространстве используют только эти аккаунты и начинают с того, у которого больше всего запаса. Moly Lab блокирует обычные команды переключения аккаунтов, но агенты работают от вашего пользователя Mac, поэтому Moly Lab не может запретить им читать входы других пространств.',
+    left: 'осталось {percent}%',
+    notRead: 'ещё не прочитано',
+    remove: 'Убрать {name} из этого пространства',
+    add: 'Добавить',
+    addTo: 'Добавить аккаунт {agent}',
+    signIn: 'Войти в новый аккаунт…',
+    unknown: 'Неизвестный аккаунт',
+    grok: 'Grok',
+    github: 'GitHub',
+    linear: 'Linear',
+    higgsfield: 'Higgsfield'
+  },
+  spaceCommits: {
+    title: 'Коммиты',
+    fromMac: 'Как на вашем Mac',
+    sshKey: 'SSH-ключ',
+    choose: 'Выбрать…'
+  },
+  spaceTools: {
+    title: 'Включено в этом пространстве',
+    pluginsLine: 'Только Claude · включено {on} из {total}',
+    pluginsNone: 'Только Claude · ничего не установлено',
+    pluginsFailed: 'Не удалось прочитать плагины: {error}',
+    manage: 'Управлять',
+    linearOn: 'Подключено · {account}',
+    linearOff: 'Не подключено',
+    prompts: 'Промпты',
+    setUp: 'Настроить'
+  },
+  notifications: {
+    waitingTitle: '{session} ждёт вас',
+    waitingBody: '{task} · {request}',
+    finishedTitle: '{session}: готово',
+    stoppedTitle: '{session}: остановлена с ошибкой',
+    ellipsis: '…',
+    errorBody: '{task} · {error}'
+  },
+  shortcuts: {
+    chatTextIncrease: 'Увеличить текст чата',
+    chatTextDecrease: 'Уменьшить текст чата',
+    chatTextReset: 'Сбросить размер текста чата',
+    keys: {
+      arrowleft: '←',
+      arrowright: '→',
+      arrowup: '↑',
+      arrowdown: '↓',
+      space: 'Пробел',
+      escape: 'Esc',
+      enter: 'Enter',
+      tab: 'Tab',
+      backspace: 'Backspace',
+      delete: 'Delete',
+      home: 'Home',
+      end: 'End',
+      pageup: 'Page Up',
+      pagedown: 'Page Down'
+    },
+    modifiers: { control: 'Ctrl', alt: 'Alt', shift: 'Shift' },
+    title: 'Сочетания клавиш',
+    help: 'Выберите действие и нажмите новое сочетание с Command, Control или Option.',
+    reset: 'Вернуть стандартные',
+    recording: 'Нажмите сочетание…',
+    invalid:
+      'Нужно уникальное сочетание с Command, Control или Option и символьной, навигационной или функциональной клавишей.',
+    typesText: 'Ctrl+Alt на многих клавиатурах набирает символы. Выберите сочетание без него.',
+    conflict: 'Это сочетание уже занято: {owner}.',
+    nativeMenu: 'меню приложения',
+    nameKey: '{name} · {key}',
+    space: 'Пространство {number}',
+    board: 'Открыть доску',
+    palette: 'Поиск сессий',
+    find: 'Найти в чате',
+    sidebar: 'Показать или скрыть боковую панель',
+    background: 'Показать или скрыть фоновую работу',
+    back: 'Назад в настройках',
+    sessionSwitch: 'Перейти к последней открытой сессии',
+    sessionSwitchShift: 'При переключении сессий Shift листает назад; выберите сочетание без Shift.'
+  },
+  vendor: {
+    claude: 'Claude',
+    codex: 'Codex',
+    grok: 'Grok',
+    claudePlate: 'CL',
+    codexPlate: 'CX',
+    grokPlate: 'GK'
+  },
+  isolatedSpace: {
+    accountShared:
+      'Аккаунт {label} используется ещё и пространством {space}. Строгим пространствам и пространствам со своей конфигурацией нужны аккаунты, которых нет в других пространствах, — добавьте подписку ещё раз как новый аккаунт.',
+    foreignHistory:
+      'В аккаунте {label} уже есть история других пространств. Добавьте для этого пространства новый аккаунт.',
+    noAccount:
+      'Строгим пространствам и пространствам со своей конфигурацией нужен собственный аккаунт {vendor}. Добавьте его в настройках пространства.',
+    accountBusy:
+      'У аккаунта {label} есть запущенные сессии на прежней конфигурации; сначала перезапустите их.',
+    noOwnSet:
+      'Своя папка конфигурации этого пространства не настроена. Снова выберите «Свой набор» в настройках пространства.'
+  },
+  spaceIsolation: {
+    title: 'Изоляция',
+    lead: 'Своя домашняя папка и, если нужно, свои навыки, плагины и хуки. Это не песочница.',
+    strictToggle: 'Строгий режим',
+    strictHelp:
+      'Своя домашняя папка для агентов: файлы запуска оболочки, SSH-ключи и входы в реестры не общие. Нужны аккаунты, созданные для этого пространства.',
+    probing: 'Проверяем инструменты в строгой домашней папке…',
+    probeClean: 'Все проверенные инструменты доступны в строгой домашней папке.',
+    missingTool: '{bin} недоступен в строгой домашней папке',
+    share: 'Подключить {hint}',
+    noHint: 'Его папка вне вашей домашней папки, её нельзя подключить.',
+    skippedLink: '{rel} не подключена ({reason})',
+    skipped: {
+      missing: 'не найдена',
+      'never-shared': 'подключать запрещено',
+      invalid: 'не разрешена',
+      loop: 'ведёт в папку Moly Lab'
+    },
+    failed: 'Не удалось изменить изоляцию этого пространства. Попробуйте снова.',
+    configTitle: 'Навыки, плагины и хуки',
+    configShared: 'Общие',
+    configOwn: 'Свой набор',
+    configSharedNote: 'Общие: берутся из ~/.claude и ~/.codex.',
+    configOwnNote: 'Свой набор: у этого пространства собственные.',
+    startFrom: 'Начать с',
+    fromBase: 'Копии базового',
+    fromEmpty: 'Пустого',
+    linksTitle: 'Общие папки инструментов для строгого режима',
+    linksHelp:
+      'Папки внутри вашей домашней папки, на которые ссылаются строгие домашние папки, например .nvm или .config/mise. Действует на сессии, запущенные после изменения.',
+    linkAdd: 'Добавить папку',
+    linkLabel: 'Папка внутри домашней папки',
+    remove: 'Убрать',
+    linkRemove: 'Убрать {path}',
+    strictNotOnWindows:
+      'Строгий режим (своя домашняя папка для агентов) на Windows пока недоступен: он собирается из файлов запуска оболочки macOS и ссылок. Аккаунты и входы всё равно разделены по пространствам.',
+    strictTurnOff: 'Выключить'
+  }
+}

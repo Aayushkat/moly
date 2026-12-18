@@ -1,0 +1,905 @@
+import { randomBytes, randomUUID } from 'node:crypto'
+import { connect, disconnect } from './outside-apps/connections'
+import { connectionSnippet } from './outside-apps/snippet'
+import { paths } from './paths'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
+import { systemLocale } from './system-locale'
+import { realpath, stat } from 'node:fs/promises'
+import { statSync, type Stats } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { homedir } from 'node:os'
+import { checkProjectFolder, createProjectFolder } from './project-folder'
+import { reorderSidebar } from './sidebar-order'
+import { listConfigScopes, readConfig } from './config/readers'
+import { readSkillActivity } from './skills/activity'
+import { readSkills } from './skills/screen-data'
+import { skillsScanCache } from './skills/scan-cache'
+import { forgetPackSizes, type PackRoots } from './skills/pack-scan'
+import { freeOldPluginVersions } from './skills/plugin-cache'
+import { deleteRootsFor, packDeletion } from './skills/pack-delete'
+import { runningClaudeStarts } from './skills/claude-processes'
+import { renameSkillCopy, undoSkillRename } from './skills/tidy'
+import { claudeHistoryRoots, installedSkillNames, skillUsageReader } from './skills/usage'
+import { tidyKeptStore } from './skills/tidy-kept'
+import { readSkillDetail, readSkillFiles, openSkillInEditor, openInEditor } from './skills/detail'
+import { createProjectSkill, projectSkillFile, readProjectSkills } from './skills/project-skills'
+import type { SkillAgentTools } from './skills/agent-tools'
+import type { placementService } from './skills/placement-service'
+import { readClipboardFile } from './clipboard-file'
+import { peekClipboardImage, readClipboardImage } from './clipboard-image'
+import { cleanupTask } from './finish/cleanup'
+import type { HiggsfieldConnections } from './higgsfield/connection'
+import type { MediaStore } from './higgsfield/media-store'
+import { deleteTarget, deletionPreview } from './deletion'
+import { linearSetup } from './linear/setup'
+import type { LinearAccounts } from './linear/accounts'
+import { listTickets, createTaskFromTicket } from './tickets/tickets'
+import { setOverrides } from '../shared/overrides'
+import type { AppState, InstalledPlugin, MolyApi, MolyMethod, PluginOverlay } from '../shared/types'
+import { startOptions } from './start-options'
+import { t } from '../renderer/src/strings/t'
+import type { AccountService } from './accounts/account-service'
+import type { SessionManager } from './agents/session-manager'
+import { cleanAmbientEnv } from './env-hygiene'
+import { addProject, createSpace, existingProject, renameSpace, moveProject } from './spaces'
+import type { SleepSwitch } from './lid/sleep-switch'
+import { assignMcpServer, validateIdentity, saveMcpServer, removeMcpServer } from './space-settings'
+import { probeSpaceStrictHome, setConfigMode, setStrictMode } from './space-isolation'
+import { readSecret } from './secrets/owned'
+import type { McpChanges } from './mcp-changes'
+import { ownedMcpSecretRef, HEADER_SECRET_ACCOUNT, envSecretAccount } from './identity'
+import { listInstalledPlugins, validateOverlay, withPlugin } from './plugins'
+import { byId } from '../shared/by-id'
+import { clearFlowDefault } from '../shared/skill-flows'
+import { setRootsFor } from './config/own-set'
+import { commitAuthor, createProjectRepo, findRepoRoot, hasRemote } from './git'
+import { gitIdentityEnv } from './git-env'
+import { assertAppSender } from './ipc-sender'
+import { parsePayload } from './ipc-payload'
+import type { CliCheckService } from './selfcheck/service'
+import type { CliInstallService } from './agents/cli-install'
+import type { LimitPause } from './limits/limit-pause'
+import type { LimitService } from './limits/limit-service'
+import type { StorageMeter } from './storage/storage-meter'
+import type { StorageCleaner } from './storage/storage-cleaner'
+import type { SwitchController } from './limits/switch-controller'
+import { accountLabel } from './limits/switch-policy'
+import type { StateStore } from './store'
+import type { PreviewManager } from './preview/preview-manager'
+import type { ColorSchemeOverride } from './preview/color-scheme'
+import type { PinBoard } from './frontend/pins'
+import type { FrontendBatches } from './frontend/batch'
+import type { FrontendTurns } from './frontend/frontend-turns'
+import type { ConsoleErrors } from './frontend/console-errors'
+import type { DirectEdits } from './frontend/edit-session'
+import type { ThemeService } from './theme'
+import { readWorkDestination } from './orchestrator/destination'
+import {
+  askSessionToFix,
+  giveLocalMergeToOrchestrator,
+  handToOrchestrator,
+  mergeIntoLocal,
+  notNowLocalMerge,
+  openProjectFolder,
+  readLocalMerge,
+  saveLocalMergePatch,
+  undoLocalMerge,
+  type LocalMergeDeps
+} from './finish/local-merge'
+import { readFullRunSteps } from './orchestrator/full-run'
+import { readSetupCommand } from './orchestrator/project-setup'
+import { readIsMolyLabSource } from './orchestrator/molylab-source'
+import { readTaskTestCommands } from './orchestrator/project-tests'
+import type { Orchestrators } from './orchestrator/orchestrators'
+import type { OrchestratorWork } from './orchestrator/work'
+import { openBrowserLink } from './open-browser-link'
+import { replyGoal } from '../shared/orchestrator/goal-text'
+import type { SkillStats } from './work/skill-stats'
+import type { WorkPanel } from './work/work-panel'
+import { platform } from './platform'
+
+declare const __BUILT_AT__: string
+declare const __CHANGELOG__: string
+
+const statKey = (path: string): Stats | undefined => statSync(path, { throwIfNoEntry: false })
+
+type Handlers = {
+  [M in MolyMethod]: (
+    ...args: Parameters<MolyApi[M]>
+  ) => ReturnType<MolyApi[M]> | Awaited<ReturnType<MolyApi[M]>>
+}
+
+export interface IpcDeps {
+  orchestrators: Pick<Orchestrators, 'get' | 'all' | 'archivedDay'>
+  orchestratorWork: Pick<
+    OrchestratorWork,
+    | 'addGoal'
+    | 'accept'
+    | 'closeUnchanged'
+    | 'sendBackUnchanged'
+    | 'undoMerge'
+    | 'retry'
+    | 'putAside'
+    | 'resume'
+    | 'deleteTask'
+    | 'cancelGoal'
+    | 'clearPutAside'
+    | 'deleteForgottenAside'
+    | 'keepAside'
+    | 'handOverGoal'
+    | 'openSession'
+    | 'reconcile'
+    | 'approvePlan'
+    | 'editPlan'
+    | 'planAgain'
+    | 'holdPlan'
+    | 'resolveStop'
+    | 'answerQuestion'
+    | 'changeSettings'
+    | 'setTakesWorkFrom'
+    | 'setLinearLabel'
+    | 'setLimits'
+    | 'setFastMode'
+    | 'checkSources'
+    | 'decideLesson'
+    | 'restoreSetAside'
+    | 'runAllTests'
+    | 'stopFullRun'
+    | 'startOver'
+    | 'testProgress'
+  >
+  workPanel: WorkPanel
+  skillStats: Pick<SkillStats, 'totals'>
+  higgsfield: HiggsfieldConnections
+  media: Pick<MediaStore, 'load'>
+  softRestart: () => Promise<void>
+  quitApp: () => void
+  goBack: (() => Promise<void>) | null
+  // Puts Windows' lid action or Mac sleep back now; a no-op while Moly holds neither.
+  putLidBack: () => void
+  sleepSwitch: SleepSwitch
+  installedVersion: () => boolean
+  readyUpdateTasks: () => number | null
+  setUnsentDraft: (present: boolean) => void
+  skillAgents: Pick<SkillAgentTools, 'pending' | 'resolve'>
+  skills: ReturnType<typeof placementService>
+  linearAccounts: LinearAccounts
+  previews: PreviewManager
+  colorScheme: ColorSchemeOverride
+  pins: PinBoard
+  batches: FrontendBatches
+  frontendTurns: FrontendTurns
+  consoleErrors: ConsoleErrors
+  edits: DirectEdits
+  switchController: SwitchController
+  limitPause: LimitPause
+  limits: LimitService
+  storage: Pick<StorageMeter, 'open' | 'show'>
+  cleaner: Pick<StorageCleaner, 'refresh' | 'free'>
+  store: StateStore
+  mcp: McpChanges
+  theme: ThemeService
+  manager: SessionManager
+  accounts: AccountService
+  cliCheck: CliCheckService
+  cliInstall: CliInstallService
+  // Git outside any project, such as finding the repo of a folder being added.
+  shellEnv: () => Promise<NodeJS.ProcessEnv>
+  gitEnv: (projectId: string) => Promise<NodeJS.ProcessEnv>
+  localMerge: LocalMergeDeps
+  // Moves a deleted pack's item where Put back finds it; returns where it went.
+  trashPackItem: (path: string) => Promise<string>
+  diagnostics: { save: () => Promise<string>; show: (path: string) => void }
+  window: BrowserWindow
+}
+
+export function registerIpc(deps: IpcDeps): void {
+  const handlers = molyHandlers(deps)
+  for (const method of Object.keys(handlers) as MolyMethod[]) {
+    const handler = handlers[method] as (...args: unknown[]) => unknown
+    ipcMain.handle(`moly:${method}`, (event, ...args: unknown[]) => {
+      assertAppSender(event, deps.window.isDestroyed() ? null : deps.window.webContents.id)
+      return handler(...parsePayload(method, args))
+    })
+  }
+}
+
+function molyHandlers({
+  orchestrators,
+  orchestratorWork,
+  workPanel,
+  skillStats,
+  higgsfield,
+  media,
+  softRestart,
+  quitApp,
+  goBack,
+  putLidBack,
+  sleepSwitch,
+  diagnostics,
+  installedVersion,
+  readyUpdateTasks,
+  setUnsentDraft,
+  skillAgents,
+  skills,
+  linearAccounts,
+  previews,
+  colorScheme,
+  pins,
+  batches,
+  frontendTurns,
+  consoleErrors,
+  edits,
+  switchController,
+  limitPause,
+  limits,
+  storage,
+  cleaner,
+  store,
+  mcp,
+  manager,
+  accounts,
+  cliCheck,
+  cliInstall,
+  shellEnv,
+  gitEnv,
+  localMerge,
+  theme,
+  trashPackItem,
+  window
+}: IpcDeps): Handlers {
+  let outsideAppsWork: Promise<unknown> = Promise.resolve()
+  function changeOutsideApps<T>(change: () => Promise<T>): Promise<T> {
+    const next = outsideAppsWork.then(change, change)
+    outsideAppsWork = next
+    return next
+  }
+  const updateIdentity = (recipe: (draft: AppState) => void): AppState => {
+    const state = store.update(recipe)
+    manager.refreshIdentities()
+    return state
+  }
+  const isolation = {
+    store,
+    shellEnv,
+    refreshIdentities: () => manager.refreshIdentities(),
+    platform
+  }
+  // A space with its own set launches with that set's plugins; any other with ~/.claude's.
+  const spacePlugins = async (spaceId: string): Promise<InstalledPlugin[]> => {
+    const space = byId(store.get().spaces, spaceId, 'space')
+    if (space.configMode !== 'own') return listInstalledPlugins()
+    const roots = setRootsFor(space)
+    if (roots === null) throw new Error(t('isolatedSpace.noOwnSet'))
+    return listInstalledPlugins(roots.claude)
+  }
+  const setSpacePlugins = async (spaceId: string, overlay: PluginOverlay): Promise<AppState> => {
+    const installed = await spacePlugins(spaceId)
+    validateOverlay(
+      overlay,
+      installed.map(({ id }) => id)
+    )
+    return updateIdentity((draft) => {
+      byId(draft.spaces, spaceId, 'space').plugins = overlay
+    })
+  }
+  const registerProject = (repoPath: string, spaceId: string): ReturnType<typeof addProject> => {
+    let id = ''
+    const updated = store.update((draft) => {
+      id = addProject(draft, repoPath, spaceId).id
+    })
+    return byId(updated.projects, id, 'project')
+  }
+  const packRoots = (): PackRoots => ({
+    claude: paths.claudeBase(),
+    agents: paths.agentsBase(),
+    library: paths.skillsLibrary()
+  })
+  const packs = packDeletion(() => deleteRootsFor(store.get()), trashPackItem)
+  const skillsScan = skillsScanCache({
+    file: paths.skillsScanFile,
+    scan: () => readSkills(store.get()),
+    onOpen: forgetPackSizes
+  })
+  const skillUsage = skillUsageReader({
+    file: paths.skillUsageFile,
+    sources: () => claudeHistoryRoots(store.get()),
+    installed: async () => installedSkillNames(await skillsScan.refresh())
+  })
+  const tidyKept = tidyKeptStore({ file: paths.tidyKeptFile, now: Date.now })
+  return {
+    ...skills.api,
+    deleteSkillFlow: async (id) => {
+      await skills.api.deleteSkillFlow(id)
+      store.update((draft) => clearFlowDefault(draft, id))
+    },
+    readSkillRequests: () => skillAgents.pending(),
+    resolveSkillRequest: (id, allow) => skillAgents.resolve(id, allow),
+    pickSkillSource: async () => {
+      const picked = await dialog.showOpenDialog({
+        title: t('skills.chooseSource'),
+        properties: ['openFile', 'openDirectory'],
+        filters: [{ name: t('skills.sourceZip'), extensions: ['zip', 'skill'] }]
+      })
+      return picked.canceled ? null : (picked.filePaths[0] ?? null)
+    },
+    listConfigScopes: () => listConfigScopes(store.get()),
+    readConfig: (scope, vendor) => readConfig(store.get(), scope, vendor),
+    readSkills: () => skillsScan.read(),
+    readSkillsCache: () => skillsScan.cached(),
+    peekSkillsCache: () => skillsScan.peek(),
+    refreshSkills: () => skillsScan.refresh(),
+    readSkillUsageCache: () => skillUsage.cached(),
+    refreshSkillUsage: () => skillUsage.refresh(),
+    readTidyKept: () => tidyKept.read(),
+    keepTidyPack: (placeKey, packId, skills) => tidyKept.keep(placeKey, packId, skills),
+    forgetTidyPack: (placeKey, packId) => tidyKept.forget(placeKey, packId),
+    readSkillActivity: (name) => readSkillActivity(paths.skillsLibrary(), name),
+    renameSkillCopy: (path, name) => renameSkillCopy(packRoots(), path, name),
+    undoSkillRename: (path, previous) => undoSkillRename(packRoots(), path, previous),
+    freeOldPluginVersions: (id) =>
+      freeOldPluginVersions(
+        paths.claudeBase(),
+        id,
+        (path) => shell.trashItem(path),
+        () => runningClaudeStarts(platform)
+      ),
+    planPackDeletion: (pack) => packs.plan(pack),
+    deletePack: (pack) => packs.remove(pack),
+    putBackPack: (id) => packs.putBack(id),
+    readSkillDetail,
+    readSkillFiles,
+    openSkillInEditor,
+    readProjectSkills: async (projectId) => {
+      const { projects, tasks, sessions } = store.get()
+      const { repoPath } = byId(projects, projectId, 'project')
+      return readProjectSkills(
+        repoPath,
+        tasks.filter((task) => task.projectId === projectId),
+        sessions,
+        await gitEnv(projectId)
+      )
+    },
+    createProjectSkill: (projectId, name, description) =>
+      createProjectSkill(
+        byId(store.get().projects, projectId, 'project').repoPath,
+        name,
+        description
+      ),
+    openProjectSkill: async (projectId, name, taskId) => {
+      const { projects, tasks } = store.get()
+      const root =
+        taskId === null
+          ? byId(projects, projectId, 'project').repoPath
+          : byId(
+              tasks.filter((task) => task.projectId === projectId),
+              taskId,
+              'task'
+            ).worktreePath
+      await openInEditor(await projectSkillFile(root, name))
+    },
+    setPreviewDevice: (sessionId, device) => previews.setDevice(sessionId, device),
+    setPreviewColorScheme: (sessionId, scheme) => colorScheme.set(sessionId, scheme),
+    openPreviewInBrowser: (sessionId) => previews.openInBrowser(sessionId),
+    getPreviews: () => previews.list(),
+    openPreview: (sessionId) => previews.open(sessionId),
+    closePreview: (sessionId) => previews.close(sessionId),
+    readWorkChecks: (sessionId) => workPanel.read(sessionId),
+    readSkillFlowTotals: () => skillStats.totals(),
+    fixRemarkAnyway: (sessionId, itemId, findingId) =>
+      workPanel.fixAnyway(sessionId, itemId, findingId),
+    dismissWorkLook: (sessionId, itemId) => workPanel.dismiss(sessionId, itemId),
+    editSkillFlow: (sessionId, skills) => workPanel.editFlow(sessionId, skills),
+    turnOffSkillFlow: (sessionId) => workPanel.turnOff(sessionId),
+    checkUncheckedChanges: (sessionId) => workPanel.checkUnchecked(sessionId),
+    navigatePreview: (sessionId, input) => previews.navigate(sessionId, input),
+    previewHistory: (sessionId, action) => previews.history(sessionId, action),
+    capturePreview: (sessionId) => previews.captureOverlay(sessionId),
+    setPreviewBounds: (sessionId, rect) => previews.setBounds(sessionId, rect),
+    detachPreview: (sessionId) => previews.detach(sessionId),
+    dockPreview: (sessionId) => previews.dock(sessionId),
+    updateSpaceIdentity: (spaceId, identity) =>
+      updateIdentity((draft) => {
+        byId(draft.spaces, spaceId, 'space').identity = validateIdentity(
+          draft,
+          identity,
+          homedir(),
+          statKey
+        )
+      }),
+    updateProjectOverrides: (projectId, overrides) =>
+      updateIdentity((draft) => {
+        const project = byId(draft.projects, projectId, 'project')
+        const mcpOverlay = project.overrides.mcpOverlay
+        const {
+          mergePolicy = project.overrides.mergePolicy,
+          localMerge = project.overrides.localMerge,
+          ...identity
+        } = overrides
+        const onlyMergeChoices =
+          Object.keys(identity).length === 0 &&
+          ('mergePolicy' in overrides || 'localMerge' in overrides)
+        if (!onlyMergeChoices)
+          project.overrides = setOverrides(validateIdentity(draft, identity, homedir(), statKey))
+        if (mergePolicy) project.overrides.mergePolicy = mergePolicy
+        else delete project.overrides.mergePolicy
+        if (localMerge) project.overrides.localMerge = localMerge
+        else delete project.overrides.localMerge
+        if (mcpOverlay !== undefined) project.overrides.mcpOverlay = mcpOverlay
+      }),
+    linearSetup: async (spaceId) => {
+      await linearAccounts.refreshMetadata(spaceId)
+      return linearSetup({ store }, spaceId)
+    },
+    addLinearAccount: (key) => linearAccounts.add(key),
+    removeLinearAccount: (id) => linearAccounts.remove(id),
+    saveMcpServer: ({ server, secrets }) =>
+      mcp.change((draft, write) => saveMcpServer(draft, server, secrets ?? {}, write)),
+    removeMcpServer: (serverId) => mcp.change((draft) => removeMcpServer(draft, serverId)),
+    assignMcpServer: (scope, serverId, on) =>
+      mcp.change((draft) => assignMcpServer(draft, scope, serverId, on)),
+    mcpSecretStatus: async (serverId) => {
+      const server = store.get().mcpServers.find(({ id }) => id === serverId)
+      if (!server) throw new Error(t('errors.mcp.serverUnknown', { id: serverId }))
+      const service = (ref: string): string => ownedMcpSecretRef(serverId, ref)
+      const header =
+        server.transport === 'http' && server.headerSecretRef
+          ? (await readSecret(service(server.headerSecretRef), HEADER_SECRET_ACCOUNT)) !== null
+          : null
+      const env = Object.fromEntries(
+        await Promise.all(
+          Object.entries(server.transport === 'stdio' ? (server.envSecretRefs ?? {}) : {}).map(
+            async ([name, ref]) => [
+              name,
+              (await readSecret(service(ref), envSecretAccount(name))) !== null
+            ]
+          )
+        )
+      )
+      return { header, env }
+    },
+    listPlugins: (spaceId) =>
+      spaceId === undefined ? listInstalledPlugins() : spacePlugins(spaceId),
+    setSpacePlugins,
+    // A space following All spaces gets its own set before anything in it changes.
+    setPlaceSkills: async (scope, names, plugin, on) => {
+      let notes: string[] = []
+      if (scope.kind === 'space') {
+        const following = byId(store.get().spaces, scope.spaceId, 'space').configMode !== 'own'
+        if (following) {
+          notes = (await setConfigMode(isolation, scope.spaceId, { mode: 'own', from: 'base' }))
+            .notes
+        }
+        const { plugins } = byId(store.get().spaces, scope.spaceId, 'space')
+        if (plugin !== null) await setSpacePlugins(scope.spaceId, withPlugin(plugins, plugin, on))
+      } else if (plugin !== null) throw new Error(t('skills.pluginPerSpace'))
+      return { ...(await skills.setScopeSkills(scope, names, on)), notes }
+    },
+    pickSshKey: async () => {
+      const picked = await dialog.showOpenDialog({
+        title: t('identity.sshKeyPath'),
+        defaultPath: join(homedir(), '.ssh'),
+        properties: ['openFile', 'showHiddenFiles']
+      })
+      return picked.canceled ? null : (picked.filePaths[0] ?? null)
+    },
+    softRestart,
+    quitApp: async () => quitApp(),
+    exportDiagnostics: () => diagnostics.save(),
+    showDiagnostics: async (path) => diagnostics.show(path),
+    goBackToPrevious: async () => {
+      if (!goBack) throw new Error(t('orchestrator.update.install.goBack.nothingKept'))
+      await goBack()
+    },
+    installedVersion,
+    readyUpdateTasks,
+    setUnsentDraft: async (present) => setUnsentDraft(present),
+    setOutsideAppsEnabled: (enabled) =>
+      changeOutsideApps(async () => {
+        const previous = store.get().outsideApps.enabled
+        try {
+          store.update((state) => {
+            state.outsideApps.enabled = enabled
+          })
+          await store.flush()
+        } catch {
+          store.update((state) => {
+            state.outsideApps.enabled = previous
+          })
+          throw new Error(t('apps.saveFailed'))
+        }
+      }),
+    connectOutsideApp: (kind, spaceId) =>
+      changeOutsideApps(async () => {
+        const state = store.get()
+        if (!state.outsideApps.enabled) throw new Error(t('apps.disabledError'))
+        if (!state.spaces.some((space) => space.id === spaceId))
+          throw new Error(t('apps.spaceMissing'))
+        const id = randomUUID()
+        const result = connect(
+          state.outsideApps.connections,
+          {
+            id,
+            label: t(kind === 'claude' ? 'apps.claude' : 'apps.chatgpt'),
+            spaceId
+          },
+          randomBytes(32),
+          new Date()
+        )
+        try {
+          const snippet = connectionSnippet(
+            kind,
+            process.execPath,
+            join(__dirname, 'outside-apps-bridge.js'),
+            paths.userData(),
+            result.token
+          )
+          store.update((draft) => {
+            draft.outsideApps.connections = result.connections
+          })
+          await store.flush()
+          return { id, snippet }
+        } catch {
+          store.update((draft) => {
+            draft.outsideApps.connections = disconnect(draft.outsideApps.connections, id)
+          })
+          throw new Error(t('apps.connectFailed'))
+        }
+      }),
+    disconnectOutsideApp: (id) =>
+      changeOutsideApps(async () => {
+        const connection = store.get().outsideApps.connections.find((entry) => entry.id === id)
+        try {
+          store.update((state) => {
+            state.outsideApps.connections = disconnect(state.outsideApps.connections, id)
+          })
+          await store.flush()
+        } catch {
+          store.update((state) => {
+            if (
+              connection &&
+              state.spaces.some((space) => space.id === connection.spaceId) &&
+              !state.outsideApps.connections.some((entry) => entry.id === id)
+            )
+              state.outsideApps.connections.push(connection)
+          })
+          throw new Error(t('apps.disconnectFailed'))
+        }
+      }),
+    higgsfieldStatus: async (id) => higgsfield.status(id),
+    addHiggsfieldAccount: () => higgsfield.add(),
+    signInHiggsfieldAgain: (id) => higgsfield.signInAgain(id),
+    cancelHiggsfieldSignIn: async () => higgsfield.cancel(),
+    removeHiggsfieldAccount: (id) => higgsfield.remove(id),
+    loadMedia: (sessionId, item) => media.load(sessionId, item),
+    getState: () => store.get(),
+    getLimits: () => limits.all(),
+    getTestProgress: () => orchestratorWork.testProgress(),
+    refreshLimits: async (id) => {
+      await limits.refresh(id, { manual: true })
+      return limits.failure(id)
+    },
+    hideWindow: () => {
+      for (const window of BrowserWindow.getAllWindows()) window.hide()
+    },
+    putLidBack,
+    sleepSwitchAllowed: () => sleepSwitch.allowed(),
+    allowSleepSwitch: () => sleepSwitch.allow(),
+    removeSleepSwitch: () => sleepSwitch.remove(),
+    getPendingAttention: () => ({
+      ...manager.getPendingAttention(),
+      switchOffers: switchController.pendingOffers()
+    }),
+    getTheme: () => theme.resolved(),
+    getAbout: () => ({
+      version: app.getVersion(),
+      canGoBack: goBack !== null,
+      builtAt: __BUILT_AT__,
+      changelog: __CHANGELOG__
+    }),
+    getSystemLocale: () => systemLocale(),
+    createSpace: (name, look) => {
+      const state = store.update((draft) => {
+        createSpace(draft, name, look)
+      })
+      return state.spaces[state.spaces.length - 1]
+    },
+    renameSession: (sessionId, name) => manager.renameSession(sessionId, name),
+    reorderSidebar: (kind, id, targetId, position) =>
+      store.update((draft) => reorderSidebar(draft, kind, id, targetId, position)),
+    moveProject: (projectId, spaceId) =>
+      store.update((draft) => moveProject(draft, projectId, spaceId)),
+    projectLocation: async () => {
+      const projects = store.get().projects
+      const latest = projects[projects.length - 1]
+      const homePath = homedir()
+      const parentPath = latest ? dirname(latest.repoPath) : homePath
+      const info = await stat(parentPath).catch(() => null)
+      return { parentPath: info?.isDirectory() ? parentPath : homePath, homePath }
+    },
+    pickProjectParent: async (parentPath) => {
+      const picked = await dialog.showOpenDialog({
+        title: t('project.location'),
+        defaultPath: parentPath,
+        properties: ['openDirectory']
+      })
+      return picked.canceled ? null : (picked.filePaths[0] ?? null)
+    },
+    checkProjectFolder: async (parentPath, name) =>
+      (await checkProjectFolder(parentPath, name)).error,
+    gitCommitAuthor: async () => commitAuthor(homedir(), cleanAmbientEnv(await shellEnv())),
+    createProject: async ({ parentPath, name, spaceId, ...typed }) => {
+      const state = store.get()
+      const commit = validateIdentity(state, typed, homedir(), statKey)
+      const identity = { ...byId(state.spaces, spaceId, 'space').identity, ...commit }
+      const env = gitIdentityEnv(await shellEnv(), identity, { github: null })
+      const repoPath = await createProjectFolder(parentPath, name, env)
+      if (Object.keys(commit).length > 0)
+        updateIdentity((draft) => {
+          Object.assign(byId(draft.spaces, spaceId, 'space').identity, commit)
+        })
+      return registerProject(repoPath, spaceId)
+    },
+    pickRepo: async () => {
+      const picked = await dialog.showOpenDialog({
+        title: t('sidebar.pickProject'),
+        properties: ['openDirectory', 'createDirectory']
+      })
+      const folder = picked.filePaths[0]
+      if (picked.canceled || !folder) return null
+      const root = await findRepoRoot(folder, cleanAmbientEnv(await shellEnv()))
+      return { repoPath: root ?? (await realpath(folder)), isRepository: root !== null }
+    },
+    addProject: async (input) => {
+      const baseEnv = await shellEnv()
+      const root = await findRepoRoot(input.repoPath, cleanAmbientEnv(baseEnv))
+      const repoPath = root ?? (await realpath(input.repoPath))
+      const state = store.get()
+      const existing = existingProject(state, repoPath, input.spaceId)
+      if (existing) return existing
+      if (root === null) {
+        const { identity } = byId(state.spaces, input.spaceId, 'space')
+        await createProjectRepo(repoPath, gitIdentityEnv(baseEnv, identity, { github: null }))
+      }
+      return registerProject(repoPath, input.spaceId)
+    },
+    listTickets: (projectId, options) =>
+      listTickets({ store, sessions: manager, gitEnv }, projectId, options),
+    createTaskFromTicket: (input) =>
+      createTaskFromTicket(
+        { store, sessions: manager, gitEnv },
+        input,
+        startOptions(store.get(), limits, input)
+      ),
+    openExternal: openBrowserLink,
+    openStorage: async () => {
+      storage.open()
+      void cleaner.refresh()
+    },
+    showStorageFolder: (key) => storage.show(key),
+    freeStorage: (requests) => cleaner.free(requests),
+    createTask: (input) => manager.createTask(input, startOptions(store.get(), limits, input)),
+    adoptTask: (input) => manager.adoptTask(input, startOptions(store.get(), limits, input)),
+    getTaskBase: (projectId) => manager.getTaskBase(projectId),
+    listTaskSources: (projectId) => manager.listTaskSources(projectId),
+    cleanupTask: (taskId) => cleanupTask({ store, sessions: manager, gitEnv }, taskId),
+    removeTask: (taskId) => manager.removeTask(taskId),
+    getOrchestrator: (projectId) => {
+      void orchestratorWork.reconcile(projectId)
+      return orchestrators.get(projectId)
+    },
+    listOrchestrators: () => orchestrators.all(),
+    getOrchestratorArchivedDay: (projectId, day) => orchestrators.archivedDay(projectId, day),
+    addOrchestratorGoal: async (projectId, text) => {
+      await orchestratorWork.addGoal(projectId, { text })
+    },
+    acceptOrchestratorTask: (projectId, taskId, setAsideFor) =>
+      orchestratorWork.accept(projectId, taskId, setAsideFor),
+    closeUnchangedOrchestratorTask: (projectId, taskId) =>
+      orchestratorWork.closeUnchanged(projectId, taskId),
+    sendBackUnchangedOrchestratorTask: (projectId, taskId) =>
+      orchestratorWork.sendBackUnchanged(projectId, taskId),
+    undoOrchestratorMerge: (projectId, taskId, revert) =>
+      orchestratorWork.undoMerge(projectId, taskId, revert),
+    retryOrchestratorTask: (projectId, taskId) => orchestratorWork.retry(projectId, taskId),
+    orchestratorTaskPutAside: (projectId, taskId) => orchestratorWork.putAside(projectId, taskId),
+    cancelOrchestratorGoal: (projectId, goalId) => orchestratorWork.cancelGoal(projectId, goalId),
+    resumeOrchestratorTask: (projectId, taskId) => orchestratorWork.resume(projectId, taskId),
+    deleteOrchestratorTask: (projectId, taskId) => orchestratorWork.deleteTask(projectId, taskId),
+    clearOrchestratorPutAside: (projectId) => orchestratorWork.clearPutAside(projectId),
+    deleteOrchestratorForgottenAside: (projectId, taskIds) =>
+      orchestratorWork.deleteForgottenAside(projectId, taskIds),
+    keepOrchestratorAside: async (projectId) => orchestratorWork.keepAside(projectId),
+    decideOrchestratorLesson: async (projectId, lessonId, kept) =>
+      orchestratorWork.decideLesson(projectId, lessonId, kept),
+    restoreOrchestrator: (projectId) => orchestratorWork.restoreSetAside(projectId),
+    runAllTestsAgain: (projectId) => orchestratorWork.runAllTests(projectId),
+    stopAllTests: (projectId) => orchestratorWork.stopFullRun(projectId),
+    startOrchestratorOver: (projectId) => orchestratorWork.startOver(projectId),
+    handToOrchestrator: (sessionId, way, built) =>
+      handToOrchestrator(localMerge, sessionId, way, built),
+    giveReplyToOrchestrator: async (sessionId, reply) => {
+      const { title, details } = replyGoal(reply)
+      await orchestratorWork.handOverGoal(sessionId, title, details)
+    },
+    openOrchestrator: (projectId) => orchestratorWork.openSession(projectId),
+    approveOrchestratorPlan: (projectId, goalId) => orchestratorWork.approvePlan(projectId, goalId),
+    editOrchestratorPlan: async (projectId, edit) => orchestratorWork.editPlan(projectId, edit),
+    planOrchestratorGoalAgain: (projectId, goalId) => orchestratorWork.planAgain(projectId, goalId),
+    holdOrchestratorPlan: (projectId, goalId) => orchestratorWork.holdPlan(projectId, goalId),
+    resolveOrchestratorStop: (projectId, stopId, approved) =>
+      orchestratorWork.resolveStop(projectId, stopId, approved),
+    answerOrchestratorQuestion: (projectId, questionId, answer) =>
+      orchestratorWork.answerQuestion(projectId, questionId, answer),
+    changeOrchestratorSettings: async (projectId, settings) =>
+      orchestratorWork.changeSettings(projectId, settings),
+    setOrchestratorTakesWorkFrom: (projectId, source) =>
+      orchestratorWork.setTakesWorkFrom(projectId, source),
+    setOrchestratorLinearLabel: (projectId, label) =>
+      orchestratorWork.setLinearLabel(projectId, label),
+    setOrchestratorLimits: (projectId, limits) => orchestratorWork.setLimits(projectId, limits),
+    setOrchestratorFastMode: async (projectId, choice) =>
+      orchestratorWork.setFastMode(projectId, choice),
+    readWorkDestination: async (projectId) =>
+      readWorkDestination(store.get(), projectId, await shellEnv()),
+    readTaskTestCommands: (projectId) =>
+      readTaskTestCommands(byId(store.get().projects, projectId, 'project').repoPath),
+    readFullRunSteps: (projectId) =>
+      readFullRunSteps(byId(store.get().projects, projectId, 'project').repoPath),
+    readSetupCommand: (projectId) =>
+      readSetupCommand(byId(store.get().projects, projectId, 'project').repoPath),
+    readIsMolyLabSource: (projectId) =>
+      readIsMolyLabSource(byId(store.get().projects, projectId, 'project').repoPath),
+    projectHasRemote: async (projectId) =>
+      hasRemote(byId(store.get().projects, projectId, 'project').repoPath, await gitEnv(projectId)),
+    readLocalMerge: (sessionId) => readLocalMerge(localMerge, sessionId),
+    mergeIntoLocal: (taskId, always) => mergeIntoLocal(localMerge, taskId, always),
+    undoLocalMerge: (taskId) => undoLocalMerge(localMerge, taskId),
+    notNowLocalMerge: (taskId) => notNowLocalMerge(localMerge, taskId),
+    giveLocalMergeToOrchestrator: (sessionId, way) =>
+      giveLocalMergeToOrchestrator(localMerge, sessionId, way),
+    askSessionToFix: (sessionId) => askSessionToFix(localMerge, sessionId),
+    saveLocalMergePatch: (taskId) =>
+      saveLocalMergePatch(localMerge, taskId, async (name) => {
+        const picked = await dialog.showSaveDialog(window, {
+          title: t('localMerge.patch.title'),
+          defaultPath: join(paths.downloads(), name),
+          filters: [{ name: t('localMerge.patch.filter'), extensions: ['patch'] }]
+        })
+        return picked.canceled || !picked.filePath ? null : picked.filePath
+      }),
+    openProjectFolder: (projectId) =>
+      openProjectFolder({ store, openPath: (path) => shell.openPath(path) }, projectId),
+    deletionPreview: (target) =>
+      deletionPreview({ store, sessions: manager, gitEnv, platform }, target),
+    deleteTarget: (target) => deleteTarget({ store, sessions: manager, gitEnv, platform }, target),
+    createSession: ({ taskId, agent, accountId }) => {
+      const task = byId(store.get().tasks, taskId, 'task')
+      return manager.createSession(
+        taskId,
+        agent,
+        startOptions(store.get(), limits, { projectId: task.projectId, agent, accountId })
+      )
+    },
+    archiveSession: (sessionId) => manager.archiveSession(sessionId),
+    restoreSession: (sessionId) => manager.restoreSession(sessionId),
+    clearPreviousSessions: (taskId) => manager.clearPreviousSessions(taskId),
+    removeSession: (sessionId) => manager.removeSession(sessionId),
+    openSession: async (sessionId) => {
+      await manager.openSession(sessionId)
+    },
+    dismissSwitchOffer: (sessionId) => switchController.dismissOffer(sessionId),
+    resumeNow: (sessionId) => limitPause.resumeNow(sessionId),
+    resumeQuitWork: (sessionId) => manager.resumeQuitWork(sessionId),
+    answerSpaceSwitchOffer: (sessionId, offerId, move) =>
+      manager.answerSpaceSwitchOffer(sessionId, offerId, move),
+    switchAccount: async (sessionId, toAccountId, stopWork) => {
+      if (accounts.needsSignIn(toAccountId))
+        throw new Error(t('limitPause.signIn', { label: accountLabel(store.get(), toAccountId) }))
+      return manager.switchAccount(sessionId, toAccountId, { stopWork })
+    },
+    transferToVendor: async (sessionId, vendor) => ({
+      session: await manager.transferToVendor(sessionId, vendor)
+    }),
+    restartSession: (sessionId) => manager.restartSession(sessionId),
+    getSessionIdentity: (sessionId) => manager.identity(sessionId),
+    readClipboardFile: () => readClipboardFile(clipboard),
+    peekClipboardImage: () => peekClipboardImage(clipboard),
+    readClipboardImage: (key) => readClipboardImage(clipboard, key),
+    dismissQuickReplies: (sessionId, id) => manager.dismissQuickReplies(sessionId, id),
+    sendQuickReply: (sessionId, id, choice) => manager.sendQuickReply(sessionId, id, choice),
+    sendPrompt: (sessionId, text, images) => manager.sendPrompt(sessionId, text, images),
+    controlGoal: (sessionId, action) => manager.controlGoal(sessionId, action),
+    cancel: (sessionId) => manager.cancel(sessionId),
+    setPromptEditing: (sessionId, id, editing) => manager.setPromptEditing(sessionId, id, editing),
+    editPrompt: (sessionId, id, text) => manager.editPrompt(sessionId, id, text),
+    sendQueuedMessage: (sessionId, id) => manager.sendQueuedMessage(sessionId, id),
+    deletePrompt: (sessionId, id) => manager.deletePrompt(sessionId, id),
+    movePrompt: (sessionId, id, beforeId) => manager.movePrompt(sessionId, id, beforeId),
+    steerPrompt: (sessionId, id) => manager.steerPrompt(sessionId, id),
+    stopBackground: (sessionId, sessionIds, taskIds) =>
+      manager.stopBackground(sessionId, sessionIds, taskIds),
+    askTask: (sessionId, taskId) => manager.askTask(sessionId, taskId),
+    taskOutput: (sessionId, taskId) => manager.taskOutput(sessionId, taskId),
+    respondPermission: (requestId, optionId) => manager.respondPermission(requestId, optionId),
+    compact: (sessionId, options) => manager.compact(sessionId, options),
+    readHandover: (file) => manager.readHandover(file),
+    writeHandover: (file, text) => manager.writeHandover(file, text),
+    markSeen: (sessionId) => manager.markSeen(sessionId),
+    setOption: (sessionId, configId, value) => manager.setOption(sessionId, configId, value),
+    getOptions: (sessionId) => manager.getOptions(sessionId),
+    getCliCheck: () => cliCheck.get(),
+    runSelfCheck: () => cliCheck.run(),
+    installCli: (agent) => cliInstall.install(agent),
+    rememberSelection: (selection) => store.rememberSelection(selection),
+    forgetOpenedChat: (sessionId) => store.forgetOpenedChat(sessionId),
+    setShortcutRecording: (recording) => window.webContents.setIgnoreMenuShortcuts(recording),
+    updateSettings: (patch) => {
+      const state = theme.updateSettings(patch)
+      // Room under a higher ceiling may be what queued tasks of any project wait for.
+      if (patch.tasksOnThisMac !== undefined)
+        void orchestratorWork.checkSources(state.projects.map(({ id }) => id))
+      return state
+    },
+    updateSpace: async (spaceId, { permissionPolicy, ...patch }) => {
+      store.update((draft) => {
+        const space = byId(draft.spaces, spaceId, 'space')
+        const { name, ...settings } = patch
+        if (name !== undefined) renameSpace(draft, spaceId, name)
+        Object.assign(space, settings)
+      })
+      if (permissionPolicy) await manager.setSpacePolicy(spaceId, permissionPolicy)
+      manager.refreshIdentities()
+      return store.get()
+    },
+    setStrictMode: (spaceId, on) => setStrictMode(isolation, spaceId, on),
+    probeStrictHome: (spaceId) => probeSpaceStrictHome(isolation, spaceId),
+    setConfigMode: (spaceId, input) => setConfigMode(isolation, spaceId, input),
+    startAccountLogin: (kind, opts) => accounts.startLogin(kind, opts),
+    cancelAccountLogin: (loginId) => accounts.cancelLogin(loginId),
+    openAccountLoginPage: (loginId) => accounts.openPage(loginId),
+    submitAccountLoginCode: (loginId, code) => accounts.submitCode(loginId, code),
+    setAccountWindowStart: (id, enabled) => accounts.setWindowStart(id, enabled),
+    freezeAccount: (id, freeze) => accounts.freeze(id, freeze),
+    unfreezeAccount: (id) => accounts.unfreeze(id),
+    renameAccount: (vendor, id, name) => accounts.rename(vendor, id, name),
+    removeAccount: async (kind, id) => {
+      try {
+        return await accounts.remove(kind, id)
+      } finally {
+        manager.refreshIdentities()
+      }
+    },
+    checkAccounts: () => accounts.checkHealth(),
+    getPins: (sessionId) => pins.state(sessionId),
+    setFrontendOpen: (sessionId, open) => pins.setOpen(sessionId, open),
+    setPickerMode: (sessionId, mode) => pins.setMode(sessionId, mode),
+    pinPage: (sessionId) => pins.pinPage(sessionId),
+    setFrozen: (sessionId, frozen) => pins.setFrozen(sessionId, frozen),
+    setActivePin: (sessionId, pinId) => pins.setActivePin(sessionId, pinId),
+    removePin: (sessionId, pinId) => {
+      pins.forgetPins(sessionId, [pinId])
+      return edits.onPinsChanged(sessionId)
+    },
+    clearPins: (sessionId) => {
+      pins.clear(sessionId)
+      return edits.onPinsChanged(sessionId)
+    },
+    sendFrontendBatch: async (sessionId, input) => {
+      try {
+        return await batches.send(sessionId, input)
+      } finally {
+        await edits.onPinsChanged(sessionId)
+      }
+    },
+    revertFrontendTurn: (taskId, turnId) => frontendTurns.revert(taskId, turnId),
+    inspectPin: (sessionId, pinId) => edits.inspect(sessionId, pinId),
+    previewEdit: (sessionId, pinId, edit) => edits.preview(sessionId, pinId, edit),
+    cancelEdit: (sessionId) => edits.cancel(sessionId),
+    applyEdit: (sessionId) => edits.apply(sessionId),
+    undoEdit: (sessionId) => edits.undo(sessionId),
+    sendEditToAgent: (sessionId) => edits.sendToAgent(sessionId),
+    sendConsoleErrors: (sessionId) => consoleErrors.send(sessionId),
+    dismissConsoleErrors: (sessionId) => consoleErrors.dismiss(sessionId)
+  }
+}

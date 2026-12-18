@@ -1,0 +1,55 @@
+
+Running 3 tests using 2 workers
+
+  ✘  1 [development] › e2e/board.spec.ts:3:1 › lists the columns in order (4ms)
+  ✘  2 [development] › e2e/orchestrator-linear.spec.ts:102:1 › a labelled Linear issue becomes a task, and its status follows the task until it is in main (8ms)
+  ✓  3 [development] › e2e/board.spec.ts:8:1 › opens the board (5ms)
+
+
+  1) [development] › e2e/board.spec.ts:3:1 › lists the columns in order ────────────────────────────
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 1
+
+      Array [
+        "todo",
+    -   "done",
+        "doing",
+    +   "done",
+      ]
+
+      3 | test('lists the columns in order', async () => {
+      4 |   const columns = ['todo', 'doing', 'done']
+    > 5 |   expect(columns).toEqual(['todo', 'done', 'doing'])
+        |                   ^
+      6 | })
+      7 |
+      8 | test('opens the board', async () => {
+        at /tmp/sample/moly-full-run-Xa9Q2b/e2e/board.spec.ts:5:19
+
+    Error Context: test-results/board-lists-the-columns-in-order-development/error-context.md
+
+  2) [development] › e2e/orchestrator-linear.spec.ts:102:1 › a labelled Linear issue becomes a task, and its status follows the task until it is in main 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "hello.txt"
+    Received: ""
+
+      151 |     expect(fake.status()).toBe('Done')
+      152 |     expect(fake.moves).toEqual(['In Progress', 'In Review', 'Done'])
+    > 153 |     expect(await runGit(env, repo, 'ls-tree', '--name-only', 'HEAD', 'hello.txt')).toBe('hello.txt')
+          |                                                                                    ^
+      154 |     await openRecentlyDone(page)
+      155 |     await expect(row.getByText(t('orchestrator.mergedBy.author'), { exact: true })).toBeVisible()
+      156 |     expect(fake.comments).toEqual([
+        at /tmp/sample/moly-full-run-Xa9Q2b/e2e/orchestrator-linear.spec.ts:153:84
+
+    Error Context: test-results/orchestrator-linear-a-labe-b95a7-he-task-until-it-is-in-main-development/error-context.md
+
+  2 failed
+    [development] › e2e/board.spec.ts:3:1 › lists the columns in order ─────────────────────────────
+    [development] › e2e/orchestrator-linear.spec.ts:102:1 › a labelled Linear issue becomes a task, and its status follows the task until it is in main 
+  1 passed (595ms)

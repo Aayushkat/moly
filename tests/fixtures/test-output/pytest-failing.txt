@@ -1,0 +1,36 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.14.4, pytest-9.0.3, pluggy-1.6.0
+rootdir: /tmp/sample
+collected 7 items
+
+tests/test_board.py F.s.F                                                [ 71%]
+tests/test_queue.py ..                                                   [100%]
+
+=================================== FAILURES ===================================
+_____________________________ test_counts_columns ______________________________
+
+    def test_counts_columns():
+>       assert len(["todo", "doing"]) == 3
+E       AssertionError: assert 2 == 3
+E        +  where 2 = len(['todo', 'doing'])
+
+tests/test_board.py:5: AssertionError
+_______________________________ test_parses[a b] _______________________________
+
+text = 'a b'
+
+    @pytest.mark.parametrize("text", ["1", "a b"])
+    def test_parses(text):
+>       assert text.isdigit()
+E       AssertionError: assert False
+E        +  where False = <built-in method isdigit of str object at 0x1082dfae0>()
+E        +    where <built-in method isdigit of str object at 0x1082dfae0> = 'a b'.isdigit
+
+tests/test_board.py:19: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_board.py::test_counts_columns - AssertionError: assert 2 == 3
+ +  where 2 = len(['todo', 'doing'])
+FAILED tests/test_board.py::test_parses[a b] - AssertionError: assert False
+ +  where False = <built-in method isdigit of str object at 0x1082dfae0>()
+ +    where <built-in method isdigit of str object at 0x1082dfae0> = 'a b'.isdigit
+==================== 2 failed, 4 passed, 1 skipped in 0.03s ====================

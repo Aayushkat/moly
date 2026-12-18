@@ -1,0 +1,13 @@
+*.tmp
+node_modules
+out
+dist/
+.DS_Store
+.eslintcache
+*.log
+npm-debug.log*
+test-results
+playwright-report
+*.tsbuildinfo
+# Written only into a source snapshot, which has no .git.
+SOURCE_COMMIT

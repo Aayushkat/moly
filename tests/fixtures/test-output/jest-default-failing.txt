@@ -1,0 +1,45 @@
+
+> jest@1.0.0 test
+> jest
+
+PASS tests/queue.test.js
+FAIL tests/merge.test.js
+  ● merge › conflicts › stops on a conflict
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: "b"
+    Received: "a"
+
+    [0m [90m 1 |[39m describe([32m'merge'[39m[33m,[39m () [33m=>[39m {
+     [90m 2 |[39m   describe([32m'conflicts'[39m[33m,[39m () [33m=>[39m {
+    [31m[1m>[22m[39m[90m 3 |[39m     test([32m'stops on a conflict'[39m[33m,[39m () [33m=>[39m { expect([32m'a'[39m)[33m.[39mtoBe([32m'b'[39m) })
+     [90m   |[39m                                                     [31m[1m^[22m[39m
+     [90m 4 |[39m     test([32m'names the file'[39m[33m,[39m () [33m=>[39m { expect([36mtrue[39m)[33m.[39mtoBe([36mtrue[39m) })
+     [90m 5 |[39m   })
+     [90m 6 |[39m })[0m
+
+      at Object.toBe (tests/merge.test.js:3:53)
+
+FAIL tests/board.test.js
+  ● board › counts the columns
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+    [0m [90m 1 |[39m describe([32m'board'[39m[33m,[39m () [33m=>[39m {
+    [31m[1m>[22m[39m[90m 2 |[39m   test([32m'counts the columns'[39m[33m,[39m () [33m=>[39m { expect([[32m'todo'[39m[33m,[39m [32m'doing'[39m][33m.[39mlength)[33m.[39mtoBe([35m3[39m) })
+     [90m   |[39m                                                                       [31m[1m^[22m[39m
+     [90m 3 |[39m   test([32m'keeps the order'[39m[33m,[39m () [33m=>[39m { expect([35m1[39m)[33m.[39mtoBe([35m1[39m) })
+     [90m 4 |[39m   test[33m.[39mskip([32m'drags a card'[39m[33m,[39m () [33m=>[39m {})
+     [90m 5 |[39m })[0m
+
+      at Object.toBe (tests/board.test.js:2:71)
+
+Test Suites: 2 failed, 1 passed, 3 total
+Tests:       2 failed, 1 skipped, 4 passed, 7 total
+Snapshots:   0 total
+Time:        0.278 s
+Ran all test suites.

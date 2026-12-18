@@ -1,0 +1,18 @@
+
+> test
+> vitest run
+
+
+ RUN  v5.1.0 /tmp/sample
+
+ ✓ tests/queue.test.ts (3 tests | 1 skipped) 1ms
+ ✓ tests/board.test.ts (3 tests) 1ms
+ ✓ tests/merge.test.ts (2 tests) 1ms
+ ✓ tests/slow.test.ts (2 tests) 415ms
+   ✓ waits a while 403ms
+
+ Test Files  4 passed (4)
+      Tests  9 passed | 1 skipped (10)
+   Start at  20:49:01
+   Duration  516ms (tests 89%, transform 6%, import 4%, worker 1%)
+

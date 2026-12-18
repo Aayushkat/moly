@@ -1,0 +1,61 @@
+
+> e2e
+> echo building && playwright test --reporter=line
+
+building
+
+Running 6 tests using 2 workers
+
+[1/6] [development] › e2e/board.spec.ts:2:1 › lists the columns in order
+[2/6] [development] › e2e/tasks.spec.ts:3:3 › tasks › adds a task
+[3/6] [development] › e2e/tasks.spec.ts:4:3 › tasks › removes a task
+  1) [development] › e2e/board.spec.ts:2:1 › lists the columns in order ────────────────────────────
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 1
+
+      Array [
+    -   "doing",
+        "todo",
+    +   "doing",
+      ]
+
+      1 | import { expect, test } from '@playwright/test'
+    > 2 | test('lists the columns in order', async () => { expect(['todo', 'doing']).toEqual(['doing', 'todo']) })
+        |                                                                            ^
+      3 | test('opens the board', async () => { expect(1).toBe(1) })
+      4 | test.skip('drags a card', async () => {})
+      5 |
+        at /tmp/sample/e2e/board.spec.ts:2:76
+
+    Error Context: test-results/board-lists-the-columns-in-order-development/error-context.md
+
+
+[4/6] [development] › e2e/board.spec.ts:3:1 › opens the board
+[5/6] [development] › e2e/board.spec.ts:4:6 › drags a card
+[6/6] [development] › e2e/tasks.spec.ts:5:3 › tasks › renames a task
+  2) [development] › e2e/tasks.spec.ts:5:3 › tasks › renames a task ────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "b"
+    Received: "a"
+
+      3 |   test('adds a task', async () => { expect(2).toBe(2) })
+      4 |   test('removes a task', async () => { await new Promise((r) => setTimeout(r, 200)); expect(3).toBe(3) })
+    > 5 |   test('renames a task', async () => { expect('a').toBe('b') })
+        |                                                    ^
+      6 | })
+      7 |
+        at /tmp/sample/e2e/tasks.spec.ts:5:52
+
+    Error Context: test-results/tasks-tasks-renames-a-task-development/error-context.md
+
+
+  2 failed
+    [development] › e2e/board.spec.ts:2:1 › lists the columns in order ─────────────────────────────
+    [development] › e2e/tasks.spec.ts:5:3 › tasks › renames a task ─────────────────────────────────
+  1 skipped
+  3 passed (422ms)

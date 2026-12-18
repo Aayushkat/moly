@@ -1,0 +1,141 @@
+{
+  "name": "molylab",
+  "productName": "Moly Lab",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "author": "Pavlo Kharmanskyi (https://github.com/kharmanskyi)",
+  "repository": "github:molylab/molylab",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "format": "prettier --write .",
+    "lint": "eslint --cache .",
+    "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
+    "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
+    "typecheck": "npm run typecheck:node && npm run typecheck:web",
+    "dev": "electron-vite dev",
+    "build": "npm run typecheck && electron-vite build",
+    "test": "vitest run",
+    "selfcheck": "MOLY_SELFCHECK=1 vitest run selfcheck",
+    "e2e": "npm run build && playwright test --project=development",
+    "suite:unit": "node scripts/suite.mjs unit",
+    "suite:e2e": "node scripts/suite.mjs e2e",
+    "suite:packaged": "node scripts/suite.mjs packaged",
+    "e2e:packaged": "npm run package && { trap : INT TERM; playwright test --project=packaged; status=$?; /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u \"dist/mac-arm64/Moly Lab.app\"; exit $status; }",
+    "prepare": "node scripts/prepare.mjs",
+    "postinstall": "install-electron",
+    "package": "npm run build && electron-builder --mac && codesign --force --deep --sign - \"dist/mac-arm64/Moly Lab.app\"",
+    "package:like": "node scripts/package-mac-like.mjs",
+    "package:release": "node scripts/package-mac-release.mjs",
+    "package:win": "npm run build && node scripts/package-win.mjs",
+    "app:install": "npm run package:like -- \"/Applications/Moly Lab.app\" && rm -rf \"/Applications/Moly Lab.app\" && ditto \"dist/mac-arm64/Moly Lab.app\" \"/Applications/Moly Lab.app\" && (/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u \"dist/mac-arm64/Moly Lab.app\" || true) && /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f \"/Applications/Moly Lab.app\""
+  },
+  "devDependencies": {
+    "@assistant-ui/react": "0.15.31",
+    "@assistant-ui/react-markdown": "0.14.24",
+    "@electron-toolkit/eslint-config-prettier": "3.0.1",
+    "@electron-toolkit/eslint-config-ts": "4.0.0",
+    "@electron-toolkit/tsconfig": "2.0.0",
+    "@electron/fuses": "1.8.0",
+    "@lobehub/icons-static-svg": "1.102.0",
+    "@playwright/test": "1.65.0",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@types/ws": "8.18.2",
+    "@vitejs/plugin-react": "6.2.1",
+    "electron": "45.2.3",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "esbuild": "0.28.2",
+    "eslint": "9.39.5",
+    "eslint-plugin-react": "7.37.5",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "eslint-plugin-react-refresh": "0.5.7",
+    "highlight.js": "11.11.1",
+    "jsdom": "29.1.1",
+    "lucide-react": "1.61.0",
+    "prettier": "3.9.10",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-grab": "0.2.0",
+    "remark-gfm": "4.0.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vite": "8.3.6",
+    "vitest": "5.1.0",
+    "zustand": "5.0.16"
+  },
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.101.0",
+    "@agentclientprotocol/codex-acp": "2.6.0",
+    "@agentclientprotocol/sdk": "2.4.0",
+    "@babel/parser": "7.29.13",
+    "@babel/types": "7.29.11",
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
+    "@jridgewell/trace-mapping": "0.3.31",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "chrome-devtools-mcp": "1.12.0",
+    "quickjs-emscripten-core": "0.32.0",
+    "smol-toml": "1.9.1",
+    "ws": "8.22.2",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "build": {
+    "appId": "dev.molylab.app",
+    "productName": "Moly Lab",
+    "asar": false,
+    "files": [
+      "out/**",
+      "resources/**",
+      "CHANGELOG.md",
+      "package.json",
+      "!node_modules/@anthropic-ai/claude-agent-sdk-{darwin,linux,win32}-*/**",
+      "!node_modules/@openai/codex-{darwin,linux,win32}-*/**"
+    ],
+    "mac": {
+      "target": "dir",
+      "identity": null,
+      "icon": "build/icon.icns",
+      "extendInfo": {
+        "NSDesktopFolderUsageDescription": "Agents and tools started in Moly Lab use this only when a task needs it.",
+        "NSDocumentsFolderUsageDescription": "Agents and tools started in Moly Lab use this only when a task needs it.",
+        "NSDownloadsFolderUsageDescription": "Agents and tools started in Moly Lab use this only when a task needs it.",
+        "NSRemovableVolumesUsageDescription": "Agents and tools started in Moly Lab use this only when a task needs it.",
+        "NSNetworkVolumesUsageDescription": "Agents and tools started in Moly Lab use this only when a task needs it.",
+        "NSAppleMusicUsageDescription": "Agents and tools started in Moly Lab use this only when a task needs it.",
+        "NSContactsUsageDescription": "Agents and tools started in Moly Lab use this only when a task needs it.",
+        "NSCalendarsUsageDescription": "Agents and tools started in Moly Lab use this only when a task needs it.",
+        "NSCalendarsFullAccessUsageDescription": "Agents and tools started in Moly Lab use this only when a task needs it.",
+        "NSRemindersUsageDescription": "Agents and tools started in Moly Lab use this only when a task needs it.",
+        "NSRemindersFullAccessUsageDescription": "Agents and tools started in Moly Lab use this only when a task needs it.",
+        "NSCameraUsageDescription": "Agents and tools started in Moly Lab use this only when a task needs it.",
+        "NSMicrophoneUsageDescription": "Agents and tools started in Moly Lab use this only when a task needs it.",
+        "NSAudioCaptureUsageDescription": "Agents and tools started in Moly Lab use this only when a task needs it.",
+        "NSLocalNetworkUsageDescription": "Agents and tools started in Moly Lab use this only when a task needs it.",
+        "NSBluetoothAlwaysUsageDescription": "Agents and tools started in Moly Lab use this only when a task needs it.",
+        "NSAppleEventsUsageDescription": "Agents and tools started in Moly Lab use this only when a task needs it."
+      }
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh",
+      "artifactName": "Moly-Lab-Setup-${version}-x64.${ext}"
+    }
+  }
+}

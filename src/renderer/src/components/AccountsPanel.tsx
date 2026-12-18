@@ -1,0 +1,733 @@
+import { Plus } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import {
+  ACCOUNT_NAME_MAX_CHARS,
+  type AccountHealth,
+  type AccountKind,
+  type AppState,
+  DEFAULT_LOGIN_VENDORS,
+  defaultLimitId
+} from '../../../shared/types'
+import type { GlyphState } from '../glyphs'
+import {
+  type AccountLogin,
+  accountLoginBusy,
+  dismissAccountLogin,
+  loginNoticeKey,
+  run,
+  startAccountLogin,
+  useMoly
+} from '../store'
+import { useNow } from '../hooks'
+import { isUnmeteredGrok, needsAccountSignIn } from '../account-health'
+import { cadenceText, lastReadText } from '../account-limits'
+import { clockTime, errorMessage } from '../format'
+import { t } from '../strings/t'
+import { UsageRing } from './UsageRing'
+import { ringPercent, snapshotOf, withoutElapsed } from '../limits'
+import { startsWindow } from '../../../shared/limit-windows'
+import { AutoStartStatus, LimitRows, MonoText, ReadFailure } from './AccountLimits'
+import { StatusGlyph } from './StatusGlyph'
+import { CliInstallThen } from './CliInstallControl'
+import { HiggsfieldAccounts } from './HiggsfieldAccounts'
+import { LimitsTable } from './LimitsTable'
+
+type PanelKind = AccountKind | 'linear'
+
+interface AccountRow {
+  id: string
+  title: string
+  email: string | null
+  folder: string
+  startWindow?: boolean
+}
+
+interface HealthView {
+  glyph: GlyphState
+  label: string
+}
+
+const KINDS: PanelKind[] = ['claude', 'codex', 'grok', 'github', 'linear']
+
+function healthView(state: AccountHealth['state']): HealthView {
+  switch (state) {
+    case 'ok':
+      return { glyph: 'done', label: t('accounts.signedIn') }
+    case 'signed-out':
+      return { glyph: 'error', label: t('accounts.signedOut') }
+    case 'folder-missing':
+      return { glyph: 'error', label: t('accounts.folderMissing') }
+    case 'unknown':
+      return { glyph: 'idle', label: t('accounts.unknown') }
+  }
+}
+
+function rowsOf(state: AppState, kind: PanelKind): AccountRow[] {
+  if (kind === 'linear')
+    return state.linearAccounts.map(({ id, label, email }) => ({
+      id,
+      title: label,
+      email,
+      folder: ''
+    }))
+  if (kind === 'github') {
+    return state.githubAccounts.map(({ id, login, ghConfigDir }) => ({
+      id,
+      title: login,
+      email: null,
+      folder: ghConfigDir
+    }))
+  }
+  return state.aiAccounts
+    .filter(({ vendor }) => vendor === kind)
+    .map(({ id, label, email, configDir, startWindow }) => ({
+      startWindow,
+      id,
+      title: label,
+      email: email !== label ? email : null,
+      folder: configDir
+    }))
+}
+
+function kindTitle(kind: PanelKind): string {
+  if (kind === 'linear') return t('linear.title')
+  return kind === 'github' ? t('accounts.github') : t(`vendor.${kind}`)
+}
+
+function AccountItem({
+  kind,
+  row,
+  busy,
+  focusedAccountId
+}: {
+  kind: PanelKind
+  row: AccountRow
+  focusedAccountId: string | null
+  busy: boolean
+}): React.JSX.Element {
+  const snapshot = useMoly((store) => snapshotOf(store.limits, row.id))
+  const now = useNow()
+  const measured = withoutElapsed(snapshot, now)
+  const health = useMoly((store) => store.accountHealth[row.id])
+  const signingIn = useMoly((store) => busy && store.accountLoginAccountId === row.id)
+  const removeReason = signingIn ? t('errors.accountSigningIn') : undefined
+  const [confirming, setConfirming] = useState(false)
+  const [name, setName] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const vendor = kind === 'github' || kind === 'linear' ? null : kind
+  const rename = async (): Promise<void> => {
+    if (name === null || vendor === null) return
+    setSaving(true)
+    setError(null)
+    try {
+      await window.moly.renameAccount(vendor, row.id, name)
+      setName(null)
+    } catch (failure) {
+      setError(errorMessage(failure))
+    } finally {
+      setSaving(false)
+    }
+  }
+  const linear = kind === 'linear'
+  const view: HealthView = signingIn
+    ? { glyph: 'running', label: t('accounts.signingIn') }
+    : health
+      ? healthView(health.state)
+      : { glyph: 'idle', label: t('accounts.checking') }
+  const needsSignIn = kind !== 'linear' && needsAccountSignIn(health)
+  const metered = kind === 'claude' || kind === 'codex'
+  const lastRead =
+    metered && !signingIn && health?.state === 'ok' ? lastReadText(snapshot, now) : null
+  const highlighted = focusedAccountId === row.id
+  return (
+    <li
+      data-account-id={row.id}
+      tabIndex={-1}
+      className={`grid min-h-9 grid-cols-[minmax(0,1fr)_6.5rem_9.75rem] items-start gap-x-3 border-t border-line py-2 text-[13px] font-normal ${highlighted ? 'bg-fill outline outline-2 outline-[var(--focus)]' : ''}`}
+    >
+      <div className="min-w-0">
+        <p className="flex min-h-6 items-center gap-2">
+          {vendor && (
+            <UsageRing
+              vendor={vendor}
+              fiveHour={ringPercent(measured?.fiveHour?.usedPct)}
+              weekly={measured?.weekly?.usedPct}
+              unmetered={isUnmeteredGrok(vendor, health)}
+              className="compact"
+            />
+          )}
+          {name !== null ? (
+            <span className="session-name-edit max-w-[220px] font-medium">
+              <input
+                className="session-name-input pr-0"
+                maxLength={ACCOUNT_NAME_MAX_CHARS}
+                aria-label={t('accounts.nameField')}
+                autoFocus
+                readOnly={saving}
+                value={name}
+                onFocus={(event) => event.currentTarget.select()}
+                onChange={(event) => setName(event.target.value)}
+                onKeyDown={(event) => {
+                  event.stopPropagation()
+                  if (saving) return
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                    event.preventDefault()
+                    void rename()
+                  }
+                  if (event.key === 'Escape') {
+                    setName(null)
+                    setError(null)
+                  }
+                }}
+              />
+            </span>
+          ) : vendor === null ? (
+            <span className="truncate font-medium">{row.title}</span>
+          ) : (
+            <button
+              type="button"
+              className="session-name truncate font-medium"
+              title={t('accounts.rename')}
+              onClick={() => setName(row.title)}
+            >
+              {row.title}
+            </button>
+          )}
+          {row.email && <span className="truncate text-xs text-muted">{row.email}</span>}
+        </p>
+        {metered && <LimitRows snapshot={snapshot} vendor={kind} signedOut={needsSignIn} />}
+        {metered && !needsSignIn && (
+          <ReadFailure kind={kind} accountId={row.id} snapshot={snapshot} busy={busy} />
+        )}
+        {metered && needsSignIn && (
+          <p className="ml-6 mt-1 text-xs text-muted">{t('accounts.usageNotRead')}</p>
+        )}
+        {metered && startsWindow(kind) && (
+          <div className="ml-6 mt-1 flex items-start gap-2 text-xs">
+            <button
+              type="button"
+              role="switch"
+              className="toggle shrink-0 disabled:opacity-40"
+              aria-label={t('limits.startWindow')}
+              disabled={needsSignIn}
+              aria-checked={row.startWindow ?? false}
+              onClick={() => run(window.moly.setAccountWindowStart(row.id, !row.startWindow))}
+            />
+            <p className="min-w-0">
+              <span className={row.startWindow && !needsSignIn ? undefined : 'text-muted'}>
+                {t('limits.startWindow')}
+              </span>
+              {row.startWindow && !needsSignIn && <AutoStartStatus snapshot={snapshot} />}
+            </p>
+          </div>
+        )}
+        {error && (
+          <p role="alert" className="text-xs text-st-error">
+            {error}
+          </p>
+        )}
+        {confirming && (
+          <div className="mt-1 grid gap-0.5 text-xs text-muted">
+            <p>
+              {t(kind === 'linear' ? 'linear.accounts.removeConfirm' : 'accounts.removeConfirm')}
+            </p>
+            <p className="num truncate text-[11px]" title={row.folder}>
+              {row.folder}
+            </p>
+          </div>
+        )}
+      </div>
+      {linear ? (
+        <span />
+      ) : (
+        <StatusCell view={view} detail={signingIn ? null : (health?.detail ?? null)}>
+          {lastRead && <span className="text-[11px]">{lastRead}</span>}
+          {metered && needsSignIn && health?.signedOutSince && (
+            <span className="text-[11px]">
+              <MonoText
+                text={t('accounts.signedOutSince', { time: clockTime(health.signedOutSince) })}
+              />
+            </span>
+          )}
+        </StatusCell>
+      )}
+      {confirming ? (
+        <div role="group" aria-label={t('accounts.remove')} className="flex justify-end gap-2">
+          <button type="button" className="btn" onClick={() => setConfirming(false)}>
+            {t('common.cancel')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={signingIn}
+            title={removeReason}
+            onClick={() =>
+              run(
+                kind === 'linear'
+                  ? window.moly.removeLinearAccount(row.id)
+                  : window.moly.removeAccount(kind, row.id)
+              )
+            }
+          >
+            {t('accounts.remove')}
+          </button>
+        </div>
+      ) : (
+        <div className="flex justify-end gap-2">
+          {needsSignIn && (
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => startAccountLogin(kind, { accountId: row.id })}
+            >
+              {t('accounts.signInAgain')}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={signingIn}
+            title={removeReason}
+            onClick={() => setConfirming(true)}
+          >
+            {t('accounts.remove')}
+          </button>
+        </div>
+      )}
+    </li>
+  )
+}
+
+export function LoginNotice({
+  login,
+  kind
+}: {
+  login: AccountLogin
+  kind: AccountKind
+}): React.JSX.Element | null {
+  const [fallback, setFallback] = useState(false)
+  const [code, setCode] = useState('')
+  if (login.status === 'cli-missing') return <CliMissingNotice login={login} />
+  if (login.status === 'starting' || login.status === 'waiting') {
+    const prompt = login.status === 'waiting' ? login.prompt : undefined
+    const cancel = login.status === 'waiting' && (
+      <button
+        type="button"
+        className="btn"
+        onClick={() => run(window.moly.cancelAccountLogin(login.loginId))}
+      >
+        {t('common.cancel')}
+      </button>
+    )
+    return (
+      <div role="status" className="flex items-start gap-2 text-xs text-muted">
+        <span className="flex h-6 items-center">
+          <StatusGlyph state="running" />
+        </span>
+        <div className="grid min-w-0 gap-2">
+          <div className="flex min-h-6 items-center gap-2">
+            <span>
+              {t(
+                !prompt
+                  ? 'accounts.starting'
+                  : prompt.code
+                    ? 'accounts.codeCopied'
+                    : 'accounts.waiting'
+              )}
+            </span>
+            {!prompt && cancel}
+          </div>
+          {login.status === 'waiting' && prompt && (
+            <>
+              {prompt.code ? (
+                <div className="flex items-center gap-2">
+                  <span className="num text-[13px] font-medium text-fg">{prompt.code}</span>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => run(navigator.clipboard.writeText(prompt.code ?? ''))}
+                  >
+                    {t('accounts.copyCode')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => run(window.moly.openAccountLoginPage(login.loginId))}
+                  >
+                    {t('accounts.openGithub')}
+                  </button>
+                  {cancel}
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    className="link justify-self-start"
+                    onClick={() => {
+                      setFallback(true)
+                      run(window.moly.openAccountLoginPage(login.loginId))
+                    }}
+                  >
+                    {t('accounts.browserDidNotOpen')}
+                  </button>
+                  {cancel}
+                </div>
+              )}
+              {prompt.pasteCode && fallback && (
+                <form
+                  className="flex items-center gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    const submitted = code
+                    setCode('')
+                    run(window.moly.submitAccountLoginCode(login.loginId, submitted))
+                  }}
+                >
+                  <input
+                    className="input h-6 max-w-[220px]"
+                    type="password"
+                    autoComplete="off"
+                    aria-label={t('accounts.pastedCode')}
+                    placeholder={t('accounts.pastedCode')}
+                    value={code}
+                    onChange={(event) => setCode(event.target.value)}
+                  />
+                  <button type="submit" className="btn" disabled={!code.trim()}>
+                    {t('accounts.continue')}
+                  </button>
+                </form>
+              )}
+            </>
+          )}
+          {login.status === 'waiting' && login.message && (
+            <p className="text-fg-2 [overflow-wrap:anywhere]">{login.message}</p>
+          )}
+        </div>
+      </div>
+    )
+  }
+  if (!login.message) return null
+  const failed = login.status === 'failed'
+  return (
+    <div role={failed ? 'alert' : 'status'} className="flex items-center gap-2 text-xs text-fg-2">
+      {failed && <StatusGlyph state="error" />}
+      <div className="min-w-0">
+        <p className="[overflow-wrap:anywhere]">
+          {login.message}{' '}
+          {failed && login.existingAccountId && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => startAccountLogin(kind, { accountId: login.existingAccountId })}
+            >
+              {t('accounts.signInAgain')}
+            </button>
+          )}{' '}
+          <button type="button" className="link" onClick={dismissAccountLogin}>
+            {t('common.dismiss')}
+          </button>
+        </p>
+        {login.detail && (
+          <p className="num truncate text-[11px] text-muted" title={login.detail}>
+            {login.detail}
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function CliMissingNotice({
+  login
+}: {
+  login: Extract<AccountLogin, { status: 'cli-missing' }>
+}): React.JSX.Element {
+  return (
+    <div className="grid gap-1.5">
+      <div role="alert" className="flex items-center gap-2 text-xs text-fg-2">
+        <StatusGlyph state="error" />
+        <p className="min-w-0 [overflow-wrap:anywhere]">
+          {login.message}{' '}
+          <button type="button" className="link" onClick={dismissAccountLogin}>
+            {t('common.dismiss')}
+          </button>
+        </p>
+      </div>
+      <CliInstallThen
+        agent={login.agent}
+        label={t('cliInstall.signIn')}
+        onFound={() => startAccountLogin(login.agent, login.retry)}
+      />
+    </div>
+  )
+}
+
+function AccountGroup({
+  kind,
+  state,
+  busy,
+  login,
+  focusedAccountId
+}: {
+  kind: PanelKind
+  state: AppState
+  busy: boolean
+  login: AccountLogin | null
+  focusedAccountId: string | null
+}): React.JSX.Element {
+  const linear = kind === 'linear'
+  const inputProps = linear
+    ? {
+        type: 'password',
+        autoComplete: 'new-password',
+        maxLength: 1024,
+        'aria-label': t('linear.key.label'),
+        placeholder: t('linear.key.label')
+      }
+    : {
+        type: 'text',
+        maxLength: ACCOUNT_NAME_MAX_CHARS,
+        'aria-label': t('accounts.labelPlaceholder'),
+        placeholder: t('accounts.labelPlaceholder')
+      }
+  const [label, setLabel] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const add = async (): Promise<void> => {
+    if (kind !== 'linear') {
+      startAccountLogin(kind, { label: label.trim() || undefined })
+      setLabel('')
+      return
+    }
+    setSaving(true)
+    setError(null)
+    const key = label
+    setLabel('')
+    try {
+      await window.moly.addLinearAccount(key)
+    } catch (failure) {
+      setError(errorMessage(failure))
+    } finally {
+      setSaving(false)
+    }
+  }
+  const rows = rowsOf(state, kind)
+  const defaultLogin = DEFAULT_LOGIN_VENDORS.find((vendor) => vendor === kind) ?? null
+  const title = kindTitle(kind)
+  return (
+    <section aria-label={title} className="grid gap-1.5">
+      <h3 className="text-xs font-medium text-muted">{title}</h3>
+      {rows.length === 0 && defaultLogin === null ? (
+        <p className="text-xs text-muted">{t('accounts.none')}</p>
+      ) : (
+        <ul>
+          {defaultLogin && (
+            <DefaultLoginItem vendor={defaultLogin} focusedAccountId={focusedAccountId} />
+          )}
+          {rows.map((row) => (
+            <AccountItem
+              focusedAccountId={focusedAccountId}
+              key={row.id}
+              kind={kind}
+              row={row}
+              busy={busy}
+            />
+          ))}
+        </ul>
+      )}
+      <div className="flex items-center gap-2">
+        {kind !== 'github' && (
+          <input
+            className="input h-6 max-w-[220px]"
+            {...inputProps}
+            value={label}
+            onChange={(event) => setLabel(event.target.value)}
+          />
+        )}
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || saving || (linear && !label.trim())}
+          onClick={() => void add()}
+        >
+          <Plus />
+          {t('accounts.add')}
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="text-xs text-st-error">
+          {error}
+        </p>
+      )}
+      {login && kind !== 'linear' && (
+        <LoginNotice key={loginNoticeKey(login)} login={login} kind={kind} />
+      )}
+    </section>
+  )
+}
+
+function StatusCell({
+  view,
+  detail,
+  children
+}: {
+  view: HealthView
+  detail: string | null
+  children?: React.ReactNode
+}): React.JSX.Element {
+  return (
+    <span
+      className="flex min-h-6 items-start gap-1.5 text-xs text-muted"
+      title={detail ?? undefined}
+    >
+      <span className="flex h-6 items-center">
+        <StatusGlyph state={view.glyph} />
+      </span>
+      <span className="grid min-w-0 pt-[3px]">
+        {view.label}
+        {children}
+      </span>
+    </span>
+  )
+}
+
+// Not a title attribute: its delay hides the text from a brief hover, and keyboard focus never shows it.
+function DefaultLoginUse({ vendor }: { vendor: string }): React.JSX.Element {
+  const id = useId()
+  return (
+    <p className="ml-6 text-xs text-muted">
+      <span className="group relative">
+        <span
+          tabIndex={0}
+          aria-describedby={id}
+          className="cursor-help underline decoration-dotted underline-offset-2 focus-visible:outline-none"
+        >
+          {t('accounts.defaultLoginUse', { vendor })}
+        </span>
+        <span
+          id={id}
+          role="tooltip"
+          className="pointer-events-none absolute left-0 top-full z-50 mt-1 hidden w-80 rounded border border-line bg-bg-side p-2 text-fg group-focus-within:block group-hover:block"
+        >
+          {t('accounts.defaultLoginDetail', { vendor })}
+        </span>
+      </span>
+    </p>
+  )
+}
+
+function DefaultLoginItem({
+  vendor,
+  focusedAccountId
+}: {
+  vendor: (typeof DEFAULT_LOGIN_VENDORS)[number]
+  focusedAccountId: string | null
+}): React.JSX.Element {
+  const id = defaultLimitId(vendor)
+  const highlighted = focusedAccountId === id
+  const snapshot = useMoly((store) => snapshotOf(store.limits, id))
+  const health = useMoly((store) => store.accountHealth[id])
+  const now = useNow()
+  const measured = withoutElapsed(snapshot, now)
+  const signedOut = needsAccountSignIn(health)
+  const name = t(`vendor.${vendor}`)
+  const view: HealthView = health
+    ? healthView(health.state)
+    : { glyph: 'idle', label: t('accounts.checking') }
+  const lastRead = health?.state === 'ok' ? lastReadText(snapshot, now) : null
+  return (
+    <li
+      data-default-login={vendor}
+      data-account-id={id}
+      tabIndex={-1}
+      className={`grid min-h-9 grid-cols-[minmax(0,1fr)_6.5rem_9.75rem] items-start gap-x-3 border-t border-line py-2 text-[13px] font-normal ${highlighted ? 'bg-fill outline outline-2 outline-[var(--focus)]' : ''}`}
+    >
+      <div className="min-w-0">
+        <p className="flex min-h-6 items-center gap-2">
+          <UsageRing
+            vendor={vendor}
+            fiveHour={ringPercent(measured?.fiveHour?.usedPct)}
+            weekly={measured?.weekly?.usedPct}
+            className="compact"
+          />
+          <span className="truncate font-medium">{t('accounts.defaultLogin')}</span>
+          {health?.email && <span className="truncate text-xs text-muted">{health.email}</span>}
+        </p>
+        <DefaultLoginUse vendor={name} />
+        {snapshot && <LimitRows snapshot={snapshot} vendor={vendor} signedOut={signedOut} />}
+        {signedOut && (
+          <p className="ml-6 mt-1 text-xs text-muted">
+            {t('accounts.defaultSignedOut', { vendor: name })}
+          </p>
+        )}
+      </div>
+      <StatusCell view={view} detail={health?.detail ?? null}>
+        {lastRead && <span className="text-[11px]">{lastRead}</span>}
+      </StatusCell>
+    </li>
+  )
+}
+
+export function AccountsPanel({ state }: { state: AppState }): React.JSX.Element {
+  const panelRef = useRef<HTMLDivElement>(null)
+  const settingsFocus = useMoly((store) => store.settingsFocus)
+  useEffect(() => {
+    const target =
+      typeof settingsFocus === 'object' && settingsFocus
+        ? [...(panelRef.current?.querySelectorAll<HTMLElement>('[data-account-id]') ?? [])].find(
+            (element) => element.dataset.accountId === settingsFocus.accountId
+          )
+        : null
+    target?.scrollIntoView({ block: 'start' })
+    target?.focus({ preventScroll: true })
+  }, [settingsFocus])
+  const login = useMoly((store) => store.accountLogin)
+  const loginKind = useMoly((store) => store.accountLoginKind)
+  return (
+    <div ref={panelRef} className="grid w-full gap-4">
+      <p className="text-xs text-muted">{t('accounts.lead')}</p>
+      <LimitsTable state={state} />
+      <section className="grid gap-1.5 rounded-lg border border-line bg-fill p-3 text-xs">
+        <div className="flex items-start justify-between gap-4">
+          <div className="grid gap-0.5">
+            <h3 className="text-[13px] font-medium text-fg">{t('limits.startWindow')}</h3>
+            <p className="text-muted">{t('limits.autoStartSummary')}</p>
+          </div>
+          <label className="flex shrink-0 items-center gap-2 text-muted">
+            {t('limits.startWindowForNewAccounts')}
+            <button
+              type="button"
+              role="switch"
+              className="toggle"
+              aria-label={t('limits.startWindowForNewAccounts')}
+              aria-checked={state.settings.startWindowForNewAccounts}
+              onClick={() =>
+                run(
+                  window.moly.updateSettings({
+                    startWindowForNewAccounts: !state.settings.startWindowForNewAccounts
+                  })
+                )
+              }
+            />
+          </label>
+        </div>
+        <p className="text-balance text-muted">{cadenceText()}</p>
+      </section>
+      {KINDS.map((kind) => (
+        <AccountGroup
+          key={kind}
+          focusedAccountId={
+            typeof settingsFocus === 'object' ? (settingsFocus?.accountId ?? null) : null
+          }
+          kind={kind}
+          state={state}
+          busy={accountLoginBusy(login)}
+          login={loginKind === kind ? login : null}
+        />
+      ))}
+      <HiggsfieldAccounts accounts={state.higgsfieldAccounts} />
+    </div>
+  )
+}

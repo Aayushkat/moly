@@ -1,0 +1,39 @@
+
+Running 1 test using 1 worker
+
+  ✘  1 [development] › e2e/columns.spec.ts:3:1 › checks every column (3ms)
+
+
+  1) [development] › e2e/columns.spec.ts:3:1 › checks every column ─────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+      2 |
+      3 | test('checks every column', async () => {
+    > 4 |   expect.soft(1 + 1).toBe(3)
+        |                      ^
+      5 |   expect.soft('todo').toBe('done')
+      6 | })
+      7 |
+        at /tmp/sample/moly-full-run-Xa9Q2b/e2e/columns.spec.ts:4:22
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "done"
+    Received: "todo"
+
+      3 | test('checks every column', async () => {
+      4 |   expect.soft(1 + 1).toBe(3)
+    > 5 |   expect.soft('todo').toBe('done')
+        |                       ^
+      6 | })
+      7 |
+        at /tmp/sample/moly-full-run-Xa9Q2b/e2e/columns.spec.ts:5:23
+
+    Error Context: test-results/columns-checks-every-column-development/error-context.md
+
+  1 failed
+    [development] › e2e/columns.spec.ts:3:1 › checks every column ──────────────────────────────────

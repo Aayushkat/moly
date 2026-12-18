@@ -1,0 +1,7 @@
+out
+package-lock.json
+test-results
+playwright-report
+AGENTS.md
+CLAUDE.md
+tests/fixtures/source-map

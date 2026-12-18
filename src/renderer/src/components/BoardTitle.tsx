@@ -1,0 +1,50 @@
+import { openPalette, useMoly } from '../store'
+import { shortcutLabel, type Shortcuts } from '../../../shared/shortcuts'
+import { currentPlatform } from '../platform'
+import type { Space } from '../../../shared/types'
+import { Search } from 'lucide-react'
+import { Fragment } from 'react'
+import { boardTitleParts } from '../board-menu'
+import { t } from '../strings/t'
+
+export function BoardTitle({
+  shortcuts,
+  spaces,
+  spaceName
+}: {
+  shortcuts: Shortcuts
+  spaces: Space[]
+  spaceName?: string
+}): React.JSX.Element {
+  const view = useMoly((store) => store.boardView)
+  return (
+    <>
+      <h1 className="shrink-0">{spaceName ?? t('board.title')}</h1>
+      {spaceName === undefined && (
+        <span className="-ml-2 flex min-w-0 items-center text-muted">
+          {boardTitleParts(view, spaces).map((part, index) => (
+            <Fragment key={index}>
+              <span className="sep">{'·'}</span>
+              <span className="truncate">{part}</span>
+            </Fragment>
+          ))}
+        </span>
+      )}
+
+      <div className="ml-auto flex shrink-0 items-center gap-3">
+        <button
+          type="button"
+          className="search"
+          aria-label={t('board.search')}
+          aria-keyshortcuts={shortcuts.palette}
+          aria-haspopup="dialog"
+          onClick={() => openPalette()}
+        >
+          <Search />
+          <span className="title-search-label">{t('board.search')}</span>
+          <kbd>{shortcutLabel(shortcuts.palette, currentPlatform())}</kbd>
+        </button>
+      </div>
+    </>
+  )
+}

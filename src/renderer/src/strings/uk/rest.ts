@@ -1,0 +1,293 @@
+import type { Translation } from '../t'
+import type { KeysOf } from '../groups'
+
+export const rest: Pick<Translation<'uk'>, KeysOf<'rest'>> = {
+  menu: {
+    file: 'Файл',
+    close: 'Закрити',
+    label: 'Меню Moly Lab',
+    whatsNew: 'Що нового',
+    quit: 'Вийти з Moly Lab'
+  },
+  diagnostics: {
+    export: 'Експортувати діагностику',
+    menu: 'Експортувати діагностику…',
+    show: 'Показати в теці',
+    help: 'Зберігає один zip у «Завантаження»: журнали Moly Lab, збірку, відомості про цей комп’ютер і знайдені програми. Без тек облікових записів і без чатів; відомі формати токенів видаляються. Перегляньте його перед надсиланням.',
+    saved: 'Збережено: {file}.',
+    failed: 'Не вдалося зберегти діагностику в {folder}: {reason}',
+    timedOut: 'час очікування вичерпано',
+    readme: [
+      'Діагностика Moly Lab',
+      '',
+      'Цей zip допомагає інженеру зрозуміти, чому Moly Lab працювала неправильно на цьому комп’ютері. У ньому:',
+      '- build.json: збірка Moly Lab і версії Electron, Chrome та Node в ній',
+      '- system.json: версія системи, процесор, мова, пам’ять, екрани та власні теки Moly Lab',
+      '- environment.json: теки в PATH, кілька змінних, які кажуть, де шукати програми, та імена всіх інших змінних без значень',
+      '- programs.json: де Moly Lab знайшла claude, codex, grok, gh, git і Git Bash, їхні версії або чому не знайшла',
+      '- shims/: файли запуску, які пише Moly Lab, а також імена, розміри й дати всього іншого в цій теці',
+      '- logs/: остання частина exit.log, start.log і restart-problems.jsonl; listing.json каже, яких не було або які не вдалося прочитати',
+      '',
+      'У ньому ніколи немає тек облікових записів, чатів, налаштувань, проєктів і збережених ключів. Відомі формати токенів замінено на [redacted].',
+      'У шляхах і далі видно ім’я користувача та імена тек.',
+      '',
+      'Перегляньте його перед надсиланням.'
+    ].join('\n')
+  },
+  app: {
+    moly: 'Moly',
+    name: 'Moly Lab'
+  },
+  palette: {
+    session: '{agent} · {task}',
+    archivedSession: '{agent} · {task} · Архівна',
+    placeholder: 'Пошук або > для дій',
+    recent: 'Недавні сесії',
+    sessions: 'Сесії',
+    spaces: 'Простори',
+    tasks: 'Worktree',
+    actions: 'Дії',
+    title: 'Палітра команд',
+    search: 'Пошук просторів, проєктів, worktree і сесій',
+    newTask: 'Новий worktree',
+    newSession: 'Нова сесія',
+    settings: 'Налаштування',
+    toggleSidebar: 'Показати чи сховати бічну панель',
+    appearance: 'Вигляд',
+    empty: 'Нічого не знайдено'
+  },
+  common: {
+    edit: 'Редагувати',
+    remove: 'Прибрати',
+    dismiss: 'Сховати',
+    retry: 'Спробувати ще раз',
+    cancel: 'Скасувати',
+    close: 'Закрити',
+    moreFiles: '{files} і ще {count}'
+  },
+  project: {
+    openFolder: 'Відкрити папку',
+    createNew: 'Створити новий проєкт',
+    name: 'Назва проєкту',
+    location: 'Де створити',
+    choose: 'Вибрати…',
+    create: 'Створити',
+    reservedName: 'Ця назва зарезервована для метаданих Git. Виберіть іншу назву проєкту.',
+    invalidName:
+      'Назва папки не може містити /, \\, :, *, ?, ", <, >, | або керівні символи; уникайте назв лише з крапок, пробілів на початку чи в кінці та крапки в кінці.',
+    nameTooLong: 'Назва папки задовга.',
+    folderExists: 'Папка або файл із такою назвою вже існує. Виберіть іншу назву.',
+    folderCheckFailed: 'Не вдається перевірити це розташування. Виберіть доступну папку.',
+    folderCreateFailed:
+      'Не вдається створити папку проєкту. Виберіть розташування, доступне для запису.',
+    unsupportedPath:
+      'Moly Lab не може використати цю папку. Шляхи, що починаються з \\\\?\\ або \\\\.\\, не підтримуються; виберіть папку за її звичайним шляхом.',
+    createRepositoryHint: 'У цій папці буде створено репозиторій.',
+    createRepository: 'Створити репозиторій і додати проєкт',
+    commitTitle: 'Ім’я в комітах',
+    commitOptional: 'необов’язково',
+    commitName: 'Ім’я',
+    commitEmail: 'Email',
+    commitFromSpace: 'З налаштувань простору «{space}». Зміна тут діє для всіх його проєктів.',
+    commitFromGit:
+      'Якщо залишити порожнім, коміти підписуються ім’ям із налаштувань Git. Введене тут ім’я збережеться в просторі «{space}».',
+    commitFallback:
+      'Якщо залишити порожнім, перший коміт підпише {name}. Введене тут ім’я збережеться в просторі «{space}».'
+  },
+  sidebar: {
+    boardAll: 'Дошка · Усі простори',
+    boardAndSpaces: 'Дошка і простори',
+    createSpace: 'Створити простір…',
+    search: 'Пошук',
+    placeNeedsYou: '{name}, чекає на вас',
+    reorderRefused: 'Змінювати порядок можна лише в межах одного списку.',
+    archive: 'В архів',
+    previousSessions: 'Архівні сесії · {count}',
+    clearPrevious: 'Очистити архівні сесії',
+    clearPreviousTitle: 'Видалити архівні сесії',
+    deletePrevious: 'Видалити',
+    deletingPrevious: 'Видаляємо…',
+    clearPreviousConfirm: {
+      one: 'Видалити {count} архівну сесію цього worktree? Цю дію не можна скасувати.',
+      few: 'Видалити {count} архівні сесії цього worktree? Цю дію не можна скасувати.',
+      many: 'Видалити {count} архівних сесій цього worktree? Цю дію не можна скасувати.'
+    },
+    deletedIn: {
+      one: 'Видалення через {count} день',
+      few: 'Видалення через {count} дні',
+      many: 'Видалення через {count} днів'
+    },
+    deletedToday: 'Видалення сьогодні',
+    archived: 'В архіві',
+    continuedTo: '→ {name}',
+    restore: 'Відновити',
+    sessionMenu: 'Меню «{name}»',
+    removeSession: 'Прибрати…',
+    removeBusy: 'Зупиніть хід, щоб прибрати цю сесію.',
+    forgetTask: 'Забути worktree',
+    taskMenu: 'Меню «{task}»',
+    copyBranch: 'Копіювати гілку',
+    copyFolderPath: 'Копіювати шлях до папки',
+    label: 'Бічна панель',
+    rail: 'Згорнута бічна панель',
+    board: 'Дошка',
+    waiting: 'Чекає на вас: {count}',
+    projects: 'Проєкти',
+    noProjects: 'Ще немає проєктів.',
+    addProject: 'Додати проєкт',
+    pickProject: 'Виберіть папку проєкту',
+    addTask: 'Новий worktree у «{project}»',
+    addSession: 'Нова сесія в «{task}»',
+    projectState: '{project} · {state}',
+    collapse: 'Згорнути бічну панель',
+    expand: 'Розгорнути бічну панель'
+  },
+  date: {
+    months: 'січ. лют. бер. квіт. трав. черв. лип. серп. вер. жовт. лист. груд.',
+    day: '{day} {month} {year}'
+  },
+  age: {
+    now: 'щойно',
+    seconds: '{count} с',
+    minutes: '{count} хв',
+    hours: '{count} год',
+    days: '{count} дн'
+  },
+  newTask: {
+    source: 'Почати з',
+    fresh: 'Нова гілка',
+    existing: 'З наявного',
+    pickExisting: 'Worktree або гілка',
+    chooseExisting: 'Виберіть worktree або гілку',
+    loadingExisting: 'Завантажуємо worktree і гілки…',
+    noExisting: 'Немає доступних worktree чи гілок',
+    worktreeOption: '{branch} — {folder}',
+    branchOption: '{branch} — локальна гілка',
+    usesWorktree: 'Використовує наявну папку',
+    createsWorktree: 'Створює worktree для',
+    createsBranch: 'Створює гілку від',
+    title: 'Новий worktree',
+    titleLabel: 'Назва (необов’язково)',
+    account: 'Акаунт',
+    best: 'Найкращий',
+    remaining: 'залишилось {percent}%',
+    left: 'залишилось',
+    accountWindow: '{window}: {percent} · оновлення {reset}',
+    noAccount: 'Додайте акаунт {agent} у налаштуваннях простору',
+    otherAccounts: 'Інші акаунти {agent}',
+    titlePlaceholder: 'Виправити переадресацію після входу',
+    project: 'Проєкт',
+    projectInSpace: '{project} · {space}',
+    agent: 'Агент',
+    create: 'Створити worktree',
+    creating: 'Створюємо…'
+  },
+  quit: {
+    title: 'Робота ще триває',
+    restart: 'М’який перезапуск',
+    soft: 'М’який вихід (рекомендовано)',
+    now: 'Вийти зараз',
+    cancel: 'Скасувати',
+    turn: 'Поточний хід',
+    background: 'Фонова робота',
+    queued: {
+      one: '{count} повідомлення в черзі',
+      few: '{count} повідомлення в черзі',
+      many: '{count} повідомлень у черзі'
+    },
+    installed: 'Встановлено нову версію',
+    restartNow: 'Перезапустити зараз',
+    checkFailed: 'Не вдалося перевірити встановлену версію Moly Lab.'
+  },
+  tray: {
+    open: 'Відкрити Moly Lab',
+    quit: 'Вийти з Moly Lab',
+    waiting: {
+      one: 'Moly Lab · {count} сесія чекає на вас',
+      few: 'Moly Lab · {count} сесії чекають на вас',
+      many: 'Moly Lab · {count} сесій чекають на вас'
+    }
+  },
+  quitOffer: {
+    stopped: {
+      one: 'Робота зупинилася в {count} сесії під час закриття Moly Lab',
+      few: 'Робота зупинилася в {count} сесіях під час закриття Moly Lab',
+      many: 'Робота зупинилася в {count} сесіях під час закриття Moly Lab'
+    },
+    resumeAll: 'Відновити все',
+    notNow: 'Не зараз',
+    session: 'Тут робота зупинилася під час закриття Moly Lab',
+    resume: 'Відновити'
+  },
+  restart: {
+    problems: 'Під час перезапуску Moly Lab виникли проблеми',
+    problemsSaveFailed:
+      'Moly Lab не вдалося зберегти ці проблеми перезапуску до наступного запуску',
+    problemsReadFailed:
+      'Moly Lab не вдалося прочитати або очистити проблеми останнього перезапуску',
+    title: 'Перезапуск Moly Lab',
+    quitTitle: 'Вихід із Moly Lab',
+    turns: {
+      one: 'Чекаємо, поки завершиться {count} поточний хід (до {seconds} с)',
+      few: 'Чекаємо, поки завершаться {count} поточні ходи (до {seconds} с)',
+      many: 'Чекаємо, поки завершаться {count} поточних ходів (до {seconds} с)'
+    },
+    turnsEnded: 'Дочекалися поточних ходів',
+    background: 'Зупиняємо фонову роботу',
+    saving: 'Зберігаємо ваші сесії',
+    restarting: 'Перезапуск…',
+    quitting: 'Вихід…',
+    skipped: '{step} (пропущено)',
+    now: 'Перезапустити зараз',
+    cancel: 'Скасувати'
+  },
+  size: {
+    kb: '{count} КБ',
+    mb: '{count} МБ',
+    gb: '{count} ГБ'
+  },
+  tokens: {
+    thousands: '{count} тис.',
+    millions: '{count} млн',
+    billions: '{count} млрд'
+  },
+  inspector: {
+    title: 'Інспектор мітки {n}',
+    edit: 'Змінити мітку {n}',
+    none: '—',
+    noValues: 'У темі немає значень для {category}',
+    applied: 'Записано в {file}',
+    apply: 'Застосувати',
+    undo: 'Відкотити',
+    cancel: 'Скасувати',
+    sendToAgent: 'Надіслати агенту',
+    textHint: 'Натисніть Enter для попереднього перегляду',
+    property: {
+      text: 'Текст',
+      color: 'Колір тексту',
+      backgroundColor: 'Тло',
+      padding: 'Поля',
+      paddingX: 'Поля X',
+      paddingY: 'Поля Y',
+      margin: 'Відступ',
+      marginX: 'Відступ X',
+      marginY: 'Відступ Y',
+      gap: 'Проміжок',
+      fontSize: 'Розмір шрифту',
+      fontWeight: 'Товщина шрифту',
+      borderWidth: 'Товщина рамки',
+      borderColor: 'Колір рамки',
+      radius: 'Радіус',
+      shadow: 'Тінь'
+    },
+    category: {
+      color: 'кольорів',
+      spacing: 'відступів',
+      fontSize: 'розмірів шрифту',
+      fontWeight: 'товщини шрифту',
+      radius: 'радіусів',
+      shadow: 'тіней',
+      borderWidth: 'товщини рамок'
+    }
+  }
+}

@@ -1,0 +1,63 @@
+
+> test
+> vitest run --reporter=verbose
+
+
+ RUN  v5.1.0 /tmp/sample
+
+ ✓ tests/queue.test.ts > takes the first task 1ms
+ ✓ tests/queue.test.ts > skips a held task 0ms
+ ↓ tests/queue.test.ts > waits for later
+ × tests/merge.test.ts > merge > conflicts > stops on a conflict 3ms
+   → expected 'a' to be 'b' // Object.is equality
+ ✓ tests/merge.test.ts > merge > conflicts > names the file 0ms
+ ✓ tests/board.test.ts > board > counts the columns 1ms
+ ✓ tests/board.test.ts > board > keeps the order 0ms
+ × tests/board.test.ts > board > reads a number 2ms
+   → expected 2 to be 5 // Object.is equality
+ ✓ tests/slow.test.ts > waits a while 401ms
+ ✓ tests/slow.test.ts > waits briefly 11ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/board.test.ts > board > reads a number
+AssertionError: expected 2 to be 5 // Object.is equality
+
+- Expected
++ Received
+
+- 5
++ 2
+
+ ❯ tests/board.test.ts:5:52
+      3|   it('counts the columns', () => { expect(['todo', 'doing'].length).to…
+      4|   it('keeps the order', () => { expect(1).toBe(1) })
+      5|   it('reads a number', () => { expect(Number('2')).toBe(5) })
+       |                                                    ^
+      6| })
+      7|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/merge.test.ts > merge > conflicts > stops on a conflict
+AssertionError: expected 'a' to be 'b' // Object.is equality
+
+Expected: "b"
+Received: "a"
+
+ ❯ tests/merge.test.ts:4:51
+      2| describe('merge', () => {
+      3|   describe('conflicts', () => {
+      4|     it('stops on a conflict', () => { expect('a').toBe('b') })
+       |                                                   ^
+      5|     it('names the file', () => { expect(true).toBe(true) })
+      6|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  2 failed | 2 passed (4)
+      Tests  2 failed | 7 passed | 1 skipped (10)
+   Start at  20:49:00
+   Duration  505ms (tests 94%, import 4%, worker 1%, transform 1%)
+

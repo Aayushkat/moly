@@ -1,0 +1,878 @@
+import type { Translation } from '../t'
+import type { KeysOf } from '../groups'
+
+export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-integrations'>> = {
+  higgsfield: {
+    title: 'Higgsfield',
+    unknown: 'Цього підключення Higgsfield більше немає.',
+    empty: 'Підключень поки немає.',
+    connected: 'Підключено',
+    signedOut: 'Вхід не виконано',
+    unreachable: 'Higgsfield недоступний',
+    add: 'Додати підключення',
+    none: 'Немає',
+    removeConfirm: 'Прибрати це підключення й відключити його в усіх просторах?',
+    waiting: 'Чекаємо на вхід у браузері…',
+    cancelled: 'Вхід у Higgsfield скасовано.',
+    timedOut: 'Час на вхід у Higgsfield вичерпано. Спробуйте ще раз.',
+    callbackFailed: 'Не вдалося увійти в Higgsfield. Поверніться в Moly і спробуйте ще раз.',
+    returnToApp: 'Тепер можна повернутися в Moly.',
+    signInFailed: 'Не вдалося увійти в Higgsfield. Спробуйте ще раз.',
+    storageFailed: 'Не вдалося зберегти вхід у Higgsfield у Keychain. Увійдіть ще раз.',
+    disconnectFailed: 'Не вдалося відключити Higgsfield. Спробуйте ще раз.',
+    notConnected: 'Higgsfield не підключено в цьому просторі.',
+    signedOutError: 'Вхід у Higgsfield застарів. Увійдіть знову в налаштуваннях.',
+    unreachableError: 'Higgsfield недоступний. Спробуйте ще раз.'
+  },
+  tickets: {
+    fromTicket: 'З тікета',
+    filter: 'Пошук за id або назвою',
+    all: 'Усі відкриті тікети',
+    loading: 'Завантаження тікетів…',
+    empty: 'Тікетів не знайдено',
+    linear: 'Linear',
+    github: 'GitHub',
+    open: 'Відкритий',
+    noLinear: 'Linear не підключено',
+    rejected: 'Linear відхилив ключ {server}. Вставте особистий API-ключ із Linear.',
+    linearFailed: 'Не вдалося завантажити тікети Linear. Перевірте ключ сервера й підключення.',
+    githubFailed:
+      'Не вдалося завантажити тікети GitHub. Перевірте вхід у GitHub для простору й підключення.',
+    noGithub: 'У цього проєкту немає репозиторію GitHub',
+    noGithubLogin: 'У цьому просторі немає акаунта GitHub. Додайте його в налаштуваннях простору.'
+  },
+  loginShell: {
+    tooMuchOutput: '{shell} вивів понад {limit} символів',
+    exitedEarly: '{shell} завершився, не вивівши результат',
+    timedOut: '{shell} не завершився за {seconds} с'
+  },
+  mcp: {
+    empty: 'MCP-серверів поки немає.',
+    title: 'MCP-сервери',
+    add: 'Додати MCP-сервер',
+    edit: 'Змінити {name}',
+    remove: 'Прибрати {name}',
+    name: 'Назва сервера',
+    transport: 'Транспорт',
+    http: 'HTTP',
+    stdio: 'Стандартний ввід/вивід',
+    stdioDetail: 'stdio',
+    env: 'Секрети середовища',
+    lead: 'Налаштуйте сервер один раз, а потім увімкніть його в просторах і проєктах, яким він потрібен. Секрети зберігаються в Keychain і передаються сесіям під час запуску.',
+    inUse: 'Задіяні MCP-сервери',
+    projectLead: 'Сервери беруться з простору, якщо ви не перемкнете їх тут.',
+    noServers: 'MCP-серверів поки немає. Додайте їх у налаштуваннях.',
+    manage: 'Керувати MCP-серверами',
+    projectChoice: 'Змінено для цього проєкту',
+    notForAgents: 'Налаштовано в акаунтах',
+    url: 'URL',
+    command: 'Команда',
+    args: 'Аргументи (по одному в рядку)',
+    headerName: 'Назва заголовка',
+    header: 'Значення заголовка',
+    envName: 'Змінна середовища',
+    envValue: 'Значення секрету',
+    addEnv: 'Додати секрет середовища',
+    stored: 'У Keychain',
+    checking: 'Перевіряємо Keychain',
+    unread: 'Не вдалося прочитати Keychain',
+    keepSecret: 'Залиште порожнім, щоб зберегти поточне значення.',
+    save: 'Зберегти сервер',
+    connection: 'Підключення',
+    address: 'Адреса',
+    arguments: 'Аргументи',
+    secrets: 'Секрети',
+    noSecrets: 'Немає',
+    inKeychain: 'у Keychain',
+    secretMissing: 'відсутній',
+    addSecret: 'Додати',
+    addSecretLabel: 'Додати {name} для {server}',
+    usedIn: 'Де використовується',
+    inSpace: '{server} у просторі {space}',
+    onInProject: '{project} · увімкнено в цьому проєкті',
+    offInProject: '{project} · вимкнено в цьому проєкті',
+    spaceCount: {
+      one: '{count} простір',
+      few: '{count} простори',
+      many: '{count} просторів'
+    },
+    secretsMissing: {
+      one: 'Бракує {count} секрету',
+      few: 'Бракує {count} секретів',
+      many: 'Бракує {count} секретів'
+    }
+  },
+  comms: {
+    finishWakeLimit:
+      'Досягнуто ліміту пробуджень після завершення помічників ({limit}) з вашого останнього повідомлення; наступні результати чекають у черзі.',
+    finishWakeFailed:
+      'Не вдалося пробудити цю сесію для отримання результатів помічників: {message}',
+    spawnedTitle: '{label}: завершено',
+    wakeLimit:
+      'Досягнуто ліміту пробуджень ({limit}) з вашого останнього повідомлення; далі повідомлення чекають на вас.',
+    accountRemoved: 'Цього акаунта більше немає в просторі',
+    forbidden: 'Хост не дозволено',
+    notFound: 'Не знайдено',
+    sessionNotFound: 'Сесію не знайдено',
+    notStarted: 'Локальний сервер не запущено',
+    startFailed: 'Не вдалося запустити локальний сервер',
+    stopFailed: 'Не вдалося зупинити локальний сервер'
+  },
+  pullRequests: {
+    label: 'Pull request {number}',
+    number: '#{number}',
+    checksRunning: 'автоматичні перевірки тривають',
+    checksPassed: 'усі автоматичні перевірки пройдено',
+    checksFailed: {
+      one: '{count} автоматична перевірка не пройшла',
+      few: '{count} автоматичні перевірки не пройшли',
+      many: '{count} автоматичних перевірок не пройшли'
+    },
+    clashes: 'конфліктує з новішими змінами в {base}',
+    cantMerge: 'Не можна злити: конфліктує з новішими змінами в {base}',
+    changesRequested: 'просять змін',
+    changesAsked: 'Рецензент попросив змін',
+    approved: 'схвалено',
+    reviewRequired: 'чекає на рецензію',
+    comments: {
+      one: '{count} коментар чекає на відповідь',
+      few: '{count} коментарі чекають на відповідь',
+      many: '{count} коментарів чекають на відповідь'
+    },
+    ghMissing: 'Pull request не видно: інструмент GitHub gh не встановлено',
+    signedOut: 'Pull request не видно: увійдіть у GitHub у налаштуваннях цього простору',
+    notGithub: 'Pull request не видно: цей проєкт не на GitHub',
+    failed: 'Зараз pull request не видно',
+    unreadable: 'GitHub надіслав відповідь, яку Moly не зміг прочитати',
+    waitingForReview: 'Чекає на вашу рецензію',
+    reviewOnGithub: 'Переглянути на GitHub',
+    fix: 'Попросити {agent} виправити',
+    fixAnyAgent: 'Попросити агента виправити',
+    asked: 'Попросили {agent}',
+    noAgent: 'У цьому worktree не працює жоден агент',
+    allPaused: 'Усі агенти тут призупинені через ліміт',
+    hideHint: 'Приховано, доки цей pull request не зміниться.'
+  },
+  storage: {
+    lead: 'Що Moly та його агенти зберігають на цьому Mac.',
+    keptByMoly: 'зберігає Moly на цьому Mac',
+    byKind: 'Сховище за типами',
+    measuring: 'Вимірюємо…',
+    measureFailed: 'Не вдалося виміряти всі папки. Розміри можуть бути застарілими.',
+    empty: 'Порожньо',
+    nothing: 'Нічого',
+    unmeasured: '—',
+    appData: 'Дані застосунку',
+    show: 'Показати',
+    showTitle: 'Показати {kind} у Finder',
+    showFailed: 'Не вдалося відкрити {place}.',
+    otherTitle: 'Інші папки агентів',
+    otherNote: 'Чати, які ви запускали поза Moly. Moly ніколи їх не видаляє.',
+    canBeFreed: 'можна звільнити {size}',
+    freeTitle: 'Можна звільнити',
+    nothingToFree: 'Зараз нічого звільняти.',
+    checking: 'Перевіряємо…',
+    freeUp: 'Звільнити',
+    freeUpAll: 'Звільнити все',
+    freeAllConfirm:
+      'Звільнити {size}? Чати й точки повернення підуть у Кошик, решту буде видалено.',
+    move: 'Перемістити',
+    delete: 'Видалити',
+    cancel: 'Скасувати',
+    inTrash: 'У Кошику',
+    freed: 'Звільнено',
+    trashNote: 'Переміщено в Кошик. Очистьте Кошик, щоб повернути місце.',
+    recycleFailed: '{path} не вдалося перемістити в Кошик.',
+    stuckDeletes:
+      'Windows не прийняла ці видалені елементи в Кошик. Moly зберігає їх і спробує знову під час виходу:',
+    changed: 'Це змінилося після перевірки Moly, тож його залишено.',
+    freeFailed: {
+      one: 'Не вдалося звільнити {count} елемент: {reason}',
+      few: 'Не вдалося звільнити {count} елементи. Перший: {reason}',
+      many: 'Не вдалося звільнити {count} елементів. Перший: {reason}'
+    },
+    adviceFailed: 'Не вдалося перевірити, що можна звільнити.',
+    cleanupFailed: 'Автоматичне очищення не змогло завершитися.',
+    cleanupSkipped: 'Автоматичне очищення залишило один елемент.',
+    advice: {
+      worktrees: {
+        one: '{count} злитий worktree',
+        few: '{count} злиті worktree',
+        many: '{count} злитих worktree'
+      },
+      packages: {
+        one: 'Завантажені пакети в {count} worktree без роботи',
+        few: 'Завантажені пакети в {count} worktree без роботи',
+        many: 'Завантажені пакети в {count} worktree без роботи'
+      },
+      chats: 'Журнали чатів, старші за {days} днів',
+      checkpoints: 'Точки повернення видалених чатів'
+    },
+    why: {
+      worktrees:
+        'Їхню роботу злито, незбереженого не лишилося, і ніхто не відкривав їх {days} днів',
+      packages: 'Агент завантажить їх знову, коли цей worktree знадобиться наступного разу',
+      chats: 'Лише чати сесій, яких Moly більше не показує',
+      checkpoints: 'До них уже ніщо не може повернутися'
+    },
+    confirm: {
+      worktrees: 'Назавжди видалити {size} злитих worktree?',
+      packages: 'Назавжди видалити {size} завантажених пакетів?',
+      chats: 'Перемістити {size} старих чатів у Кошик?',
+      checkpoints: 'Перемістити {size} точок повернення в Кошик?'
+    },
+    went: {
+      worktrees: 'Worktree · {title}',
+      packages: 'Завантажені пакети · {title}'
+    },
+    auto: {
+      title: 'Автоматичне очищення',
+      label: 'Звільняти місце самостійно',
+      off: 'Вимкнено. Нічого не видаляється, доки ви не натиснете «Звільнити».',
+      on: 'Раз на день Moly звільняє позначені нижче типи, щойно вони перевищать вік. Живих сесій це не торкається.',
+      age: 'Старші за',
+      days: '{days} днів',
+      kind: {
+        worktrees: 'Злиті worktree',
+        packages: 'Завантажені пакети',
+        chats: 'Старі журнали чатів',
+        checkpoints: 'Точки повернення видалених чатів'
+      },
+      lastFreed: 'Останнє очищення: {day}, звільнено {size}',
+      lastNothing: 'Останнє очищення: {day}, нічого звільняти',
+      show: 'Показати',
+      hide: 'Сховати',
+      more: {
+        one: 'і ще {count}',
+        few: 'і ще {count}',
+        many: 'і ще {count}'
+      }
+    },
+    kind: {
+      worktrees: 'Worktree',
+      chats: 'Журнали чатів Moly',
+      checkpoints: 'Контрольні точки й зображення',
+      claudeProjects: 'Чати Claude Code',
+      codexSessions: 'Чати Codex'
+    }
+  },
+  cliBanner: {
+    claude: 'Claude Code оновився. Перевірте, чи він досі працює з Moly.',
+    codex: 'Codex оновився. Перевірте, чи він досі працює з Moly.',
+    both: 'Claude Code і Codex оновилися. Перевірте, чи вони досі працюють з Moly.',
+    check: 'Перевірити',
+    failed: 'Що не спрацювало'
+  },
+  cliInstall: {
+    network: 'Не вдалося зв’язатися із сервером завантаження; перевірте підключення до інтернету',
+    notFoundAfter: 'Інсталятор завершився, але {agent} не знайдено',
+    exitCode: 'Інсталятор зупинився з кодом виходу {code}',
+    timedOut: 'Інсталятор не завершився вчасно; перевірте підключення до інтернету',
+    stopped: 'Інсталятор було зупинено до завершення',
+    windowsOnly: 'Moly Lab встановлює CLI агентів лише у Windows',
+    install: 'Встановити',
+    installing: 'Встановлення…',
+    failed: 'Не вдалося встановити: {reason}',
+    retry: 'Повторити',
+    startAgain: 'Запустити знову',
+    signIn: 'Увійти',
+    details: 'Подробиці',
+    output: 'Вивід інсталятора',
+    noOutput: 'Інсталятор нічого не вивів.',
+    folders: 'Теки, де шукала Moly Lab'
+  },
+  cliCheck: {
+    grokUnchecked: 'Grok {version} ще не перевірено з Moly Lab (перевірено: {checked}).'
+  },
+  selfcheck: {
+    title: 'Самоперевірка CLI',
+    verified: 'CLI перевірено',
+    removalNoLog: '{agent} не залишив журналу сесії там, де його шукає Moly Lab',
+    removalLeft: '{path} залишився після видалення сесії перевірки',
+    removalThread: 'Codex досі показує потік перевірки після його видалення',
+    removalPassed: 'Журнали сесій обох агентів видалено',
+    signInPromptRead:
+      'Запити на вхід для gh і claude прочитано; codex не перевіряється, бо сам відкриває браузер',
+    signInPromptUnreadable: '{bin}: {message}',
+    notVerified: 'CLI не перевірено',
+    run: 'Перевірити знову',
+    checking: 'Перевіряємо…',
+    failures: 'Збої самоперевірки',
+    names: {
+      peerRefused: 'Повідомлення між сесіями',
+      listAgentsDenied: 'Перелік інших сесій',
+      configOptions: 'Параметри моделі й зусилля',
+      identityEnv: 'Ідентичність простору в сесіях',
+      limitEvent: 'Живі події лімітів'
+    },
+    notInstalled: '{bin} не встановлено',
+    timeout: 'Перевірка не завершилася за {minutes} хв',
+    peerRefused: 'Пінг дійшов до контрольної сесії, а не до сесії Moly Lab',
+    peerNoDelivery:
+      'Повідомлення між сесіями не дійшло до жодної сесії; перевірка нічого не доводить',
+    peerReachedMoly: 'Повідомлення з іншої сесії дійшло до сесії Moly Lab',
+    peerOneSpace: 'лише один простір',
+    peerCrossRefused: 'Пінг з іншого простору дійшов до контрольної сесії, а не до сесії Moly Lab',
+    peerCrossNoDelivery:
+      'Пінг з іншого простору не дійшов до жодної сесії; перевірка нічого не доводить',
+    peerCrossReachedMoly: 'Повідомлення із сесії іншого простору дійшло до сесії Moly Lab',
+    peerDiscoveryMissing: 'ListAgents не викликано; перевірте завантаження ToolSearch',
+    peerDiscoveryFailed: 'ListAgents не завершився; пошук інших сесій не вдався',
+    peerSendMissing: 'SendMessage не викликано; перевірте вказану адресу й завантаження ToolSearch',
+    peerSendFailed: 'SendMessage не завершився; надіслати контрольній сесії не вдалося',
+    peerControlMissing: 'SendMessage завершився, але контрольна сесія не повідомила про пінг',
+    limitEventMissing: '{account}: не надійшло жодної читабельної живої події ліміту',
+    limitEventPresent: 'Живі події лімітів отримано (перевірено акаунтів: {count})',
+    identityNoAccount: 'У жодному просторі немає акаунта Claude',
+    identityMatched: 'Сесії працювали з ідентичністю свого простору (перевірено: {count})',
+    identityMissing: '{space}: сесія не повідомила {value}',
+    peerNotAttempted: 'Для захищеної сесії SendMessage не викликано; результат перевірки непевний',
+    listAgentsControlFailed: 'ListAgents не завершився в контрольній сесії',
+    listAgentsDenied: 'Сесія Moly Lab не змогла скористатися ListAgents',
+    listAgentsUsed: 'Сесія Moly Lab успішно викликала ListAgents',
+    optionsPresent: '{bin} показує параметри моделі й зусилля',
+    optionsMissing: '{bin} не показує параметра {option}',
+    limitEventDefaultNotChecked:
+      'Вхід за замовчуванням не перевірено: немає простору зі спільною конфігурацією без акаунтів Claude, де він міг би запуститися'
+  },
+  jira: {
+    api: {
+      badSite: 'Укажіть адресу сайту Jira Cloud, наприклад https://team.atlassian.net.',
+      badPath: 'Укажіть шлях до ресурсу Jira REST v2.',
+      keyRejected:
+        'Jira відхилив цю електронну адресу або API-токен. Перевірте їх і спробуйте ще раз.',
+      forbidden: 'Jira відмовив у доступі. Перевірте права облікового запису.',
+      notFound: 'Цей ресурс Jira не знайдено або він недоступний цьому обліковому запису.',
+      busy: 'Jira обмежує частоту запитів. Спробуйте пізніше.',
+      refused: 'Jira відхилив запит. Перевірте поля та спробуйте ще раз.',
+      unavailable:
+        'Не вдалося отримати коректну відповідь від Jira. Перевірте Jira, перш ніж повторювати зміну.'
+    }
+  },
+  linear: {
+    identity: 'Виберіть у розділі «Акаунти» в налаштуваннях простору',
+    none: 'Немає',
+    accounts: {
+      migrationFailed:
+        'Не вдалося завершити перенесення збережених підключень Linear. Перевірте Keychain і перезапустіть Moly Lab.',
+      migrationSkipped:
+        'Не вдалося перенести збережені ключі Linear ({count}). Їхні записи серверів залишено. Перевірте Keychain і перезапустіть Moly Lab.',
+      migrationCleanupFailed:
+        'Підключення Linear перенесено, але деякі старі секрети в Keychain не вдалося видалити.',
+      notChecked: 'Ще не перевірено',
+      saveFailed: 'Не вдалося зберегти акаунт Linear. Спробуйте ще раз.',
+      cleanupFailed: 'Не вдалося видалити ключ Linear із Keychain. Спробуйте ще раз.',
+      rejected: 'Linear відхилив цей API-ключ. Перевірте ключ і спробуйте ще раз.',
+      refused: 'Linear не дав доступу до цього робочого простору. Перевірте дозволи ключа.',
+      failed: 'Не вдалося перевірити акаунт Linear. Спробуйте ще раз.',
+      removeConfirm: 'Прибрати цей акаунт і відключити його в усіх просторах?'
+    },
+    title: 'Linear',
+    scopeTitle: '{name} · Linear',
+    lead: 'Дає агентам цього простору працювати з тікетами Linear через Moly Lab, не передаючи їм ключ.',
+    tools: {
+      noKey: 'Linear не підключено для цього простору. Попросіть користувача підключити його.',
+      keyUnreadable: 'Moly Lab не зміг прочитати ключ Linear цього простору з Keychain.'
+    },
+    setup: 'Налаштування',
+    setupLead: 'Обидва кроки стосуються цього простору.',
+    ready: 'Готово',
+    checking: 'Перевіряємо…',
+    key: {
+      title: '1. Підключення Linear',
+      detail:
+        'Виберіть акаунт Linear у розділі «Акаунти» в налаштуваннях цього простору. Облікові дані лишаються в Keychain macOS; агенти звертаються до Linear через Moly Lab.',
+      label: 'API-ключ Linear',
+      none: 'Linear не підключено',
+      missing: '{server} не має ключа в Keychain',
+      stored: 'Збережено для {server}',
+      accepted: 'Linear приймає ключ {server}'
+    },
+    source: {
+      title: '2. Тікети в «Новому worktree»',
+      detail: '«Новий worktree» › «З тікета» показує відкриті тікети Linear, призначені вам.',
+      countNone: 'У Linear немає відкритих тікетів для вас',
+      count: {
+        one: 'У Linear {count} відкритий тікет для вас',
+        few: 'У Linear {count} відкриті тікети для вас',
+        many: 'У Linear {count} відкритих тікетів для вас'
+      },
+      countMax: 'У Linear 50 або більше відкритих тікетів для вас',
+      waiting: 'Чекає на ключ Linear',
+      open: 'Новий worktree з тікета',
+      noProject: 'Спершу додайте проєкт у цей простір'
+    },
+    prompts: {
+      title: 'Промпти для копіювання',
+      lead: 'Клацніть промпт, щоб скопіювати його. У worktree, створеному з тікета Linear, агент знає тікет; деінде він запитає, який саме.',
+      copyFailed: 'Не вдалося скопіювати',
+      read: {
+        title: 'Підсумувати тікет',
+        text: 'Прочитайте тікет Linear, пов’язаний із цим worktree, разом із коментарями, і перед початком підсумуйте, що в ньому просять і що ще не вирішено.'
+      },
+      progress: {
+        title: 'Звітувати про прогрес',
+        text: 'Напишіть коментар у пов’язаному тікеті Linear про стан цієї роботи: що зроблено, що далі і що заважає.'
+      },
+      status: {
+        title: 'Оновити статус',
+        text: 'Поставте пов’язаному тікету Linear статус, що відповідає цій роботі зараз, але не «готово», і скажіть, який саме вибрали.'
+      },
+      link: {
+        title: 'Прив’язати pull request',
+        text: 'Прив’яжіть відкритий pull request цього worktree до його тікета Linear: додайте його URL, якщо інструменти Linear це вміють, а інакше опублікуйте URL одним коментарем там.'
+      }
+    }
+  },
+  errors: {
+    retiredSecretCleanupFailed:
+      'Не вдалося прибрати з Keychain токен старої інтеграції. Moly Lab спробує ще раз під час наступного запуску.',
+    transcriptRemoveFailed: 'Не вдалося прибрати збережений чат.',
+    transcriptReadFailed: 'Не вдалося прочитати збережений чат.',
+    transcriptSaveFailed: 'Не вдалося зберегти чат.',
+    startLogFailed: 'Не вдалося записати журнал запуску.',
+    workInterrupted: 'Сесію перервано.',
+    grok: {
+      noAccount: 'Спершу додайте акаунт Grok у цей простір',
+      sandboxFileUnreadable:
+        'Moly Lab не зміг додати захист тек для цієї сесії до {file}: {message}. Виправте або приберіть цей файл, а потім запустіть сесію знову.',
+      sandboxProfilesNotTable: 'запис profiles у ньому не є таблицею',
+      refusedToStart: 'Grok відмовився запускатися (код {code}). Повідомлення: {output}'
+    },
+    linear: {
+      keyEmpty: 'Вставте API-ключ Linear.',
+      keyMalformed:
+        'Вставте API-ключ Linear без пробілів, керівних символів і повторного префікса Bearer.'
+    },
+    archive: {
+      busy: 'Перш ніж архівувати цю сесію, дочекайтеся завершення ходу, фонової роботи, стиснення контексту чи перемикання.',
+      restoreFirst: 'Відновіть цю сесію, щоб продовжити.'
+    },
+    link: {
+      journalDamaged:
+        '{path} пошкоджено, тому Moly Lab не може визначити, які файли вона там зв’язала. Видаліть його й запустіть сесію знову.',
+      otherVolume:
+        '{path} і {target} на різних дисках, тому їх не можна зв’язати. Між ними нічого не спільне.',
+      network:
+        '{path} на мережевому диску, де Windows не може створювати зв’язки. Нічого не спільне.'
+    },
+    remove: {
+      busy: '{agent} працює в цій сесії. Спершу зупиніть його.',
+      inProgress: 'Цю сесію саме прибирають.',
+      unfinished: 'Прибирання цієї сесії не завершилося. Приберіть її ще раз.',
+      stopFailed: 'Не вдалося зупинити агента, тож нічого не прибрано: {message}',
+      deleteFailed:
+        'Прибирання зупинилося на {path} ({code}). Приберіть сесію ще раз, щоб завершити.',
+      rewritten:
+        '{path} знову записали, поки його прибирали. Закрийте інші вікна з цією сесією, а потім приберіть її ще раз.',
+      foreignLink:
+        '{path} — посилання, яке створив не Moly Lab, тож через нього нічого не видалено.',
+      folderChanged:
+        '{path} змінився під час прибирання сесії, тож більше нічого в ньому не видалено. Приберіть сесію ще раз.',
+      grokUnknown:
+        'Залишено {paths}: назва починається з id цієї сесії Grok, але це не відома Moly Lab назва файлу сесії. Видаліть його самі, якщо він належить цій сесії, а потім приберіть сесію ще раз.',
+      taskBusy: 'Сесію цього worktree саме прибирають. Спробуйте ще раз, коли це завершиться.',
+      taskUnfinished: 'Прибирання сесії цього worktree не завершилося. Спершу приберіть ту сесію.',
+      codex: {
+        missing: 'Команду codex не знайдено, тож журнал сесії не видалено.',
+        closed: 'Codex закрився, не видаливши журнал сесії.',
+        timeout: 'Codex не відповів вчасно під час видалення журналу сесії.',
+        busy: 'Ця сесія Codex відкрита в іншому застосунку Codex або терміналі. Закрийте її там, а потім приберіть знову.',
+        failed: 'Codex не зміг видалити журнал цієї сесії: {message}',
+        badList: 'Codex надіслав список потоків, який Moly Lab не може прочитати.',
+        stillThere: 'Codex досі показує цю сесію після її видалення.'
+      }
+    },
+    delete: {
+      inProgress: 'Цей worktree саме видаляється.',
+      refused: '{task}: {reason}',
+      sessionsFailed:
+        'Не вдалося видалити сесії {task}, тож його worktree і гілка залишаються: {message}',
+      notWorktree:
+        '{path} не є worktree репозиторію {repo}, тож Moly Lab його не видалив. Перемістіть або видаліть папку самі, а потім видаліть {task} ще раз.',
+      worktreeFailed:
+        'Не вдалося видалити папку {task} за адресою {path}: {message}. Його сесій уже немає; видаліть worktree ще раз, щоб завершити.',
+      branchKept: '{task} видалено, але його локальна гілка {branch} залишилася: {message}',
+      addedDuring:
+        'У {name} з’явився worktree або проєкт під час видалення, тож він залишається. Видаліть його ще раз.',
+      linkFailed:
+        'Не вдалося відв’язати {account} від власної конфігурації цього простору: {message}. Його проєктів уже немає; видаліть простір ще раз, щоб завершити.',
+      folderFailed:
+        'Не вдалося видалити папку цього простору {path}: {message}. Його проєктів уже немає; видаліть простір ще раз, щоб завершити.',
+      repoMissing: 'Папки репозиторію {path} немає',
+      another: 'Триває інше видалення. Дочекайтеся його завершення, а потім видаліть це ще раз.'
+    },
+    permissions: {
+      optionNotOffered: 'Для цього запиту такий вибір недоступний.',
+      unavailable:
+        '{agent} не пропонує {mode} у цій сесії. Виберіть інший режим для цього простору в налаштуваннях.',
+      failed: '{agent} не зміг перейти в {mode}: {reason}',
+      unconfirmed: '{agent} не підтвердив {mode}, тож його сесію зупинено.',
+      noModes: '{agent} не показав своїх режимів дозволів, тож {mode} не вдалося встановити.'
+    },
+    images: {
+      unsupported: '{agent} не приймає зображень.',
+      unsupportedQueued:
+        '{agent} не приймає зображень. Видаліть промпт із зображеннями з черги, щоб продовжити.',
+      promptTooLarge:
+        'Цей промпт завеликий, щоб надіслати його із зображеннями. Скоротіть текст або додайте менше зображень.',
+      migrationSkipped:
+        'Не вдалося перенести збережені ключі Linear ({count}). Їхні записи серверів залишено. Перевірте Keychain і перезапустіть Moly Lab.',
+      migrationCleanupFailed:
+        'Підключення Linear перенесено, але деякі старі секрети в Keychain не вдалося видалити.',
+      notChecked: 'Ще не перевірено',
+      saveFailed: 'Не вдалося зберегти зображення цього промпту ({code}).',
+      unreadable:
+        'Не вдалося прочитати зображення цього промпту. Видаліть промпт і додайте зображення знову.',
+      folderUnsafe:
+        'Папка зображень промптів — посилання або не приватна, тож зображення не збережено.'
+    },
+    usage: {
+      unauthorized: 'Використання недоступне. Увійдіть ще раз.',
+      expired: 'Використання недоступне, доки цей акаунт знову не запуститься.',
+      refused: 'Використання недоступне. Провайдер відхилив запит.',
+      'rate-limited': 'Використання недоступне. Провайдер попросив зачекати.',
+      'no-token': 'Використання недоступне. Токен доступу не знайдено.',
+      error: 'Використання недоступне. Не вдалося прочитати ліміти.',
+      codexMissing: 'Використання недоступне. Команду codex не знайдено.',
+      probeClosed: 'Використання недоступне. Codex закрився, не відповівши.',
+      probeTimeout: 'Використання недоступне. Codex не відповів вчасно.',
+      terminationFailed:
+        'Використання недоступне. Не вдалося зупинити його процес; перезапустіть Moly Lab, щоб прочитати знову.'
+    },
+    fileFailed: 'Немає доступу до {path} ({code}).',
+    fileHeld:
+      'Windows не дозволила Moly Lab змінити {path} ({code}). Файл відкрито в іншій програмі. Закрийте її та спробуйте ще раз.',
+    stateSaveFailed: 'Moly Lab не зміг зберегти свій стан у {path} ({code}).',
+    stateSaveHeld:
+      'Moly Lab не зміг зберегти свій стан: {path} відкрито в іншій програмі ({code}). Останні зміни зберігаються в пам’яті й будуть збережені під час наступної зміни.',
+    taskSaveFailed:
+      'Moly Lab не зміг записати новий worktree. Його папка залишилася в {path}: {message}',
+    sessionSaveFailed: 'Не вдалося зберегти статус сесії ({failure}): {message}',
+    turnEndFailed: 'Moly Lab не зміг завершити роботу після цього ходу: {message}',
+    taskSourceUnavailable:
+      'Цей worktree або гілка більше недоступні. Виберіть їх знову в «Новому worktree».',
+    taskNotAdopted: 'Забути можна лише worktree, додані з наявної папки чи гілки',
+    taskForgetting: 'Цей worktree саме забувається',
+    taskRemovalBusy: 'У цьому worktree працює агент. Спершу зупиніть його.',
+    projectInOtherSpace: 'Цей репозиторій уже є проєктом у просторі {space}',
+    plugins: {
+      configReadFailed: 'Не вдалося прочитати конфігурацію плагінів: {path}',
+      unknownId: 'Невідомий id плагіна: {id}',
+      conflictingId: '{id} водночас увімкнено й вимкнено'
+    },
+    identity: {
+      linearAccountUnknown:
+        'Невідомий акаунт Linear. Виберіть інший у розділі «Акаунти» в налаштуваннях простору.',
+      higgsfieldAccountUnknown:
+        'Невідоме підключення Higgsfield. Виберіть інше в розділі «Акаунти» в налаштуваннях простору.',
+      claudeAccountUnknown: 'Невідомий акаунт Claude: {id}',
+      codexAccountUnknown: 'Невідомий акаунт Codex: {id}',
+      grokAccountUnknown: 'Невідомий акаунт Grok: {id}',
+      githubAccountUnknown: 'Невідомий акаунт GitHub: {id}',
+      commitNameInvalid: 'Ім’я для комітів має містити символ, який Git може зберегти',
+      commitEmailInvalid: 'Email для комітів виглядає неправильним',
+      privateKeyRequired: 'Виберіть приватний ключ, а не файл .pub',
+      sshKeyExpansionUnsupported: 'Шляхи до SSH-ключів із ${…} не підтримуються',
+      sshKeyMissing: 'SSH-ключ не знайдено: {path}',
+      sshKeyNotFile: 'SSH-ключ не є файлом: {path}'
+    },
+    mcp: {
+      cleanupFailed:
+        'Налаштування MCP збережено, але невикористані облікові дані не вдалося прибрати з Keychain',
+      rollbackCleanupFailed:
+        'Налаштування MCP не збережено. Наявні облікові дані цілі, але підготовлені облікові дані не вдалося прибрати з Keychain',
+      serverUnknown: 'Невідомий MCP-сервер: {id}',
+      nameInvalid: 'Назва MCP-сервера може містити літери, цифри, - і _',
+      nameReserved: 'molylab і preview — зарезервовані назви MCP-серверів',
+      builtInHost: 'Linear і Higgsfield підключаються в «Акаунтах», а не як MCP-сервери',
+      nameDuplicate: 'MCP-сервер із такою назвою вже є: {name}',
+      headerNameInvalid: 'Назва заголовка MCP може містити літери, цифри та - (до 64 символів)',
+      urlInvalid: 'HTTP URL для MCP має використовувати HTTPS або HTTP на 127.0.0.1 чи localhost',
+      commandRequired: 'MCP-серверу stdio потрібна команда',
+      envNameInvalid:
+        'Назви змінних середовища MCP можуть містити літери, цифри та _ і не можуть починатися з цифри',
+      nameCollision:
+        'MCP-сервер «{name}» також визначено в {file}. Перейменуйте його в «Налаштування → MCP-сервери».',
+      migrationSaveFailed:
+        'Не вдалося перенести MCP-сервери в налаштування: файл стану не збережено. Нічого не змінено. Перевірте вільне місце на диску й перезапустіть Moly Lab, щоб спробувати ще раз.',
+      migrationFailed:
+        'Не вдалося перенести MCP-сервери в налаштування: їхні секрети не скопійовано в Keychain. Нічого не змінено. Перевірте Keychain і перезапустіть Moly Lab, щоб спробувати ще раз.',
+      migrationCleanupFailed:
+        'MCP-сервери перенесено в налаштування, але деякі старі секрети в Keychain не вдалося видалити. Moly Lab спробує ще раз під час наступного запуску.',
+      configUnreadable: 'Не вдалося прочитати MCP-сервери з {path}',
+      secretMissing: 'у Keychain бракує секрету'
+    },
+    ipc: {
+      sender: 'IPC із недовіреного фрейму',
+      invalid: 'Недійсне значення {name} для {method}'
+    },
+    promptNotEditable: 'Змінювати можна лише промпти користувача в черзі',
+    promptClaimed: 'Цей промпт саме надсилається. Дочекайтеся відповіді.',
+    emptyPrompt: 'Введіть промпт, перш ніж зберегти',
+    goalEmpty: 'Введіть ціль, перш ніж зберегти',
+    goalReserved: 'Ціль не може бути просто «{objective}». Опишіть, чого має досягти агент.',
+    goalUnsupported: 'Цей агент не вміє призупиняти чи відновлювати ціль',
+    goalWaitFailed: 'Не вдалося призупинити чи відновити ціль. Спробуйте ще раз.',
+    goalClearFailed: 'Не вдалося прибрати ціль. Спробуйте ще раз.',
+    goalClearRefused: 'Зараз не вдалося прибрати ціль: {reason}',
+    steerUnavailable: 'Скерування недоступне для цього промпту чи агента',
+    steerFailed: 'Не вдалося скерувати цей промпт. Він лишається в черзі; спробуйте ще раз.',
+    spacePolicyRefused: 'Не вдалося змінити дозволи: {message}',
+    spacePolicyPartlyKept:
+      'Не вдалося змінити дозволи: {message}. Деякі сесії не змогли повернутися назад і зберігають нове налаштування.',
+    stopTaskFailed: 'Не вдалося зупинити це завдання. Спробуйте ще раз.',
+    askTaskEnded: 'Це завдання вже завершилося.',
+    taskOutputUnreadable: 'Не вдалося прочитати вивід цього завдання.',
+    stopTaskStillRunning: 'Не вдалося зупинити {name}. Воно досі працює.',
+    cancelStoppedAgent:
+      'Агент не зупинився, тож Moly Lab зупинив його процес. Промпти в черзі чекають, доки ви не надішлете промпт.',
+    restartBusy:
+      'Дочекайтеся завершення поточного ходу, помічників і фонових завдань, а потім перезапустіть сесію.',
+    appFileMissing:
+      'Moly Lab не вдалося знайти {file} у своєму встановленні. Перевстановіть Moly Lab.',
+    trayFailed:
+      'Moly Lab не вдалося додати значок до області сповіщень. Запустіть Moly Lab ще раз, щоб повернути вікно.',
+    keepAwakeFailed: 'Не вдалося не давати комп’ютеру заснути. Moly Lab спробує ще раз.',
+    lidHeldElsewhere:
+      'Інша Moly Lab досі тримає кришку для своїх агентів, тому дія кришки лишиться, доки не закінчиться її робота.',
+    lidTestOverride:
+      'MOLY_TEST_LID має бути JSON із полями powercfg, масивом рядків: спершу програма, потім її аргументи, і backupFile, шляхом до файлу.',
+    lidCommandFailed:
+      'Moly Lab не вдалося прочитати або змінити дію під час закриття кришки у Windows (powercfg {code}).',
+    lidOutputUnreadable:
+      'Moly Lab не вдалося прочитати дію під час закриття кришки з виводу powercfg.',
+    lidBackupUnreadable:
+      'Moly Lab не вдалося прочитати збережену дію під час закриття кришки в {path}. Перевірте «Дія під час закриття кришки» в параметрах живлення Windows і видаліть цей файл.',
+    lidWatchdogArguments:
+      'Сторожу кришки потрібні id процесу Moly Lab і файл журналу або --restore.',
+    lidWatchdogNotStarted:
+      'Moly Lab не вдалося запустити помічника, який поверне дію під час закриття кришки, якщо Moly Lab неочікувано закриється: {reason}',
+    macUserNameUnsafe:
+      'Moly Lab не може дозволити вимикати сон для імені облікового запису «{user}»: правила sudo в macOS не можуть безпечно його містити.',
+    macSleepUnreadable: 'Moly Lab не вдалося зрозуміти з виводу pmset, чи вимкнено сон Mac.',
+    macSleepPermissionFailed: 'macOS не змінила дозвіл Moly Lab перемикати сон: {detail}',
+    macSleepPermissionUnreadable:
+      'Moly Lab не вдалося запитати в sudo, чи можна їй перемикати сон Mac ({code}).',
+    macSleepCommandFailed:
+      'Moly Lab не вдалося прочитати або перемкнути сон Mac ({command} {code}).',
+    macSleepNotSwitchedOn:
+      'sudo не дозволив Moly Lab знову ввімкнути сон Mac. Щоб увімкнути його, виконайте в Терміналі «sudo pmset -a disablesleep 0».',
+    macSleepWatchdogStopped:
+      'Помічник, який знову вмикає сон Mac, якщо Moly Lab неочікувано закриється, не працює. Тоді Moly Lab увімкне сон під час наступного запуску.',
+    macSleepPromptOpen:
+      'macOS уже запитує ваш пароль для Moly Lab. Спершу дайте відповідь на цей запит.',
+    macProcessStartUnreadable:
+      'Moly Lab не вдалося дізнатися, коли запустився процес {pid} (ps {code}).',
+    notificationFailed:
+      'Не вдалося показати сповіщення. Перевірте дозволи на сповіщення для Moly Lab у системних параметрах.',
+    notFoundOnPath: '{bin} не знайдено в PATH',
+    notFoundInFolders: '{bin} не знайдено. Moly Lab шукав у: {folders}',
+    cliLauncherUnsupported:
+      '{bin} у {path} — це скрипт-запускач, який Moly Lab не може запустити. Установіть {bin} його власним інсталятором.',
+    cliLauncherTargetMissing:
+      '{bin} у {path} вказує на файл, якого не існує. Перевстановіть {bin}.',
+    cliNeedsNode:
+      '{bin} установлено через npm, і йому потрібен node.exe, але його не знайдено в Path.',
+    gitBashMissing:
+      'Git for Windows не знайдено. Установіть його з https://git-scm.com/download/win і перезапустіть Moly Lab.',
+    agentCommandOverride:
+      'MOLY_AGENT_COMMAND має бути JSON-масивом рядків: спершу програма, потім її аргументи.',
+    start: {
+      unsupportedSystem:
+        'Moly Lab працює на macOS і Windows. На цій системі він поки не запускається.',
+      gitForWindowsMissing:
+        'Moly Lab потрібен Git for Windows, але його не вдалося знайти. Встановіть його з git-scm.com/download/win зі стандартними налаштуваннями й знову запустіть Moly Lab.',
+      getGit: 'Відкрити сторінку завантаження',
+      quit: 'Вийти'
+    },
+    strict: {
+      notOnWindows:
+        'Суворий режим на Windows поки недоступний. Вимкніть його для цього простору, щоб запускати тут сесії.'
+    },
+    isolation: {
+      unprotectedPath:
+        'Moly Lab не може закрити агентам доступ до {path}: захистити можна лише повний шлях на локальному диску, наприклад C:\\Users\\…. Тримайте домашню папку й папки Moly Lab на локальному диску.',
+      noAppData:
+        'Windows не повідомила Moly Lab, де папки AppData, тож збережені облікові дані не захистити. Перезапустіть Moly Lab.'
+    },
+    keychain: {
+      notOwned: 'Сервіс Keychain має починатися з molylab:',
+      unsafeName:
+        'Сервіс і акаунт Keychain не можуть містити лапок, зворотних скісних рисок, розривів рядка чи нульових символів',
+      tooLong: 'Секрет задовгий для команди Keychain macOS',
+      notVerified: 'Не вдалося перевірити запис у Keychain',
+      timeout: 'Keychain не відповів (можливо, він заблокований?)',
+      writeFailed: 'Не вдалося записати в Keychain (код виходу {code})',
+      commandFailed: 'Команда Keychain не вдалася (код виходу {code})',
+      commandFailedWithDetail: 'Команда Keychain не вдалася (код виходу {code}): {detail}'
+    },
+    secrets: {
+      encryptionUnavailable:
+        'Windows зараз не може шифрувати секрети цього користувача, тому Moly Lab не зберегла цей. Нічого не записано.',
+      undecryptable:
+        'Moly Lab не змогла розшифрувати цей збережений секрет. Його зберіг інший користувач Windows або інший комп’ютер. Введіть його знову.',
+      vaultDamaged:
+        'Сховище секретів Moly Lab не читається й відкладене поруч як {name}. Введіть збережені ключі знову.',
+      notReady: 'Сховище секретів ще не готове.',
+      notVerified:
+        'Moly Lab не змогла перевірити цей секрет після шифрування, тому не зберегла його. Нічого не записано.',
+      decryptionUnavailable:
+        'Windows зараз не може розшифрувати секрети цього користувача. Вийдіть із Windows, увійдіть знову й повторіть.'
+    },
+    worktreeIncludeFailed:
+      'Не вдалося скопіювати локальні файли worktree з {path}. Worktree створено.',
+    worktreeIncludeLimit:
+      'Копіювання локальних файлів worktree зупинилося на ліміті 1 000 файлів або 50 МБ.',
+    gitBusy: 'Git у цьому репозиторії зайнятий, спробуйте ще раз',
+    gitFailed: 'Операція Git не вдалася',
+    morePaths: '{named} і ще {count}',
+    gitFetchStopFailed: '{remote} не відповів за {seconds} с, і fetch не вдалося зупинити',
+    gitFetchTimeout: '{remote} не відповів за {seconds} с',
+    gitFetchFailed:
+      'Не вдалося отримати {remote}; гілка починається з локальної копії. Git: {reason}',
+    gitNoMergeBase: '{branch} не має спільної історії з гілкою за замовчуванням',
+    gitNoCommits: 'У репозиторії ще немає комітів',
+    gitNoBranch: 'У репозиторії немає гілки, з якої можна почати',
+    gitNoBaseRef: 'Не вдалося знайти гілку за замовчуванням на origin',
+    cliTooOld: 'Потрібен {bin} {minimum} або новіший',
+    cliVersionFailed: '{bin} --version не вдалося',
+    cliRunFailed: 'Не вдалося запустити {bin}',
+    cliTimedOut: '{bin} не відповів вчасно',
+    signInAddress: 'Неочікувана адреса входу від {bin}: {host}',
+    signInUnreadable: 'Moly Lab не зміг прочитати дані входу від {bin}. Спробуйте ще раз.',
+    signInLaunch: 'Не вдалося запустити {bin}',
+    signInInput: 'Не вдалося передати код до {bin}',
+    signInBrowser: 'Не вдалося відкрити браузер',
+    signInCopy: 'Не вдалося скопіювати код входу',
+    signInCodeIncomplete: 'Вставте весь код зі сторінки входу',
+    accountLoginEnded: 'Вхід перервався, перш ніж вдалося увійти в акаунт.',
+    signInNotReady: 'Сторінка входу ще не готова',
+    signInNoCode: 'Для цього входу код не потрібен',
+    cliStatusUnreadable: '{bin} вивів статус, який не вдалося прочитати',
+    accountNameEmpty: 'Введіть назву акаунта.',
+    accountNameUnreadable:
+      'Назва акаунта не може містити розривів рядка чи інших керівних символів.',
+    accountNameTooLong: 'Назва акаунта може мати щонайбільше {max} символів.',
+    accountNameTaken: 'Інший акаунт цього агента вже має таку назву.',
+    accountLoginBusy: 'Спершу завершіть поточний вхід',
+    accountLoginTimeout: 'Вхід не завершився вчасно. Спробуйте ще раз.',
+    accountIdentityUnreadable:
+      'Не вдалося прочитати дані цього акаунта. Увійдіть знову в розділі «Акаунти».',
+    accountCredentialsRemoveFailed: 'Не вдалося видалити облікові дані цього акаунта з Keychain',
+    accountAlreadyAdded: 'Уже додано як {login}',
+    accountSigningIn: 'Завершіть вхід у цей акаунт, перш ніж прибирати його',
+    accountSignInNotStopped:
+      'Вхід у цей акаунт не вдалося зупинити, тож його папка досі використовується',
+    accountInUse: 'Акаунт використовує запущена сесія',
+    accountRemoved: 'AI-акаунт цієї сесії прибрано. Почніть нову сесію.',
+    accountFolderMissing: 'Папки акаунта немає: {path}. Увійдіть знову в розділі «Акаунти».',
+    githubSignedOut: 'Акаунт GitHub {login} вийшов. Увійдіть знову в розділі «Акаунти».',
+    agentProcessInspectionFailed:
+      'Moly Lab не зміг перевірити, чи досі працюють агенти з його останнього запуску, тож не запустився.',
+    processTableUnreadable: 'Moly Lab не змогла отримати від Windows список запущених процесів.',
+    agentStopTimeout: 'Процеси агентів не зупинилися після примусового завершення.',
+    agentStartTimeout: '{agent} не запустився за {minutes} хв',
+    replayEndTimeout: '{agent} не завершив завантаження сесії',
+    agentExited: 'Процес агента завершився (код {code})',
+    projectFolderMissing: 'Папки проєкту немає: {path}',
+    projectFolderUnreadable:
+      'Не вдається прочитати папку проєкту: {path}. Виберіть доступну для читання папку або змініть її дозволи.',
+    projectFolderUnwritable:
+      'Не вдається записати в папку проєкту: {path}. Виберіть доступну для запису папку або змініть її дозволи.',
+    taskFolderMissing: 'Папки worktree немає: {path}',
+    accountFolderRemoveFailed: 'Акаунт прибрано, але його папку не вдалося видалити: {reason}',
+    accountFolderOutsideRoot: 'Відмовлено у видаленні поза папкою акаунтів',
+    codexConfigInvalid:
+      'Не вдалося скопіювати {path}: недійсний TOML у рядку {line}, стовпці {column}',
+    projectGitLeftover:
+      '{path} не є робочим репозиторієм Git. Відновіть або приберіть його й спробуйте ще раз.',
+    quitting: 'Moly Lab завершує роботу',
+    optionRejected:
+      'Агент не прийняв {value} для {option}, тож це налаштування відкинуто: {message}',
+    unknown: {
+      login: 'Невідомий вхід {id}',
+      project: 'Невідомий проєкт {id}',
+      space: 'Невідомий простір {id}',
+      task: 'Невідомий worktree {id}',
+      session: 'Невідома сесія {id}',
+      prompt: 'Невідомий промпт {id}',
+      account: 'Невідомий акаунт {id}',
+      orchestrator: 'Немає оркестратора для проєкту {id}',
+      goal: 'Невідома ціль {id}',
+      orchestratorTask: 'Невідоме завдання оркестратора {id}',
+      planTask: 'У плані немає завдання {id}',
+      question: 'Невідоме запитання {id}',
+      stop: 'Невідома зупинка {id}',
+      lesson: 'Невідомий урок {id}'
+    },
+    orchestrator: {
+      alreadyAnswered: 'На це запитання вже відповіли',
+      alreadyResolved: 'Цю зупинку вже вирішено',
+      alreadyFinished: 'Ціль {id} уже завершено',
+      alreadyLeft: 'Ціль {id} уже вийшла з черги',
+      notPlanned: 'Ціль {id} не має плану, який можна замінити',
+      goalStarted: 'Ціль {id} має завдання, які вже почалися, тож її не можна видалити',
+      alreadyDecided: 'Цей урок уже збережено або пропущено',
+      notPutAside: '{title} не відкладено, тож його не можна видалити',
+      duplicate: {
+        goal: 'Оркестратор уже має ціль {id}',
+        orchestratorTask: 'Оркестратор уже має завдання {id}',
+        question: 'Оркестратор уже має запитання {id}',
+        stop: 'Оркестратор уже має зупинку {id}',
+        lesson: 'Оркестратор уже має урок {id}'
+      },
+      goalPlace: 'Ціль можна перемістити на місце від 1 до {count}',
+      notPlanning: 'Ціль {id} зараз не планується',
+      notFailed: 'Ціль {id} не чекає на повторне планування',
+      noProposal: 'Ціль {id} не має плану, що чекає на схвалення',
+      notChecking: '{title} зараз не на перевірці, тож жоден раунд його тестів не може провалитися',
+      planNotChecked: 'План цілі {id} зараз не перевіряється',
+      noPull: '{title} не має pull request',
+      noSent: 'Moly не відкривала pull request #{number} із завданнями, готовими до надсилання',
+      notSent: 'Завдання {id} немає в pull request #{number}',
+      notReadyToSend: '{title} не чекає в гілці готових до надсилання',
+      notStuck: '{title} не застрягло, тож немає чого пробувати ще раз',
+      noChangeNotReady: '{title} не готове, тож не може чекати без змін у коді',
+      noChangeNotWaiting: '{title} не чекає на ваше рішення щодо роботи без змін у коді',
+      notMerged: '{title} не злито, тож немає злиття, яке можна скасувати',
+      fullRunGoing: 'Повний прогін тестів уже триває',
+      noFullRun: 'Повний прогін тестів зараз не триває',
+      invalidEvent: 'Moly Lab відхилив зміну оркестратора, яку не зміг би зберегти',
+      saveFailed: 'Moly Lab не зміг зберегти оркестратор у {path} ({code}).',
+      archiveUnreadable: 'Не вдалося прочитати архів оркестратора {path} ({reason}).',
+      archiveLine: 'рядок не є подією',
+      recovered:
+        'Збережений стан оркестратора не вдалося прочитати ({reason}), тож його переміщено в {path}. Оркестратор почав з чистого аркуша.',
+      rejected: {
+        notJson: 'файл не є JSON',
+        backlog: 'збережений беклог не вдалося перетворити на цілі',
+        otherProject: 'файл належить іншому проєкту',
+        root: 'файл',
+        version: 'файл з іншої версії Moly Lab',
+        field: '{field}: не пройдено перевірку — {check}',
+        expected: 'очікувалося {expected}',
+        oneOf: 'очікувалося одне з: {values}',
+        format: 'очікувався коректний {format}',
+        unknownKind: 'невідомий {discriminator}, можливо, записаний новішою збіркою',
+        noShape: 'не відповідає жодній з дозволених форм',
+        range: 'поза допустимим діапазоном',
+        rule: 'порушує правило своєї схеми'
+      },
+      projectId: 'Moly Lab не може вести оркестратор для проєкту {id}',
+      olderThanData: 'Цей Moly Lab старіший за ваші дані. Закрийте його й відкрийте встановлений.',
+      nothingSetAside: 'У цього оркестратора немає відкладеної дошки для відновлення',
+      restoreBusy:
+        'На дошці зараз є робота. Відновлення замінило б її, тож краще почніть спочатку.',
+      restoreMissing: 'Відкладеної дошки немає в {path}, тож її не можна відновити.',
+      restoreUnreadable: 'Відкладену дошку досі не вдається прочитати ({reason}).'
+    },
+    freezeElsewhere: 'Цей акаунт заморожено в іншому просторі. Спершу розморозьте його.',
+    freezeInvalid: 'Виберіть простір і період, які ще не минули.',
+    dataNewer: 'Цей Moly Lab старіший за ваші дані. Закрийте його й відкрийте встановлений.',
+    stateRecovered:
+      'Збережений стан не вдалося прочитати, тож його переміщено в {path}. Moly Lab почав з чистого аркуша.',
+    startupFailed: 'Moly Lab не зміг запуститися',
+    quitStateNotSaved: 'Moly Lab не зміг зберегти стан своїх сесій під час завершення роботи'
+  }
+}

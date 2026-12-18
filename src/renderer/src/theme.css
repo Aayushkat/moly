@@ -1,0 +1,124 @@
+/* One stack per role serves both systems: macOS stops at its own fonts, Windows skips them. Segoe UI
+   sits before Helvetica Neue because Windows maps Helvetica to Arial. src/shared/fonts.ts holds the
+   same lists for pages built outside the renderer. */
+:root {
+  --font-ui:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'Helvetica Neue', Helvetica,
+    Arial, 'Segoe UI Emoji', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, 'Cascadia Mono', Consolas, monospace;
+}
+
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+  --frame-neutral: var(--space-9);
+  --frame-mix: #ffffff;
+  --frame-shadow: 0 6px 24px rgb(0 0 0 / 8%);
+  --bg: #ffffff;
+  --bg-side: #f6f6f6;
+  --bg-well: #f4f4f4;
+  --control: #ffffff;
+  --line: #e5e5e5;
+  --line-strong: #d4d4d4;
+  --fill: rgba(0, 0, 0, 0.04);
+  --fill-2: rgba(0, 0, 0, 0.065);
+  /* Maximum space-color shares at 1% precision that keep glyph contrast at 3:1. */
+  --space-glyph-0: 67%;
+  --space-glyph-1: 67%;
+  --space-glyph-2: 68%;
+  --space-glyph-3: 64%;
+  --space-glyph-4: 72%;
+  --space-glyph-5: 61%;
+  --space-glyph-6: 59%;
+  --space-glyph-7: 58%;
+  --space-glyph-8: 61%;
+  --space-glyph-9: 63%;
+  --fg: #171717;
+  --fg-2: #3d3d3d;
+  --muted: #6b6b6b;
+  --faint: #a3a3a3;
+  --scroll-thumb: #8a8a8a;
+  --accent: #2f6bdc;
+  --accent-press: #285dc2;
+  --accent-ink: #2f6bdc;
+  --on-accent: #ffffff;
+  --sel: rgba(47, 107, 220, 0.11);
+  --focus: rgba(47, 107, 220, 0.5);
+  --st-wait: #e36d0b;
+  --st-wait-ink: #9a4708;
+  --st-error: #d93a3f;
+  --st-paused: #b48300;
+  --st-done: #2a9257;
+  --st-run: #3d3d3d;
+  --st-queue: #8a8a8a;
+  --st-idle: #8a8a8a;
+  --badge-ink: #1a1a1a;
+  --add: #1f7f48;
+  --del: #c4323a;
+  --space-0: #5b84b5;
+  --space-1: #6f7fbf;
+  --space-2: #8a74c4;
+  --space-3: #ad7884;
+  --space-4: #b5655f;
+  --space-5: #c47a4e;
+  --space-6: #a38f5f;
+  --space-7: #6b9c7f;
+  --space-8: #5d969c;
+  --space-9: #7e8a98;
+  --scrim: rgba(0, 0, 0, 0.28);
+  --pop-shadow: 0 10px 30px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08);
+  --menubar: rgba(246, 246, 246, 0.86);
+  --menu: rgba(250, 250, 250, 0.96);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --frame-neutral: var(--space-9);
+  --frame-mix: #15171c;
+  --frame-shadow: 0 6px 24px rgb(0 0 0 / 8%);
+  --bg: #141414;
+  --bg-side: #0a0a0a;
+  --bg-well: #1c1c1c;
+  --control: #262626;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.13);
+  --fill: rgba(255, 255, 255, 0.05);
+  --fill-2: rgba(255, 255, 255, 0.085);
+  /* Maximum space-color shares at 1% precision that keep glyph contrast at 3:1. */
+  --space-glyph-0: 52%;
+  --space-glyph-1: 53%;
+  --space-glyph-2: 52%;
+  --space-glyph-3: 55%;
+  --space-glyph-4: 49%;
+  --space-glyph-5: 57%;
+  --space-glyph-6: 62%;
+  --space-glyph-7: 62%;
+  --space-glyph-8: 59%;
+  --space-glyph-9: 57%;
+  --fg: #ededed;
+  --fg-2: #cfcfcf;
+  --muted: #9b9b9b;
+  --faint: #5c5c5c;
+  --scroll-thumb: #6e6e6e;
+  --accent: #2f6bdc;
+  --accent-press: #3a76e6;
+  --accent-ink: #78a3f4;
+  --on-accent: #ffffff;
+  --sel: rgba(94, 145, 240, 0.17);
+  --focus: rgba(120, 163, 244, 0.6);
+  --st-wait: #f08a2c;
+  --st-wait-ink: #f5a55c;
+  --st-error: #f0565b;
+  --st-paused: #d9a520;
+  --st-done: #3fb26f;
+  --st-run: #d4d4d4;
+  --st-queue: #858585;
+  --st-idle: #858585;
+  --badge-ink: #1a1a1a;
+  --add: #4cc27d;
+  --del: #f26b6f;
+  --scrim: rgba(0, 0, 0, 0.55);
+  --pop-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --menubar: rgba(28, 28, 28, 0.86);
+  --menu: rgba(38, 38, 38, 0.96);
+}

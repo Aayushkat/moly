@@ -1,0 +1,233 @@
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject
+} from 'react'
+import type { About, AppState, FilesInTheWay, SessionWork, WorkChecks } from '../../shared/types'
+import { boardModel, type BoardModel } from './board-model'
+import { errorMessage } from './format'
+import { fittedWidth, placeMenu, type MenuPlacement } from './popover-placement'
+import { visibleNeedsYou } from './needs-you'
+import { boardPulls, type BoardPulls } from './pull-requests'
+import { run, useMoly } from './store'
+
+const CLOCK_MS = 30_000
+
+export function useNow(intervalMs = CLOCK_MS): Date {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), intervalMs)
+    return () => clearInterval(timer)
+  }, [intervalMs])
+  return now
+}
+
+export function useBoardModel(state: AppState, lastLine: Record<string, string>): BoardModel {
+  const requests = useMoly((store) => store.requests)
+  const quickReplies = useMoly((store) => store.quickReplies)
+  const background = useMoly((store) => store.background)
+  const hidden = useMoly((store) => store.hiddenResults)
+  const orchestrators = useMoly((store) => store.orchestrators)
+  return useMemo(
+    () =>
+      visibleNeedsYou(
+        boardModel(state, { requests, quickReplies, lastLine, background, orchestrators }),
+        hidden
+      ),
+    [state, requests, quickReplies, lastLine, background, orchestrators, hidden]
+  )
+}
+
+export function useBoardPulls(state: AppState): BoardPulls {
+  const view = useMoly((store) => store.pullRequests)
+  const hidden = useMoly((store) => store.hiddenResults)
+  return useMemo(() => boardPulls(state, view, hidden), [state, view, hidden])
+}
+
+// What the checks of a session's work reported, read again whenever its work moves on.
+export function useWorkChecks(
+  sessionId: string | undefined,
+  work: SessionWork | undefined
+): { checks: WorkChecks | undefined; failure: string | null } {
+  const [checks, setChecks] = useState<WorkChecks>()
+  const [failure, setFailure] = useState<string | null>(null)
+  const revision = JSON.stringify(work)
+  useEffect(() => {
+    if (!sessionId) return
+    let current = true
+    window.moly.readWorkChecks(sessionId).then(
+      (read) => {
+        if (!current) return
+        setChecks(read)
+        setFailure(null)
+      },
+      (error: unknown) => {
+        if (current) setFailure(errorMessage(error))
+      }
+    )
+    return () => {
+      current = false
+    }
+  }, [sessionId, revision])
+  return { checks, failure }
+}
+
+const openPopovers: HTMLElement[] = []
+
+export function usePopover<T extends HTMLElement>(): {
+  open: boolean
+  setOpen: (open: boolean) => void
+  ref: RefObject<T | null>
+} {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<T>(null)
+  useEffect(() => {
+    const element = ref.current
+    if (!open || !element) return
+    openPopovers.push(element)
+    const trigger = element.querySelector<HTMLElement>('[aria-expanded="true"]')
+    const onPointer = (event: MouseEvent): void => {
+      if (event.target instanceof Node && !ref.current?.contains(event.target)) setOpen(false)
+    }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && openPopovers.at(-1) === element) {
+        event.preventDefault()
+        setOpen(false)
+        trigger?.focus()
+      }
+    }
+    document.addEventListener('mousedown', onPointer)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      openPopovers.splice(openPopovers.indexOf(element), 1)
+      document.removeEventListener('mousedown', onPointer)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+  return { open, setOpen, ref }
+}
+
+// A popover menu fixed to the window by its trigger, so no scrolling parent clips it. Fixed holds
+// only while no ancestor is a containing block (transform, filter, contain, container-type).
+// A scroll event can land a frame after the click that opened the menu, so a scroll closes it only
+// when it moved the anchor; a resize always does.
+export function useAnchoredMenu(
+  width: number,
+  contextAnchor?: RefObject<HTMLElement | null>
+): {
+  open: boolean
+  setOpen: (open: boolean) => void
+  ref: RefObject<HTMLDivElement | null>
+  trigger: RefObject<HTMLButtonElement | null>
+  menu: RefObject<HTMLDivElement | null>
+  style: CSSProperties
+} {
+  const { open, setOpen, ref } = usePopover<HTMLDivElement>()
+  const trigger = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const [placement, setPlacement] = useState<MenuPlacement | null>(null)
+  useLayoutEffect(() => {
+    const from = trigger.current?.getClientRects().length ? trigger.current : contextAnchor?.current
+    const list = menu.current
+    if (!open || !from || !list) return
+    const placedAt = from.getBoundingClientRect()
+    setPlacement(
+      placeMenu(
+        placedAt,
+        { width, height: list.scrollHeight },
+        { width: window.innerWidth, height: window.innerHeight }
+      )
+    )
+    const close = (): void => setOpen(false)
+    const onScroll = (event: Event): void => {
+      if (!(event.target instanceof Node) || !event.target.contains(from)) return
+      const now = from.getBoundingClientRect()
+      if (now.top !== placedAt.top || now.left !== placedAt.left) close()
+    }
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', close)
+    return () => {
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', close)
+      setPlacement(null)
+    }
+  }, [open, setOpen, width, contextAnchor])
+  const style: CSSProperties = placement
+    ? { position: 'fixed', ...placement }
+    : {
+        position: 'fixed',
+        visibility: 'hidden',
+        top: 0,
+        left: 0,
+        width: fittedWidth(width, window.innerWidth)
+      }
+  return { open, setOpen, ref, trigger, menu, style }
+}
+
+export function useAbout(): About | null {
+  const [about, setAbout] = useState<About | null>(null)
+  useEffect(() => {
+    run(window.moly.getAbout().then(setAbout))
+  }, [])
+  return about
+}
+
+export const COPY_FEEDBACK_MS = 1500
+
+export function useCopyFeedback(): {
+  feedback: { value: string; status: 'copied' | 'failed' } | null
+  copy: (value: string) => Promise<void>
+} {
+  const [feedback, setFeedback] = useState<{
+    value: string
+    status: 'copied' | 'failed'
+  } | null>(null)
+  useEffect(() => {
+    if (feedback?.status !== 'copied') return
+    const timer = setTimeout(() => setFeedback(null), COPY_FEEDBACK_MS)
+    return () => clearTimeout(timer)
+  }, [feedback])
+  const copy = async (value: string): Promise<void> => {
+    setFeedback(null)
+    try {
+      await navigator.clipboard.writeText(value)
+      setFeedback({ value, status: 'copied' })
+    } catch {
+      setFeedback({ value, status: 'failed' })
+    }
+  }
+  return { feedback, copy }
+}
+
+export interface Acceptance {
+  accepting: boolean
+  failure: string | null
+  inTheWay: FilesInTheWay | null
+  accept: (setAsideFor?: string) => void
+  cancel: () => void
+}
+
+// Accept of one task, which may stop on files outside git in the way of the task or of a task it
+// depends on; the author then sets them aside for that task, or cancels.
+export function useAccept(projectId: string, taskId: string): Acceptance {
+  const [accepting, setAccepting] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const [inTheWay, setInTheWay] = useState<FilesInTheWay | null>(null)
+  const accept = (setAsideFor?: string): void => {
+    setAccepting(true)
+    setFailure(null)
+    window.moly
+      .acceptOrchestratorTask(projectId, taskId, setAsideFor)
+      .then(setInTheWay)
+      .catch((error: unknown) => {
+        setInTheWay(null)
+        setFailure(errorMessage(error))
+      })
+      .finally(() => setAccepting(false))
+  }
+  return { accepting, failure, inTheWay, accept, cancel: () => setInTheWay(null) }
+}

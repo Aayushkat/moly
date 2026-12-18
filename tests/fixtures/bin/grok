@@ -1,0 +1,21 @@
+#!/usr/bin/env node
+const { appendFileSync } = require('node:fs')
+
+const env = process.env
+const argv = process.argv.slice(2)
+if (env.STUB_LOG) {
+  const { GROK_HOME, HOME } = env
+  appendFileSync(env.STUB_LOG, `${JSON.stringify({ argv, GROK_HOME, HOME })}\n`)
+}
+
+if (argv.join(' ') === 'login --oauth') {
+  import('./sign-in.mjs').then(({ default: login }) => login('grok'))
+  return
+}
+
+if (argv.join(' ') === '--version') {
+  process.stdout.write('grok 1.0.77\n')
+  process.exit(0)
+}
+process.stderr.write(`stub grok: unsupported arguments: ${argv.join(' ')}\n`)
+process.exit(2)

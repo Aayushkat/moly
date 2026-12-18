@@ -1,0 +1,150 @@
+import { pickOptionId } from '../../shared/permissions'
+import type { PermissionRequest, Session } from '../../shared/types'
+import { openQuestions } from './board-orchestrators'
+import { errorMessage } from './format'
+import { hideResult, type NeedsYou } from './needs-you'
+import { fixPrompt, hidePull, type PullRow } from './pull-requests'
+import { openDrafts, readDrafts, readKeys, withDraft, type ReplyDrafts } from './reply-drafts'
+import { keepUnsent, noteWarning, run, showActionError, useMoly } from './store'
+import { tEnglish } from './strings/t'
+
+const DRAFTS = 'moly.board.replyDrafts'
+const HIDDEN = 'moly.board.hiddenResults'
+
+export function loadBoardAnswers(): void {
+  useMoly.setState({
+    replyDrafts: readDrafts(localStorage.getItem(DRAFTS)),
+    hiddenResults: readKeys(localStorage.getItem(HIDDEN))
+  })
+}
+
+function storeDrafts(replyDrafts: ReplyDrafts): void {
+  useMoly.setState({ replyDrafts })
+  localStorage.setItem(DRAFTS, JSON.stringify(replyDrafts))
+}
+
+// Runs once sessions and open requests are known; question drafts wait for orchestrators to load.
+export function pruneReplyDrafts(): () => void {
+  const prune = (): void => {
+    const { state, requests, orchestrators, orchestratorsLoaded, replyDrafts } = useMoly.getState()
+    if (!state) return
+    const kept = openDrafts(
+      replyDrafts,
+      state.sessions,
+      new Set(requests.map(({ requestId }) => requestId)),
+      orchestratorsLoaded
+        ? new Set(
+            Object.values(orchestrators).flatMap((orchestrator) =>
+              openQuestions(state, orchestrator).map(({ question }) => question.id)
+            )
+          )
+        : null
+    )
+    if (Object.keys(kept).length < Object.keys(replyDrafts).length) storeDrafts(kept)
+  }
+  prune()
+  return useMoly.subscribe((store, previous) => {
+    if (
+      store.state !== previous.state ||
+      store.requests !== previous.requests ||
+      store.orchestrators !== previous.orchestrators ||
+      store.orchestratorsLoaded !== previous.orchestratorsLoaded
+    )
+      prune()
+  })
+}
+
+function setReplyError(key: string, message: string | null): void {
+  useMoly.setState((store) => {
+    const replyErrors = { ...store.replyErrors }
+    if (message === null) delete replyErrors[key]
+    else replyErrors[key] = message
+    return { replyErrors }
+  })
+}
+
+export function setReplyDraft(key: string, text: string): void {
+  storeDrafts(withDraft(useMoly.getState().replyDrafts, key, text))
+  setReplyError(key, null)
+}
+
+function storeHidden(hidden: string[]): void {
+  useMoly.setState({ hiddenResults: hidden })
+  localStorage.setItem(HIDDEN, JSON.stringify(hidden))
+}
+
+export function hideNeedsYou(row: NeedsYou): void {
+  const { hiddenResults, state } = useMoly.getState()
+  storeHidden(hideResult(hiddenResults, row, state?.sessions ?? []))
+}
+
+export function hidePullRow(row: PullRow): void {
+  const { hiddenResults, pullRequests } = useMoly.getState()
+  storeHidden(hidePull(hiddenResults, row.key, pullRequests))
+}
+
+export async function askToFix(row: PullRow, session: Session): Promise<void> {
+  if (row.wait.kind !== 'fix') return
+  const { warning } = await window.moly.sendPrompt(
+    session.id,
+    fixPrompt(row.pull, row.wait.reasons)
+  )
+  noteWarning(session.id, warning)
+  useMoly.setState((store) => ({ askedPulls: { ...store.askedPulls, [row.key]: session.name } }))
+}
+
+// The draft is cleared once the reply reaches the session and stays, with a message, when it does
+// not. When the denial went through but its reason did not, the card is gone, so the reason moves
+// to the session's composer.
+export async function sendBoardReply(
+  key: string,
+  sessionId: string,
+  text: string,
+  denied: PermissionRequest | null
+): Promise<void> {
+  setReplyError(key, null)
+  try {
+    if (denied)
+      await window.moly.respondPermission(denied.requestId, pickOptionId(denied.options, 'reject'))
+  } catch (error) {
+    setReplyError(key, errorMessage(error))
+    return
+  }
+  try {
+    const { warning } = await window.moly.sendPrompt(sessionId, text)
+    noteWarning(sessionId, warning)
+    setReplyDraft(key, '')
+  } catch (error) {
+    if (!denied) {
+      setReplyError(key, errorMessage(error))
+      return
+    }
+    setReplyDraft(key, '')
+    keepUnsent(sessionId, text)
+    showActionError(sessionId, errorMessage(error))
+  }
+}
+
+export async function chooseReply(
+  key: string,
+  sessionId: string,
+  questionId: string,
+  index: number
+): Promise<void> {
+  setReplyError(key, null)
+  try {
+    const { warning } = await window.moly.sendQuickReply(sessionId, questionId, [index])
+    noteWarning(sessionId, warning)
+  } catch (error) {
+    setReplyError(key, errorMessage(error))
+  }
+}
+
+export function askToTryAgain(sessionId: string): void {
+  run(
+    window.moly
+      .sendPrompt(sessionId, tEnglish('prompts.tryAgain'))
+      .then(({ warning }) => noteWarning(sessionId, warning)),
+    sessionId
+  )
+}

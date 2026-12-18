@@ -1,0 +1,9 @@
+PASS tests/queue.test.js
+  ✓ takes the first task
+  ✓ skips a held task
+
+Test Suites: 1 passed, 1 total
+Tests:       2 passed, 2 total
+Snapshots:   0 total
+Time:        0.075 s, estimated 1 s
+Ran all test suites matching tests/queue.test.js.

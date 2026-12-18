@@ -1,0 +1,20 @@
+#!/usr/bin/env node
+const { appendFileSync, readFileSync } = require('node:fs')
+
+const env = process.env
+const argv = process.argv.slice(2)
+const joined = argv.join(' ')
+if (env.FAKE_GH_LOG)
+  appendFileSync(env.FAKE_GH_LOG, `${process.cwd()}\t${env.GH_CONFIG_DIR ?? ''}\t${joined}\n`)
+if (argv[0] === 'pr' && argv[1] === 'view') {
+  if (env.FAKE_GH_NONE === '1') {
+    process.stderr.write('no pull requests found\n')
+    process.exit(1)
+  }
+  process.stdout.write(`${env.FAKE_GH_JSON ?? joined}\n`)
+} else if (argv[0] === 'issue' && argv[1] === 'list' && env.FAKE_GH_ISSUES) {
+  const authored = ` ${joined} `.includes(' --author ')
+  process.stdout.write(readFileSync((authored && env.FAKE_GH_AUTHORED) || env.FAKE_GH_ISSUES))
+} else {
+  process.stdout.write(`${joined}\n`)
+}

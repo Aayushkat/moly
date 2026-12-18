@@ -1,0 +1,5 @@
+#!/usr/bin/env node
+const { join } = require('node:path')
+const { pathToFileURL } = require('node:url')
+
+import(pathToFileURL(join(__dirname, '..', 'fake-codex-app-server.mjs')).href)

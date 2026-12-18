@@ -1,0 +1,56 @@
+
+> test
+> vitest run
+
+
+ RUN  v5.1.0 /tmp/sample
+
+ ✓ |unit| tests/queue.test.ts (3 tests | 1 skipped) 1ms
+ ❯ |unit| tests/broken.test.ts (0 test)
+ ❯ |unit| tests/merge.test.ts (2 tests | 1 failed) 3ms
+   ❯ merge (2)
+     ❯ conflicts (2)
+       × stops on a conflict 3ms
+       ✓ names the file 0ms
+ ✓ |unit| tests/board.test.ts (3 tests) 1ms
+ ✓ |slow| slow/slow.test.ts (2 tests) 414ms
+   ✓ waits a while 402ms
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |unit| tests/broken.test.ts [ tests/broken.test.ts ]
+Error: cannot load
+ ❯ tests/broken.test.ts:2:7
+      1| import { it } from 'vitest'
+      2| throw new Error('cannot load')
+       |       ^
+      3| it('never runs', () => {})
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |unit| tests/merge.test.ts > merge > conflicts > stops on a conflict
+AssertionError: expected 'a' to be 'b' // Object.is equality
+
+Expected: "b"
+Received: "a"
+
+ ❯ tests/merge.test.ts:4:51
+      2| describe('merge', () => {
+      3|   describe('conflicts', () => {
+      4|     it('stops on a conflict', () => { expect('a').toBe('b') })
+       |                                                   ^
+      5|     it('names the file', () => { expect(true).toBe(true) })
+      6|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  2 failed | 3 passed (5)
+      Tests  1 failed | 8 passed | 1 skipped (10)
+   Start at  21:04:02
+   Duration  510ms (tests 90%, transform 5%, import 3%, worker 2%)
+

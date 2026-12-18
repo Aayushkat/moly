@@ -1,0 +1,68 @@
+#!/bin/sh
+set -eu
+name=$(basename "$0")
+ours=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
+buffer=
+trap '[ -z "$buffer" ] || rm -f "$buffer"' EXIT
+trap 'exit 1' HUP INT TERM
+case "$name" in
+  pre-push|reference-transaction)
+    buffer=$(mktemp)
+    cat > "$buffer"
+    ;;
+esac
+policy=${MOLY_MERGE_POLICY:-pr}
+branch=${MOLY_DEFAULT_BRANCH:-main}
+in_task_repo() {
+  [ -n "${MOLY_SESSION_ID:-}" ] && [ "$policy" != direct ] && [ -n "${MOLY_TASK_REPO:-}" ] || return 1
+  current=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+  target=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git -C "$MOLY_TASK_REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+  # Git for Windows' pwd -P keeps the caller's spelling (letter case, short names), so -ef also
+  # matches one folder reached by two spellings. The string test stays so -ef can only add matches.
+  [ "$(CDPATH= cd -- "$current" && pwd -P)" = "$(CDPATH= cd -- "$target" && pwd -P)" ] || [ "$current" -ef "$target" ]
+}
+if [ "$name" = pre-push ] && in_task_repo; then
+  while read -r local_ref local_sha remote_ref remote_sha; do
+    if [ "$remote_ref" = "refs/heads/$branch" ]; then
+      printf '%s\n' __PUSH_MESSAGE__ >&2
+      exit 1
+    fi
+  done < "$buffer"
+elif [ "$name" = reference-transaction ] && [ "${1:-}" = prepared ] && in_task_repo; then
+  guarded=refs/heads/$branch
+  # A case-insensitive volume stores refs/heads/MAIN in main's file. The volume decides, not
+  # core.ignorecase, which the session can rewrite; git never creates a lowercase `head` itself.
+  case_flag=
+  [ ! -e "$current/head" ] || case_flag=-i
+  while read -r old new ref; do
+    printf '%s\n' "$ref" | grep -Fqx $case_flag "$guarded" || continue
+    # pack-refs and gc rewrite the default branch with the value it already has.
+    [ "$(git rev-parse --verify "$guarded" 2>/dev/null || :)" != "$new" ] || continue
+    # pack-refs removes a loose ref only after publishing the same value in packed-refs.
+    case $new in
+      *[!0]*) ;;
+      *) [ -e "$current/packed-refs.lock" ] || ! grep -Fqsx $case_flag "$old $ref" "$current/packed-refs" || continue ;;
+    esac
+    printf '%s\n' __UPDATE_MESSAGE__ >&2
+    exit 1
+  done < "$buffer"
+fi
+if orig=$(env -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS git config --type=path --get core.hooksPath); then
+  case "$orig" in
+    /*|[A-Za-z]:[\\/]*) ;;
+    *) orig="$(git rev-parse --show-toplevel)/$orig" ;;
+  esac
+else
+  code=$?
+  [ "$code" = 1 ] || exit "$code"
+  orig="$(git rev-parse --git-common-dir)/hooks"
+fi
+[ -d "$orig" ] || exit 0
+orig=$(CDPATH= cd -- "$orig" && pwd -P)
+[ "$orig" != "$ours" ] && [ ! "$orig" -ef "$ours" ] || exit 0
+[ -x "$orig/$name" ] || exit 0
+if [ -n "$buffer" ]; then
+  "$orig/$name" "$@" < "$buffer"
+else
+  "$orig/$name" "$@"
+fi

@@ -1,0 +1,8 @@
+
+HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Environment
+    ComSpec    REG_EXPAND_SZ    %SystemRoot%\system32\cmd.exe
+    OS    REG_SZ    Windows_NT
+    Path    REG_EXPAND_SZ    %SystemRoot%\system32;%SystemRoot%;C:\Program Files\Git\cmd;C:\Tools\
+    PATHEXT    REG_SZ    .COM;.EXE;.BAT;.CMD
+    windir    REG_EXPAND_SZ    %SystemRoot%
+
