@@ -1,8 +1,8 @@
 import type { LinearCredential } from './credentials'
 import { z } from 'zod'
-import type { AppState, TicketRef } from '../../shared/types'
+import type { TicketRef } from '../../shared/types'
 import { tEnglish } from '../../renderer/src/strings/t'
-import type { MolylabContext, MolylabMcp } from '../comms/molylab-mcp'
+import { callerTask, type MolylabContext, type MolylabMcp } from '../comms/molylab-mcp'
 import { WithImages, type CommandAccess, type ToolImage } from '../comms/command-registry'
 import { readSecret } from '../secrets/owned'
 import type { StateStore } from '../store'
@@ -24,22 +24,23 @@ import {
   commentShape,
   createIssue,
   createShape,
+  deleteComment,
+  deleteCommentShape,
+  editComment,
+  editCommentShape,
   relateIssues,
   relateShape,
+  unrelateIssues,
   updateIssue,
   updateShape
 } from './changes'
 import { type IssueView, findIssues, issueRef, readFullIssue, readIssue } from './issues'
 import { MAX_READ_IMAGE_BYTES, MAX_READ_IMAGES, fetchLinearImage, keepWithinBudget } from './media'
 import { NAME_MAX } from './resolve'
+import { readTeam } from './team'
 import { DUPLICATE_WINDOW_MS } from '../comms/guard'
 
 export const LINEAR_CALL_DEADLINE_MS = 40_000
-
-function taskOf(state: AppState, ctx: MolylabContext): AppState['tasks'][number] | undefined {
-  const session = state.sessions.find(({ id }) => id === ctx.callerSessionId)
-  return state.tasks.find(({ id }) => id === session?.taskId)
-}
 
 function toolError(error: unknown): unknown {
   if (error instanceof LinearKeyRejected) return new Error(tEnglish('linear.tools.keyRejected'))
@@ -126,7 +127,7 @@ export function registerLinearTools(
     const timer = setTimeout(() => deadline.abort(), LINEAR_CALL_DEADLINE_MS)
     try {
       const state = deps.store.get()
-      const task = taskOf(state, ctx)
+      const task = callerTask(state, ctx)
       if (!task) throw new Error(tEnglish('linear.tools.noKey'))
       return await withProjectLinearCredential(state, task.projectId, deps.readSecret, (key) =>
         run(key, deadline.signal)
@@ -195,6 +196,13 @@ export function registerLinearTools(
     { available, access: 'read', area: 'linear' }
   )
   registerLinearTool(
+    'linear_team',
+    { team: z.string().min(1).max(NAME_MAX) },
+    readTeam,
+    tEnglish('linear.tools.teamDescription'),
+    { access: 'read' }
+  )
+  registerLinearTool(
     'linear_find_issues',
     {
       query: z.string().min(1).max(FIND_QUERY_MAX).optional(),
@@ -230,7 +238,7 @@ export function registerLinearTools(
     commentShape,
     (client, input, ctx, signal) =>
       addComment(client, input, {
-        worktree: taskOf(deps.store.get(), ctx)?.worktreePath ?? '',
+        worktree: callerTask(deps.store.get(), ctx)?.worktreePath ?? '',
         signal,
         fetchImpl: deps.fetchImpl
       }),
@@ -238,10 +246,31 @@ export function registerLinearTools(
     { access: 'write', repeat: true }
   )
   registerLinearTool(
+    'linear_edit_comment',
+    editCommentShape,
+    editComment,
+    tEnglish('linear.tools.editCommentDescription'),
+    { access: 'write' }
+  )
+  registerLinearTool(
+    'linear_delete_comment',
+    deleteCommentShape,
+    deleteComment,
+    tEnglish('linear.tools.deleteCommentDescription'),
+    { access: 'write' }
+  )
+  registerLinearTool(
     'linear_relate',
     relateShape,
     relateIssues,
     tEnglish('linear.tools.relateDescription'),
+    { access: 'write' }
+  )
+  registerLinearTool(
+    'linear_unrelate',
+    relateShape,
+    unrelateIssues,
+    tEnglish('linear.tools.unrelateDescription'),
     { access: 'write' }
   )
   registerLinearTool(

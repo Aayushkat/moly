@@ -186,7 +186,7 @@ it('keeps goal rows when a same-headline task has another task in a different se
   }
 })
 
-it('shows the timer decision once in Needs you with Accept', async () => {
+it.each([false, true])('shows the timer answer with merge on its own %s', async (merging) => {
   const orchestrator = board([goal()], [task('a', { step: 'ready', status: 'idle' })])
   orchestrator.questions = [
     {
@@ -199,14 +199,17 @@ it('shows the timer decision once in Needs you with Accept', async () => {
       answer: { text: 'No', by: 'timeout', at: '2026-11-19T10:00:00Z' }
     }
   ]
+  orchestrator.settings = { ...orchestrator.settings, autopilot: 'full', mergeOnItsOwn: merging }
   const container = panel(orchestrator)
   await flush()
+  expect(container.textContent).toContain('Decided by the timer: No')
   const line = 'Moly chose for you on a question you did not answer. Check it, then Accept.'
-  expect(container.textContent?.split(line)).toHaveLength(2)
+  expect(container.textContent?.split(line)).toHaveLength(merging ? 1 : 2)
   expect(container.querySelectorAll('li[data-orchestrator-task="a"]')).toHaveLength(1)
-  expect(button(container, 'Accept')).toBeDefined()
-  expect(container.textContent).toContain('Needs you')
-  expect(container.textContent).not.toContain('Working')
+  expect([...container.querySelectorAll('button')].some((b) => b.textContent === 'Accept')).toBe(
+    !merging
+  )
+  expect(container.textContent).toContain(merging ? 'Working' : 'Needs you')
 })
 
 it('keeps Moly put-aside tasks visible with their reason and recovery actions', async () => {

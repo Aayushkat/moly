@@ -1,5 +1,6 @@
 import type { ContentBlock, ContentChunk, SessionUpdate } from '@agentclientprotocol/sdk'
 import { createHash, randomUUID } from 'node:crypto'
+import { molyScriptTool, scriptDescription } from '../../shared/moly-scripts'
 import { outputTail } from '../../shared/tool-output'
 import type {
   ChatItem,
@@ -15,6 +16,14 @@ import { higgsfieldToolMedia, type HiggsfieldMedia } from '../../shared/higgsfie
 import { plural, tEnglish, t } from '../../renderer/src/strings/t'
 import { imageItem, mcpItems, textItem } from '../../shared/mcp-content'
 import { withoutTaskRules } from '../finish/merge-policy'
+import { redactSecrets, REDACTED } from '../diagnostics/redact'
+import {
+  folderNoticeIn,
+  noticeAfterRefusal,
+  noticeAskedAgain,
+  type FolderNotice,
+  type FolderRefusal
+} from '../folder-access/refusal-notice'
 import { airMeta, asRecord } from './air'
 import { mergeReplay } from './replay-tail'
 
@@ -49,6 +58,28 @@ type MessageKind = 'user' | 'agent' | 'thought'
 type ToolItem = Extract<ChatItem, { kind: 'tool' }>
 type ToolUpdate = Extract<SessionUpdate, { sessionUpdate: 'tool_call' | 'tool_call_update' }>
 type ToolContent = NonNullable<ToolUpdate['content']>
+
+export const TOOL_INPUT_STRING_LIMIT = 16_000
+
+function toolInput(value: unknown, key = ''): unknown {
+  if (/(?:token|secret|passw(?:or)?d|api[_-]?key|private[_-]?key|authorization|cookie)/i.test(key))
+    return REDACTED
+  if (typeof value === 'string') {
+    const text = redactSecrets(value).replace(
+      /-----BEGIN ((?:[A-Z]+ )?PRIVATE KEY)-----[\s\S]*?-----END \1-----/g,
+      REDACTED
+    )
+    return text.length > TOOL_INPUT_STRING_LIMIT
+      ? `${text.slice(0, TOOL_INPUT_STRING_LIMIT - 1)}…`
+      : text
+  }
+  if (Array.isArray(value)) return value.map((entry) => toolInput(entry))
+  if (value !== null && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [key, toolInput(entry, key)])
+    )
+  return value
+}
 
 export class Transcript {
   private items: ChatItem[] = []
@@ -284,6 +315,33 @@ export class Transcript {
     return id
   }
 
+  // view(), so during a replay the notices shown before it still count.
+  folderAccessRefused(refusal: FolderRefusal): void {
+    const notice = noticeAfterRefusal(this.view(), refusal, randomUUID())
+    if (notice) this.putFolderNotice(notice)
+  }
+
+  folderNotice(id: string): FolderNotice {
+    const notice = folderNoticeIn(this.view(), id)
+    if (!notice) throw new Error(t('folderAccess.noticeGone'))
+    return notice
+  }
+
+  folderAccessAskedAgain(id: string, askedAt: number): void {
+    this.putFolderNotice(noticeAskedAgain(this.folderNotice(id), askedAt))
+  }
+
+  private putFolderNotice(notice: FolderNotice): void {
+    const items = this.beforeReplay?.items ?? this.items
+    const at = items.findIndex(({ id }) => id === notice.id)
+    if (at < 0) {
+      this.add(notice)
+      return
+    }
+    items[at] = notice
+    this.changed(notice)
+  }
+
   removeNotice(id: string): void {
     const items = this.items.filter((item) => item.id !== id)
     if (items.length === this.items.length) return
@@ -363,18 +421,24 @@ export class Transcript {
   }
 
   private upsertTool(update: ToolUpdate): void {
-    const toolName = toolNameOf(update._meta)
+    const script = molyScriptTool(update)
+    const toolName = toolNameOf(update._meta) ?? (script ? (update.title ?? script) : null)
     const existing = this.tools.get(update.toolCallId)
     if (!existing) {
       const tool: ToolItem = {
         kind: 'tool',
         id: update.toolCallId,
         turnId: this.currentTurn(),
-        title: commandTitle(update._meta) ?? update.title ?? '',
+        title:
+          (script ? scriptDescription(update.rawInput) : null) ??
+          commandTitle(update._meta) ??
+          update.title ??
+          '',
         toolName,
         status: update.status ?? 'pending',
         startedAt: new Date().toISOString(),
         content: toolContent(update, []),
+        input: toolInput(update.rawInput),
         output: nextOutput(update),
         meta: toolMeta(update._meta)
       }
@@ -392,12 +456,21 @@ export class Transcript {
       return
     }
     if (update._meta) existing.meta = mergeMeta(existing.meta ?? {}, toolMeta(update._meta) ?? {})
-    existing.title = commandTitle(existing.meta) ?? update.title ?? existing.title
+    const scriptName = molyScriptTool({
+      title: toolName ?? existing.toolName,
+      _meta: existing.meta
+    })
+    existing.title =
+      (scriptName ? scriptDescription(update.rawInput ?? existing.input) : null) ??
+      commandTitle(existing.meta) ??
+      update.title ??
+      existing.title
     existing.status = update.status ?? existing.status
     this.stampCompletion(existing)
     existing.content = toolContent(update, existing.content)
     existing.output = nextOutput(update, existing.output)
     existing.toolName = toolName ?? existing.toolName
+    if (update.rawInput !== undefined) existing.input = toolInput(update.rawInput)
     withMedia(existing, update.rawOutput)
     this.changed(existing)
   }
@@ -473,7 +546,15 @@ function toolMeta(meta: ToolUpdate['_meta']): Record<string, unknown> | undefine
 
 // A streaming command's output travels as its delta alone; an update that changes anything else
 // on the item sends the whole item.
-function deltaOnly({ status, title, content, rawOutput, _meta }: ToolUpdate): string | undefined {
+function deltaOnly({
+  status,
+  title,
+  content,
+  rawInput,
+  rawOutput,
+  _meta
+}: ToolUpdate): string | undefined {
+  if (rawInput !== undefined) return undefined
   if (status != null || title != null || content != null || rawOutput != null) return undefined
   if (Object.keys(_meta ?? {}).some((key) => key !== 'terminal_output_delta')) return undefined
   const delta = asRecord(_meta?.terminal_output_delta)?.data

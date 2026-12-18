@@ -5,13 +5,14 @@ import { cliCheckState, readCliVersions, readOneCli, type OneCliReading } from '
 import { rememberAgentProcess, forgetAgentProcess } from '../agents/agent-processes'
 import { ProcessGroupTerminationError } from '../agents/process-group'
 import type { StateStore } from '../store'
-import { runSelfCheck } from './run'
+import { runSelfCheck, type SelfCheckDeps } from './run'
 
 export interface CliCheckServiceDeps {
   store: StateStore
   pathValue: () => Promise<string>
   freshPathValue: () => Promise<string>
   emit: (event: MolyEvent) => void
+  molylabMcp?: SelfCheckDeps['molylabMcp']
 }
 
 // The app's one CLI check: the installed versions against cliVerified, and the self-check that
@@ -57,7 +58,8 @@ export class CliCheckService {
               draft.cliVerified = { claude: versions.claude, codex: versions.codex }
             })
           },
-          emit: (event) => this.emit(event)
+          emit: (event) => this.emit(event),
+          molylabMcp: this.deps.molylabMcp
         })
       )
       .finally(() => {

@@ -25,7 +25,7 @@ export function BoardStorage(): React.JSX.Element {
   const report = useMoly((store) => store.storage)
   const advice = useMoly((store) => store.storageAdvice)
   const autoCleanup = useMoly((store) => store.state?.settings.autoCleanup)
-  const lastCleanup = useMoly((store) => store.state?.lastCleanup ?? null)
+  const cleanupRuns = useMoly((store) => store.state?.cleanupRuns)
   const freeable = canBeFreed(advice)
   useEffect(() => {
     run(window.moly.openStorage())
@@ -77,7 +77,7 @@ export function BoardStorage(): React.JSX.Element {
       </section>
       <StorageFree advice={advice} />
       {report && report.stuckDeletes.length > 0 && <StuckDeletes paths={report.stuckDeletes} />}
-      {autoCleanup && <AutoCleanupBox auto={autoCleanup} last={lastCleanup} />}
+      {autoCleanup && <AutoCleanupBox auto={autoCleanup} runs={cleanupRuns ?? []} />}
       <BoardSection title={t('storage.otherTitle')}>
         <p className="mb-1 text-xs text-muted">{t('storage.otherNote')}</p>
         <ul>

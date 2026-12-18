@@ -1,7 +1,7 @@
 import { isAccountFrozen } from '../../shared/account-freeze'
 import { byId } from '../../shared/by-id'
 import { resolveIdentity } from '../../shared/overrides'
-import { remainingPct, type AccountUsage } from '../../shared/start-accounts'
+import { remainingPct, weeklyResetAt, type AccountUsage } from '../../shared/start-accounts'
 import { t } from '../../renderer/src/strings/t'
 import {
   accountIdsFor,
@@ -22,10 +22,26 @@ export interface SwitchInput {
   currentId: string
   candidates: string[]
   remaining(id: string): number | null
+  weeklyResetAt(id: string): number | null
   exhaustedUntil(id: string): number | null
   frozen(id: string): boolean
   needsSignIn(id: string): boolean
   settings: SwitchSettings
+}
+
+// Weekly allowance about to reset is lost if unused, so it goes first; unknown usage is a last resort.
+export function switchOrder(
+  ids: string[],
+  usage: Pick<SwitchInput, 'remaining' | 'weeklyResetAt'>
+): string[] {
+  return ids
+    .map((id) => ({
+      id,
+      unknown: Number(usage.remaining(id) === null),
+      resetAt: usage.weeklyResetAt(id) ?? Number.MAX_SAFE_INTEGER
+    }))
+    .sort((a, b) => a.unknown - b.unknown || a.resetAt - b.resetAt)
+    .map(({ id }) => id)
 }
 
 export function decideSwitch(input: SwitchInput): SwitchDecision {
@@ -44,7 +60,7 @@ export function decideSwitch(input: SwitchInput): SwitchDecision {
       !input.needsSignIn(id) &&
       (input.remaining(id) ?? Infinity) > input.settings.thresholdPct
   )
-  const toAccountId = usable.find((id) => input.remaining(id) !== null) ?? usable[0]
+  const [toAccountId] = switchOrder(usable, input)
   if (toAccountId !== undefined) {
     return input.settings.autoSwitchSameVendor
       ? { kind: 'switch', toAccountId, thenContinue: input.trigger === 'exhausted' }
@@ -110,6 +126,7 @@ export function sessionSwitchInput(
     currentId: session.accountId ?? defaultLimitId(session.agent),
     candidates: accountIdsFor(resolveIdentity(space, project), session.agent),
     remaining,
+    weeklyResetAt: (id) => weeklyResetAt(limits.snapshot(id), now()),
     exhaustedUntil,
     frozen,
     needsSignIn,

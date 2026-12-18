@@ -1,12 +1,22 @@
 import { messageOf } from '../../shared/errors'
+import { LocalizedError } from '../../shared/localized-error'
+import type { Run } from '../../shared/orchestrator/builders'
+import { startErrorLine } from '../diagnostics/error-line'
 import { shorten } from '../../shared/latest-sentence'
 import { SESSION_NAME_MAX_CHARS } from '../../shared/sessions'
-import type { AgentKind, CreateSessionOptions, TurnEnd, WorkItem } from '../../shared/types'
+import type {
+  AgentKind,
+  CreateSessionOptions,
+  Session,
+  TurnEnd,
+  WorkItem
+} from '../../shared/types'
 import { stepName, TESTS_ONLY_STEP } from '../../shared/work-step'
 import { t, tEnglish } from '../../renderer/src/strings/t'
 import type { SessionManager } from '../agents/session-manager'
 import type { StateStore } from '../store'
 import { chainOf } from './chain'
+import { checkerRun } from './checker-run'
 import { flowSession } from './flow-session'
 import {
   afterCheckerTurn,
@@ -17,6 +27,8 @@ import {
   stepWaiting
 } from './fresh-checks'
 import { MAX_NUDGES } from './nudge-policy'
+import { stickItem } from './save-item'
+import { stopKindOf } from '../limits/live-event'
 import type { ItemChecks } from './work-items'
 
 // Starts the sessions that run a flow's checks apart, brings their remarks to the builder and
@@ -40,6 +52,12 @@ export class CheckSessions {
         | 'resumeQuitWork'
       >
       startOptions: (projectId: string, agent: AgentKind) => CreateSessionOptions
+      whoReviews: (builderId: string) => Run | null
+      startableAgents: (projectId: string) => AgentKind[]
+      agentsSeeing: (
+        projectId: string,
+        skills: readonly string[]
+      ) => Promise<Map<string, AgentKind[]>>
       continuing: (sessionId: string) => boolean
       // Only the tests check a fix of failed tests.
       fixingTests: (builderId: string) => boolean
@@ -129,11 +147,19 @@ export class CheckSessions {
         text: tEnglish('work.checker.remind', { skill: role.step, title, item: role.item }),
         startsTurn: true
       })
-    else if (owner)
+    else if (owner) {
+      stickItem(
+        this.d.store,
+        owner.id,
+        role.item,
+        t('work.checker.didNotReport', { count: MAX_NUDGES }),
+        'check-could-not-run'
+      )
       this.d.sessions.notice(
         owner.id,
         t('work.checker.gaveUp', { skill: role.step, title, count: MAX_NUDGES })
       )
+    }
   }
 
   private async startNow(builderId: string, itemId: string): Promise<void> {
@@ -163,11 +189,21 @@ export class CheckSessions {
     })
     if (!plan) return
     const { builder, task, item, chain } = plan
+    const skills = item.recheck ? [] : plan.steps.filter((step) => step !== TESTS_ONLY_STEP)
+    let reach: Promise<Map<string, AgentKind[]>> | undefined
     for (const step of plan.steps) {
       let created: string | null = null
+      let agent: AgentKind | undefined
       try {
-        const { session } = await this.d.sessions.createSession(task.id, builder.agent, {
-          ...this.d.startOptions(task.projectId, builder.agent),
+        // Read in the first step's try, so a failed read is reported as that check's failed start.
+        reach ??= this.d.agentsSeeing(task.projectId, skills)
+        const seeing = skills.includes(step) ? ((await reach).get(step) ?? []) : null
+        const run = this.checkerRunFor(builder, task.projectId, step, seeing)
+        agent = run.agent
+        const { session } = await this.d.sessions.createSession(task.id, run.agent, {
+          ...this.d.startOptions(task.projectId, run.agent),
+          model: run.model,
+          effort: run.effort,
           skillFlowId: null,
           spawnedBySessionId: builder.id,
           checker: { chain, item: item.id, step, reminders: 0 }
@@ -184,6 +220,13 @@ export class CheckSessions {
       } catch (error) {
         // A checker that never got its prompt would hold the step forever.
         if (created) await this.remove(created)
+        stickItem(
+          this.d.store,
+          builder.id,
+          item.id,
+          t('work.checker.couldNotStart', { message: startErrorLine(error) }),
+          error instanceof NoCheckerError ? 'needs-author' : stopKindOf(error, agent)
+        )
         this.d.sessions.notice(
           builder.id,
           t('work.checker.startFailed', {
@@ -192,14 +235,39 @@ export class CheckSessions {
             message: messageOf(error)
           })
         )
+        return
       }
     }
+  }
+
+  private checkerRunFor(
+    builder: Session,
+    projectId: string,
+    step: string,
+    seeing: readonly AgentKind[] | null
+  ): Run {
+    const startable = this.d.startableAgents(projectId)
+    const run = checkerRun({
+      whoReviews: this.d.whoReviews(builder.id),
+      builder: builder.agent,
+      startable,
+      seeing
+    })
+    if (run) return run
+    if (startable.length === 0) throw new NoCheckerError('work.checker.noAgentStarts')
+    throw new NoCheckerError('work.checker.noAgentSees', (say) => ({
+      skill: step,
+      agents: startable.map((agent) => say(`vendor.${agent}`)).join(', ')
+    }))
   }
 
   private async remove(id: string): Promise<void> {
     await this.d.sessions.removeSession(id).catch(removalFailed)
   }
 }
+
+// No agent here can run the check, which only the author can change.
+class NoCheckerError extends LocalizedError {}
 
 function checkerPrompt(item: WorkItem, step: string): string {
   if (item.recheck) return tEnglish('work.checker.recheckPrompt', { title: item.title })

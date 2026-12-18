@@ -1,5 +1,6 @@
 import { useAuiState } from '@assistant-ui/react'
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -9,19 +10,23 @@ import {
   type PointerEvent,
   type RefObject
 } from 'react'
+import { dayOf } from '../../../../shared/day'
 import { useNow } from '../../hooks'
 import { messageTimeLabel } from '../../format'
-import { foldSummary } from '../../chat-folds'
+import { dayName, dayRange, foldSummary } from '../../chat-folds'
 import type { FoldMarker } from '../../chat-thread'
-import { t } from '../../strings/t'
+import { monthName, foldMonths } from '../../rail-months'
+import { plural, t } from '../../strings/t'
 import {
   columnPixels,
   entryAt,
   groupSpans,
   railEntries,
   railLayout,
+  RAIL_LABEL_ROOM,
   turnsOnScreen,
   type ChatTurn,
+  type MonthDigest,
   type RailEntry
 } from '../../turn-rail'
 
@@ -34,6 +39,9 @@ interface RailView {
   height: number
   onScreen: number[]
 }
+
+// A month entry shares its id with its first day's marker; the kind keeps the two apart.
+const railKey = ({ kind, id }: RailEntry): string => `${kind}:${id}`
 
 const HIDDEN: RailView = { overflows: false, height: 0, onScreen: [] }
 
@@ -73,7 +81,8 @@ export function TurnRail({
   onToggleFold: (id: string) => void
 }): React.JSX.Element | null {
   const messages = useAuiState((state) => state.thread.messages)
-  const entries = useMemo(() => railEntries(messages), [messages])
+  const today = dayOf(useNow())
+  const entries = useMemo(() => foldMonths(railEntries(messages), today), [messages, today])
   const entriesRef = useRef(entries)
   const [view, setView] = useState(HIDDEN)
   const [hovered, setHovered] = useState<string>()
@@ -150,7 +159,7 @@ export function TurnRail({
     if (entry?.kind === 'bar') onToggleFold(entry.id)
   }
 
-  const hoveredAt = entries.findIndex(({ id }) => id === hovered)
+  const hoveredAt = entries.findIndex((entry) => railKey(entry) === hovered)
   const hoveredEntry = entries[hoveredAt]
 
   // The column is always there so the chat keeps its width when the rail appears.
@@ -168,7 +177,7 @@ export function TurnRail({
           }}
           onPointerMove={(event) => {
             const index = pick(event)
-            setHovered(index === undefined ? undefined : entries[index].id)
+            setHovered(index === undefined ? undefined : railKey(entries[index]))
             if (event.currentTarget.hasPointerCapture(event.pointerId)) jump(index)
           }}
           onPointerUp={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}
@@ -187,21 +196,41 @@ export function TurnRail({
           ))}
           {entries.map((entry, index) => {
             const onScreen = view.onScreen.includes(index)
-            const tone = index === hoveredAt ? 'bg-fg' : onScreen ? 'bg-muted' : 'bg-faint'
+            const hover = index === hoveredAt
+            const tone = hover ? 'bg-fg' : onScreen ? 'bg-muted' : 'bg-faint'
             const size =
-              entry.kind === 'bar'
-                ? `h-1.5 ${index === hoveredAt ? 'w-5' : 'w-4'} rounded-[2px] ${entry.open ? 'ring-1 ring-fg' : ''}`
-                : `h-0.5 ${index === hoveredAt ? 'w-[18px]' : 'w-3'} rounded-[1px]`
+              entry.kind === 'month'
+                ? `h-3 ${hover ? 'w-[22px]' : 'w-5'} rounded-[4px]`
+                : entry.kind === 'bar'
+                  ? `h-1.5 ${hover ? 'w-5' : 'w-4'} rounded-[2px] ${entry.open ? 'ring-1 ring-fg' : ''}`
+                  : `h-0.5 ${hover ? 'w-[18px]' : 'w-3'} rounded-[1px]`
+            const top = RAIL_PAD + slots[index].top
             return (
-              <span
-                key={entry.id}
-                {...(entry.kind === 'bar'
-                  ? { 'data-rail-bar': entry.id }
-                  : { 'data-turn-tick': entry.id })}
-                data-on-screen={onScreen || undefined}
-                className={`absolute left-1/2 -translate-x-1/2 transition-[width,background-color] duration-75 ${size} ${tone}`}
-                style={{ top: RAIL_PAD + slots[index].top }}
-              />
+              <Fragment key={railKey(entry)}>
+                {entry.kind !== 'month' && entry.label && (
+                  <span
+                    data-rail-label
+                    className="absolute inset-x-0 text-center text-[10px] leading-3 text-muted"
+                    style={{ top: top - RAIL_LABEL_ROOM }}
+                  >
+                    {entry.label}
+                  </span>
+                )}
+                <span
+                  {...(entry.kind === 'month'
+                    ? { 'data-rail-month': entry.id }
+                    : entry.kind === 'bar'
+                      ? { 'data-rail-bar': entry.id }
+                      : { 'data-turn-tick': entry.id })}
+                  data-on-screen={onScreen || undefined}
+                  className={`absolute left-1/2 -translate-x-1/2 transition-[width,background-color] duration-75 ${size} ${tone}`}
+                  style={{ top }}
+                >
+                  {entry.kind === 'month' && (
+                    <span className="absolute inset-x-1 top-[5px] h-0.5 rounded-[1px] bg-bg opacity-70" />
+                  )}
+                </span>
+              </Fragment>
             )
           })}
         </div>
@@ -243,12 +272,42 @@ function RailCard({
       data-turn-card
       className="pointer-events-none absolute right-full z-10 mr-2.5 w-80 max-w-[60vw] rounded-[10px] border border-line bg-bg px-3.5 py-3 text-xs text-fg shadow-pop"
     >
-      {entry.kind === 'bar' ? (
+      {entry.kind === 'month' ? (
+        <MonthCardBody month={entry.month} now={now} />
+      ) : entry.kind === 'bar' ? (
         <FoldCardBody fold={entry.fold} open={entry.open === true} now={now} />
       ) : (
         <TurnCardBody turn={entry.turn} index={entry.place} count={count} now={now} />
       )}
     </div>
+  )
+}
+
+function MonthCardBody({ month, now }: { month: MonthDigest; now: Date }): React.JSX.Element {
+  const summary = foldSummary(month)
+  return (
+    <>
+      <p className="truncate text-muted">
+        {[
+          monthName(month.month, now),
+          plural('chat.fold.days', month.days),
+          ...(month.events > 0 ? [plural('chat.fold.events', month.events)] : []),
+          ...(month.messages > 0 ? [plural('chat.fold.messages', month.messages)] : [])
+        ].join(' · ')}
+      </p>
+      {summary && <p className="mt-1 font-medium">{summary}</p>}
+      {month.busiest && (
+        <p className="mt-1">
+          {t('chat.fold.busiest', {
+            day: dayName(month.busiest.day, now),
+            count: month.busiest.merged
+          })}
+        </p>
+      )}
+      <p className="num mt-2 border-t border-line pt-1.5 text-[11px] text-muted">
+        {dayRange(month.from, month.to, now)}
+      </p>
+    </>
   )
 }
 

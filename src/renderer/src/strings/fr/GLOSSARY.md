@@ -95,7 +95,7 @@ commands, keys such as ⌘ or Y/N.
 | pack                              | pack                           |                                                          |
 | plugin                            | plugin                         |                                                          |
 | preset                            | préréglage                     |                                                          |
-| skill flow                        | flux de compétences            |                                                          |
+| review preset                     | préréglage de vérification     |                                                          |
 | own set (of skills)               | ensemble personnel             |                                                          |
 | source (git, folder)              | source                         |                                                          |
 | copy (of a skill)                 | copie                          |                                                          |

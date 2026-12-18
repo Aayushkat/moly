@@ -5,6 +5,7 @@ import { useMoly } from '../store'
 import { t } from '../strings/t'
 import { ChangelogPanel } from './ChangelogPanel'
 import { LinearPage } from './LinearPage'
+import { JiraPage } from './JiraPage'
 import { McpServersEditor } from './McpServersEditor'
 import { Page } from './Page'
 import { PluginsEditor } from './PluginsEditor'
@@ -22,6 +23,7 @@ export function SettingsPanel({ state }: { state: AppState }): React.JSX.Element
   const spaceId = useMoly((store) => store.settingsSpaceId)
   const projectId = useMoly((store) => store.settingsProjectId)
   const { settings } = state
+  const space = state.spaces.find(({ id }) => id === spaceId)
   switch (view) {
     case 'apps':
       return <AppsPage state={state} />
@@ -43,18 +45,16 @@ export function SettingsPanel({ state }: { state: AppState }): React.JSX.Element
       return <AboutPage />
     case 'changelog':
       return <ChangelogPanel />
-    case 'linear': {
-      const space = state.spaces.find(({ id }) => id === spaceId)
+    case 'linear':
       return space ? <LinearPage key={space.id} state={state} space={space} /> : null
-    }
-    case 'plugins': {
-      const space = state.spaces.find(({ id }) => id === spaceId)
+    case 'jira':
+      return space ? <JiraPage key={space.id} state={state} space={space} /> : null
+    case 'plugins':
       return space ? (
         <Page title={t('plugins.title')}>
           <PluginsEditor key={space.id} space={space} />
         </Page>
       ) : null
-    }
     case 'general': {
       const scope = settingsScope(state, spaceId, projectId)
       if (scope.kind === 'project')

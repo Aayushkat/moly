@@ -5,6 +5,7 @@ import { appMenuTemplate } from '../../src/main/app-menu'
 const actions = (goBack: (() => void) | null): Parameters<typeof appMenuTemplate>[0] => ({
   softRestart: () => {},
   goBack,
+  safeReload: () => {},
   openSettings: () => {},
   openChangelog: () => {},
   exportDiagnostics: () => {},
@@ -51,3 +52,21 @@ it('puts Export Diagnostics in the macOS Help menu', () => {
   Reflect.apply(item.click, undefined, [])
   expect(exportDiagnostics).toHaveBeenCalledOnce()
 })
+
+it.each(['mac', 'windows'] as const)(
+  'puts Safe Reload after Force Reload in the %s View menu',
+  (platform) => {
+    const safeReload = vi.fn()
+    const view = appMenuTemplate({ ...actions(null), safeReload }, platform).find(
+      ({ role }) => role === 'viewMenu'
+    )
+    const submenu = Array.isArray(view?.submenu) ? view.submenu : []
+    const index = submenu.findIndex(({ role }) => role === 'forceReload')
+    const item = submenu[index + 1]
+    expect(item?.id).toBe('safe-reload')
+    expect(item?.label).toBe('Safe Reload')
+    if (!item?.click) throw new Error('Missing Safe Reload action')
+    Reflect.apply(item.click, undefined, [])
+    expect(safeReload).toHaveBeenCalledOnce()
+  }
+)

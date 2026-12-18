@@ -67,10 +67,11 @@ it.each([false, true])(
     for (const label of [
       t('sidebar.copyBranch'),
       t('sidebar.copyFolderPath'),
+      t('schedules.menu'),
       t('delete.taskMenu')
     ])
       expect(button(container, label).getAttribute('role')).toBe('menuitem')
-    expect(container.querySelectorAll('[role=menuitem]')).toHaveLength(3)
+    expect(container.querySelectorAll('[role=menuitem]')).toHaveLength(4)
     const trigger = button(container, t('sidebar.taskMenu', { task: task.title }))
     expect(trigger.parentElement?.classList.contains('z-10!')).toBe(true)
     expect(useMoly.getState().selectedSessionId).toBeNull()

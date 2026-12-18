@@ -4,7 +4,7 @@ import {
   languageName,
   type SummaryLanguage
 } from '../../shared/summary-language'
-import type { Choice } from './orchestrator-settings-view'
+import type { Choice } from './choice'
 import { t } from './strings/t'
 
 export function summaryLanguageChoices(appLanguage: AppLanguage): Choice<SummaryLanguage | null>[] {

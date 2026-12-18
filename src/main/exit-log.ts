@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { t } from '../renderer/src/strings/t'
 import { paths } from './paths'
 import { processExitLine, testCopyCrashLine } from './presence'
+import { appendRotating } from './rotating-log'
 
 const restartProblemsFile = (): string => join(paths.userData(), 'restart-problems.jsonl')
 const restartProblemLimit = 50
@@ -26,7 +27,7 @@ export function recordExit(message: string, detail?: unknown): void {
   const text = detail instanceof Error ? (detail.stack ?? detail.message) : detail
   try {
     mkdirSync(paths.userData(), { recursive: true })
-    appendFileSync(
+    appendRotating(
       join(paths.userData(), 'exit.log'),
       `${new Date().toISOString()} ${message}${text === undefined ? '' : ` ${String(text)}`}\n`
     )

@@ -26,11 +26,14 @@ export class JiraRefused extends Error {
     super(message)
   }
 }
+// Jira answered and said what it refused, so the credential got through.
+export class JiraReplyRefused extends JiraRefused {}
 export class JiraUnavailable extends Error {
   constructor() {
     super(tEnglish('jira.api.unavailable'))
   }
 }
+export class JiraWriteUnknown extends Error {}
 
 export function jiraSite(input: string): string | null {
   if (
@@ -67,7 +70,7 @@ export function jiraClient(
   const secrets = [`Basic ${basic}`, basic, token].filter(Boolean)
   const redact = (text: string): string =>
     secrets.reduce((safe, secret) => safe.replaceAll(secret, '[key]'), text)
-  const clean = (text: string): string => redact(text.replace(/\p{Cc}/gu, '')).slice(0, 300)
+  const clean = (text: string): string => redact(text.replace(/\p{Cc}/gu, '')).slice(0, 600)
   const sanitize = (value: unknown): unknown => {
     if (typeof value === 'string') return redact(value)
     if (Array.isArray(value)) return value.map(sanitize)
@@ -115,18 +118,21 @@ export function jiraClient(
 
     let data: unknown
     try {
-      data = response.status === 204 ? undefined : sanitize(JSON.parse(text))
+      data = response.status === 204 || text === '' ? undefined : sanitize(JSON.parse(text))
     } catch {
       if (!response.ok) throw new JiraRefused()
       throw new JiraUnavailable()
     }
     const errors = errorReply.safeParse(data)
     const message = errors.success
-      ? [...(errors.data.errorMessages ?? []), ...Object.values(errors.data.errors ?? {})].join(
-          '; '
-        )
+      ? [
+          ...(errors.data.errorMessages ?? []),
+          ...Object.entries(errors.data.errors ?? {}).map(([field, text]) => `${field}: ${text}`)
+        ].join('; ')
       : ''
-    if (!response.ok || message) throw new JiraRefused(clean(message) || undefined)
+    const said = clean(message)
+    if (said) throw new JiraReplyRefused(said)
+    if (!response.ok) throw new JiraRefused()
     const parsed = schema.safeParse(data)
     if (!parsed.success) throw new JiraUnavailable()
     return parsed.data

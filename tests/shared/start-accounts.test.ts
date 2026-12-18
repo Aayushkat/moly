@@ -4,7 +4,8 @@ import {
   startAccounts,
   bestAccount,
   remainingPct,
-  liveUsedPct
+  liveUsedPct,
+  weeklyResetAt
 } from '../../src/shared/start-accounts'
 import type { LimitSnapshot } from '../../src/shared/types'
 
@@ -71,4 +72,15 @@ it.each([
   [{ usedPct: 40, resetsAt: null }, 40]
 ] as const)('returns only live usage for %j', (window, expected) => {
   expect(liveUsedPct(window, Date.parse('2026-01-02T00:00:00Z'))).toBe(expected)
+})
+
+it.each([
+  [undefined, null],
+  [null, null],
+  [{ usedPct: 10, resetsAt: null }, null],
+  [{ usedPct: 100, resetsAt: '2026-01-01T00:00:00Z' }, null],
+  [{ usedPct: 30, resetsAt: '2026-01-03T00:00:00Z' }, Date.parse('2026-01-03T00:00:00Z')]
+])('reads the weekly reset of %j as %s only while it is ahead', (weekly, expected) => {
+  const now = Date.parse('2026-01-02T00:00:00Z')
+  expect(weeklyResetAt(weekly && { ...snapshot('a', 0, 0), weekly }, now)).toBe(expected)
 })

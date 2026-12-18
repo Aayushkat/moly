@@ -1,7 +1,13 @@
 import { messageOf } from '../../shared/errors'
 import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { PresetResult, SkillActivityPlace, SkillPreset, SkillTarget } from '../../shared/types'
+import type {
+  PresetResult,
+  SkillActivityPlace,
+  SkillFlowKind,
+  SkillPreset,
+  SkillTarget
+} from '../../shared/types'
 import { t, type StringKey } from '../../renderer/src/strings/t'
 import { atPath, unlessCode } from '../errno'
 import { hashSkillFolder } from './content-hash'
@@ -22,7 +28,8 @@ export async function saveSkillSet(
   library: string,
   key: SkillSetKey,
   set: SkillPreset,
-  strings: SkillSetStrings
+  strings: SkillSetStrings,
+  extra: { kind?: SkillFlowKind } = {}
 ): Promise<void> {
   const index = await readLibraryIndex(library)
   const name = skillPresetSchema.safeParse(set).success ? set.name.trim() : ''
@@ -34,7 +41,8 @@ export async function saveSkillSet(
   const saved = {
     id: set.id,
     name,
-    skills: [...new Set(set.skills)].filter((skill) => Object.hasOwn(index.skills, skill))
+    skills: [...new Set(set.skills)].filter((skill) => Object.hasOwn(index.skills, skill)),
+    ...extra
   }
   index[key] = sets.some((s) => s.id === set.id)
     ? sets.map((s) => (s.id === set.id ? saved : s))

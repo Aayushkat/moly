@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Preparation } from '../../src/main/self-update/candidate'
-import type { prepareUpdate } from '../../src/main/self-update/prepare'
+import type { UpdateJob } from '../../src/main/self-update/prepare'
 import { UpdatePreparer } from '../../src/main/self-update/update-preparer'
 import {
   newOrchestrator,
@@ -43,7 +43,7 @@ function finishRun(result: 'green' | 'red', commit: string): OrchestratorState {
   return state
 }
 
-type Prepare = typeof prepareUpdate
+type Prepare = (job: UpdateJob) => Promise<Preparation>
 
 const ready = (commit: string): Preparation => ({ kind: 'ready', commit })
 

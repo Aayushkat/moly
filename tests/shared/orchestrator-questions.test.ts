@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   decidedByTimer,
+  timerAnswer,
   dueQuestions,
   nextDeadline,
   questionDeadline,
@@ -163,5 +164,14 @@ describe('timeoutEvent and decidedByTimer', () => {
     expect(decidedByTimer(state, 'task-a')).toBe(true)
     expect(decidedByTimer(state, 'task-b')).toBe(false)
     expect(decidedByTimer(state, 'task-c')).toBe(false)
+    expect(timerAnswer(state, 'task-a')).toBe('Only the messages')
+    expect(timerAnswer(state, 'task-b')).toBeNull()
+    expect(timerAnswer(state, 'task-c')).toBeNull()
+    state.questions.push({
+      ...state.questions[0],
+      id: 'later',
+      answer: { text: 'Both', by: 'timeout', at }
+    })
+    expect(timerAnswer(state, 'task-a')).toBe('Both')
   })
 })

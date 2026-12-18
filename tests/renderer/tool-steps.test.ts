@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { createElement } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ToolRow } from '../../src/renderer/src/components/aui/parts'
 import { ToolSteps } from '../../src/renderer/src/components/aui/ToolSteps'
 import { Transcript } from '../../src/main/agents/transcript'
 import { AcpToolCallRenderer } from '@agentclientprotocol/claude-agent-acp/dist/tool-calls/renderer.js'
@@ -15,7 +16,7 @@ import { button, click, render, mockMoly } from '../fixtures/dom'
 const step = (
   id: string,
   status: 'completed' | 'failed' | 'in_progress' = 'completed'
-): Extract<ChatItem, { kind: 'tool' }> => ({
+): Omit<Extract<ChatItem, { kind: 'tool' }>, 'input'> => ({
   kind: 'tool',
   id,
   turnId: 'turn',
@@ -221,3 +222,234 @@ it('matches the adapter text for a missing tool result', () => {
     content: [{ type: 'content', content: { type: 'text', text: MISSING_TOOL_RESULT } }]
   })
 })
+
+it('resolves current names at render and opens the raw call details', async () => {
+  const state = defaultState()
+  state.tasks = [taskOf('task', { title: 'molylab' })]
+  state.sessions = [sessionOf('target', { taskId: 'task', name: 'Orchestrator' })]
+  useMoly.setState({ state })
+  const details = {
+    ...step('read'),
+    toolName: 'mcp__molylab__read_session',
+    input: { id: 'target' }
+  }
+  const view = render(createElement(ToolRow, { details, result: 'answer' }))
+  expect(view.container.textContent).toContain('Read session Orchestrator · molylab')
+  expect(view.container.textContent).toContain('1m 20s')
+  expect(view.container.querySelector('[title="mcp__molylab__read_session"]')).not.toBeNull()
+  const toggle = button(view.container, 'Read session Orchestrator · molylab1m 20s')
+  expect(toggle.type).toBe('button')
+  expect(toggle.tabIndex).toBe(0)
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  await click(toggle)
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  expect(view.container.textContent).toContain('mcp__molylab__read_session')
+  expect(view.container.querySelector('.tool-detail')?.textContent).toContain(
+    'SessionOrchestrator · molylab'
+  )
+  expect(view.container.querySelector('.tool-detail')?.textContent).not.toContain('target')
+  expect(view.container.textContent).toContain('answer')
+  useMoly.setState({ state: { ...state, sessions: [{ ...state.sessions[0], name: 'Renamed' }] } })
+  view.rerender(createElement(ToolRow, { details, result: 'answer' }))
+  expect(view.container.textContent).toContain('Read session Renamed · molylab')
+  expect(view.container.querySelector('.tool-detail')?.textContent).toContain(
+    'SessionRenamed · molylab'
+  )
+  await click(toggle)
+  expect(view.container.querySelector('.tool-detail')).toBeNull()
+})
+
+it.each(['```\ntimed out\n```', ''])(
+  'shows a real failure reason and folds identical failures: %s',
+  (output) => {
+    const failure = {
+      ...step('bad', 'failed'),
+      toolName: 'mcp__chrome__take_screenshot',
+      input: { page: 1 },
+      output
+    }
+    const content = threadConverter()([
+      failure,
+      { ...failure, id: 'again' },
+      { ...failure, id: 'different', input: { page: 2 } }
+    ])[0].content
+    expect(content).toMatchObject([
+      { args: { count: 2, durationMs: 160000 } },
+      { args: { input: { page: 2 } } }
+    ])
+    const view = render(
+      createElement(ToolRow, {
+        details: { ...failure, count: 2, durationMs: 160000 },
+        result: output
+      })
+    )
+    expect(view.container.textContent).toContain(output ? '· timed out' : '· failed')
+    expect(view.container.textContent).toContain('×2 · 2m 40s')
+    expect(view.container.textContent).not.toContain('```')
+  }
+)
+
+it.each(['mcp__molylab__wait_for_session', 'Bash'])(
+  'shows the interruption reason once on %s',
+  (toolName) => {
+    const view = render(
+      createElement(ToolRow, {
+        details: {
+          title: 'wait',
+          toolName,
+          input: { id: 'target' },
+          status: 'interrupted'
+        },
+        result: 'Interrupted'
+      })
+    )
+    expect(view.container.textContent?.match(/Interrupted/g)).toHaveLength(1)
+    expect(view.container.querySelector('button')?.getAttribute('aria-expanded')).toBe('false')
+  }
+)
+
+it('opens the last call of a folded failure group with its complete error', async () => {
+  const failure = {
+    ...step('first', 'failed'),
+    toolName: 'mcp__molylab__read_session',
+    input: { id: 'target' },
+    output: '```\ntimed out\nfirst attempt\n```'
+  }
+  const error = '```\ntimed out\n' + 'last attempt\n'.repeat(100) + '```'
+  const state = defaultState()
+  state.tasks = [taskOf('task')]
+  state.sessions = [sessionOf('s', { taskId: 'task', status: 'idle' })]
+  useMoly.setState({
+    chats: { s: [failure, { ...failure, id: 'last', output: error }] }
+  })
+  const view = render(createElement(ChatView, { state, sessionId: 's' }))
+  const toggle = button(view.container, 'Read session target · timed out×2 · 2m 40s')
+  await click(toggle)
+  const panel = view.container.querySelector('.tool-detail')
+  expect(panel?.textContent).toContain('Last call of 2')
+  expect(panel?.textContent).toContain(error)
+  expect(panel?.textContent).not.toContain('first attempt')
+  expect(panel?.textContent).toContain('mcp__molylab__read_session')
+})
+
+it('shows encoded tool arguments as labelled fields and preserves structured results', async () => {
+  const view = render(
+    createElement(ToolRow, {
+      details: {
+        ...step('lookup'),
+        input: { arguments: JSON.stringify({ issue: 'ENG-722', include_comments: true }) }
+      },
+      result: { title: 'Tool rows', lines: [1, 2] }
+    })
+  )
+  const toggle = view.container.querySelector('button')
+  if (!toggle) throw new Error('Missing tool toggle')
+  await click(toggle)
+  const panel = view.container.querySelector('.tool-detail')
+  expect(panel?.textContent).toContain('IssueENG-722')
+  expect(panel?.textContent).toContain('Include commentstrue')
+  expect(panel?.textContent).toContain(
+    JSON.stringify({ title: 'Tool rows', lines: [1, 2] }, null, 2)
+  )
+})
+
+it('opens image thumbnails without toggling the tool details', async () => {
+  const view = render(
+    createElement(ToolSteps, {
+      steps: [{ ...step('screenshot'), images: ['data:image/png;base64,aA=='] }]
+    })
+  )
+  await click(button(view.container, '1 step · 1m 20s'))
+  const toggle = button(view.container, 'screenshotscreenshot output1m 20s')
+  await click(button(view.container, 'Open image'))
+  expect(view.container.querySelector('dialog')?.open).toBe(true)
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(view.container.querySelector('.tool-detail')).toBeNull()
+})
+
+it('keeps only the last folded failure image with the last call details', () => {
+  const failure = {
+    ...step('first', 'failed'),
+    input: {},
+    content: [
+      {
+        type: 'content' as const,
+        content: { type: 'image' as const, mimeType: 'image/png', data: 'YQ==' }
+      }
+    ],
+    output: 'timed out'
+  }
+  const parts = threadConverter()([
+    failure,
+    {
+      ...failure,
+      id: 'last',
+      content: [
+        { type: 'content', content: { type: 'image', mimeType: 'image/png', data: 'Yg==' } }
+      ]
+    }
+  ])[0].content
+  expect(parts).toHaveLength(2)
+  expect(parts[1]).toEqual({ type: 'image', image: 'data:image/png;base64,Yg==' })
+})
+
+it.each([
+  [
+    {
+      content: [
+        { type: 'text', text: 'timed out\nConnection closed' },
+        { type: 'text', text: 'Retry later' }
+      ],
+      isError: true
+    },
+    'timed out\nConnection closed\nRetry later'
+  ],
+  [{ message: 'Connection closed\nRetry later' }, 'Connection closed\nRetry later'],
+  [{ error: 'denied' }, JSON.stringify({ error: 'denied' }, null, 2)],
+  [
+    { code: 500, detail: 'Service unavailable' },
+    JSON.stringify({ code: 500, detail: 'Service unavailable' }, null, 2)
+  ],
+  [undefined, 'failed']
+])('shows the full structured error text in the opened panel', async (result, expected) => {
+  const view = render(
+    createElement(ToolRow, {
+      details: { ...step('bad', 'failed'), toolName: 'mcp__chrome__take_screenshot' },
+      result
+    })
+  )
+  const toggle = view.container.querySelector('button')
+  if (!toggle) throw new Error('Missing tool toggle')
+  await click(toggle)
+  const panel = view.container.querySelector('.tool-detail')
+  expect(panel?.querySelector('pre')?.textContent).toBe('')
+  expect(panel?.querySelectorAll('pre')[1]?.textContent).toBe(expected)
+  expect(panel?.textContent).not.toContain('isError')
+})
+it.each(['mcp__molylab__moly_read', 'mcp.molylab.moly_run', 'molylab__moly_read'])(
+  'shows script commands beneath the description and hides JavaScript for %s',
+  async (toolName) => {
+    const view = render(
+      createElement(ToolRow, {
+        details: {
+          title: 'Count open tickets',
+          toolName,
+          status: 'completed',
+          input: {
+            description: 'Count open tickets',
+            code: 'return await moly.json("overview", {})'
+          }
+        },
+        result: '3\nMoly commands called: overview'
+      })
+    )
+    const toggle = view.container.querySelector('button')
+    expect(toggle?.textContent).toContain('Count open tickets')
+    expect(toggle?.querySelector('.block')?.textContent).toBe('Commands: overview')
+    if (!toggle) throw new Error('Missing disclosure')
+    await click(toggle)
+    expect(view.container.textContent).not.toContain('return await')
+    expect(view.container.textContent).not.toContain('Input')
+    expect(view.container.textContent).toContain('3')
+  }
+)

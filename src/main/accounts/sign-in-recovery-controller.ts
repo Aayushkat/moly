@@ -41,8 +41,8 @@ export class SignInRecoveryController {
       >
       accounts: Pick<AccountService, 'needsSignIn' | 'markNeedsSignIn'>
       limits: Pick<LimitService, 'snapshot' | 'exhaustedUntil'>
-      // Runs the CLI step that renews an expired login in configDir (null for the default login).
-      renew: (configDir: string | null, signal: AbortSignal) => Promise<void>
+      // Renews the login and checks whether the service still refuses it.
+      renew: (configDir: string | null, signal: AbortSignal) => Promise<boolean>
     }
   ) {
     d.sessions.onRemoved((ids) => {
@@ -65,6 +65,7 @@ export class SignInRecoveryController {
   // A sign-in finished in Moly resends at once. A health check can read a refused login as fine,
   // so after one the prompt goes again only once a renewal proves the login works.
   signedInAgain(accountId: string, source: 'check' | 'signIn'): void {
+    if (source === 'check' && this.refused.has(accountId)) return
     if (source === 'signIn') this.refused.delete(accountId)
     const waiting = this.d.store
       .get()
@@ -80,7 +81,6 @@ export class SignInRecoveryController {
     void renewal
       .then((result) => {
         if (result !== 'renewed') {
-          this.refused.add(accountId)
           return this.d.accounts.markNeedsSignIn(accountId)
         }
         for (const session of waiting)
@@ -97,6 +97,7 @@ export class SignInRecoveryController {
     const resent = this.resent.has(sessionId)
     let session = this.waiting(sessionId)
     if (!session) return
+    if (resent && failure === 'auth') this.refused.add(limitIdOf(session.accountId, session.agent))
     let next = this.decide(session, failure, 'notTried', resent)
     if (next.kind === 'renew') {
       const renewal = await this.renew(session)
@@ -154,9 +155,13 @@ export class SignInRecoveryController {
         : this.d.store.get().aiAccounts.find(({ id }) => id === session.accountId)
     if (account === undefined) return 'failed'
     try {
-      await this.d.sessions.withAccountGuard(accountKey(session), () =>
+      const works = await this.d.sessions.withAccountGuard(accountKey(session), () =>
         this.d.renew(account?.configDir ?? null, this.d.sessions.quitSignal)
       )
+      if (!works) {
+        this.refused.add(limitIdOf(session.accountId, session.agent))
+        return 'failed'
+      }
       this.refused.delete(limitIdOf(session.accountId, session.agent))
       return 'renewed'
     } catch (error) {

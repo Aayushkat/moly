@@ -342,6 +342,37 @@ describe('checks in fresh sessions', () => {
     )
   })
 
+  it('a checker that could not run stops the item with its reason, and only with no findings', async () => {
+    await call('work_built', { item: 'W1' })
+    const stop = { item: 'W1', step: 'review', fresh: true, couldNotRun: 'the skill is missing' }
+    expect(await call('report_check', { ...stop, findings: [finding()] }, 'checker')).toEqual({
+      error: t('work.checker.couldNotRunWithFindings')
+    })
+    expect(await call('report_check', { ...stop, findings: [] }, 'flow')).toEqual({
+      error: t('work.checker.couldNotRunOnlyChecker')
+    })
+    expect(
+      await call('report_check', { ...stop, couldNotRun: 'x'.repeat(301), findings: [] }, 'checker')
+    ).toHaveProperty('error')
+    expect(item()?.items[0].state).toBe('checking')
+    expect(await call('report_check', { ...stop, findings: [] }, 'checker')).toEqual({
+      findings: []
+    })
+    expect(item()?.items[0]).toMatchObject({
+      state: 'stuck',
+      stuckReason: t('work.checker.couldNotRun', {
+        skill: 'review',
+        reason: 'the skill is missing'
+      }),
+      stuckKind: 'check-could-not-run',
+      steps: [
+        { skill: 'review', status: 'waiting', findings: 0 },
+        { skill: 'audit', status: 'waiting', findings: 0 }
+      ]
+    })
+    expect(checkers.reported).toHaveBeenCalledOnce()
+  })
+
   it('records the commit when the last check comes in, and opens a re-check from it', async () => {
     store.update((state) => {
       state.sessions[2].checker = { ...role, step: 'audit' }

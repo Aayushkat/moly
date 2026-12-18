@@ -212,6 +212,71 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
     handoff: 'Traspaso'
   },
   chat: {
+    toolRawName: 'Herramienta',
+    toolCommands: 'Comandos: {commands}',
+    toolInput: 'Entrada',
+    toolResult: 'Resultado',
+    toolError: 'Error',
+    toolSession: 'Sesión',
+    toolCalls: 'Llamadas',
+    toolLastCall: 'Última llamada de {count}',
+    toolNoResult: 'Sin resultado',
+    toolTitles: {
+      list_sessions: 'Mostró sesiones',
+      read_session: 'Leyó la sesión',
+      send_message: 'Envió un mensaje a',
+      create_task: 'Creó el árbol de trabajo',
+      create_session: 'Creó la sesión',
+      wait_for_session: 'Esperando a',
+      list_skills: 'Mostró habilidades',
+      skill_status: 'Leyó el estado de la habilidad',
+      request_skill: 'Solicitó la habilidad',
+      start_work: 'Inició el trabajo',
+      work_built: 'Terminó la implementación',
+      report_check: 'Informó de la revisión',
+      report_fixes: 'Informó de las correcciones',
+      work_status: 'Leyó el estado del trabajo',
+      orchestrator_status: 'Leyó el estado del orquestador',
+      add_goal: 'Añadió el objetivo',
+      reprioritise: 'Cambió la prioridad del objetivo',
+      hold_goals: 'Puso objetivos en pausa',
+      resume_goals: 'Reanudó objetivos',
+      put_aside_task: 'Apartó la tarea',
+      cancel_goal: 'Canceló el objetivo',
+      delete_goal: 'Eliminó el objetivo',
+      resume_task: 'Reanudó la tarea',
+      retry_task: 'Reintentó la tarea',
+      stop_full_run: 'Detuvo todas las pruebas',
+      run_full_run: 'Inició todas las pruebas',
+      accept_task: 'Aceptó la tarea',
+      explain_goal: 'Explicó el objetivo',
+      explain_task: 'Explicó la tarea',
+      change_plan: 'Cambió el plan',
+      propose_pull_requests: 'Propuso solicitudes de cambios',
+      open_pull_requests: 'Abrió solicitudes de cambios',
+      merge_pull_request: 'Fusionó la solicitud de cambios',
+      fix_pull_request: 'Comenzó a corregir la solicitud de cambios',
+      change_setting: 'Cambió el ajuste',
+      update_moly: 'Actualizó Moly',
+      submit_plan: 'Envió el plan',
+      give_to_orchestrator: 'Entregó al orquestador',
+      linear_read_issue: 'leyó',
+      linear_image: 'leyó la imagen',
+      linear_team: 'leyó el equipo',
+      linear_find_issues: 'buscó incidencias',
+      linear_create_issue: 'creó',
+      linear_update_issue: 'actualizó',
+      linear_comment: 'comentó en',
+      linear_edit_comment: 'editó el comentario',
+      linear_delete_comment: 'eliminó el comentario',
+      linear_relate: 'relacionó incidencias',
+      linear_unrelate: 'eliminó la relación entre incidencias',
+      linear_attach_link: 'adjuntó un enlace a',
+      moly_search: 'Buscó comandos de Moly',
+      moly_read: 'Leyó con un script',
+      moly_run: 'Ejecutó un script',
+      failed: 'falló'
+    },
     find: {
       label: 'Buscar en el chat',
       count: '{current} de {total}',
@@ -231,7 +296,9 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
       stuck: {
         one: '{count} se atascó en verificaciones',
         many: '{count} se atascaron en verificaciones'
-      }
+      },
+      days: { one: '{count} día', many: '{count} días' },
+      busiest: 'Día más activo {day}: {count} fusionadas'
     },
     archivedBar: 'Esta sesión está archivada.',
     failed: {
@@ -547,5 +614,27 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
     noConsoleErrors: 'No hay errores de consola que enviar',
     sendConsoleErrors: 'Enviar al agente',
     dismissConsoleErrors: 'Descartar'
+  },
+  folderAccess: {
+    refused: 'macOS bloqueó el acceso a tu carpeta {folder}',
+    refusedAllFiles: 'macOS bloqueó el acceso total al disco',
+    askedAgain:
+      'macOS volverá a preguntar la próxima vez que el agente abra tu carpeta {folder}. Haz clic en Permitir.',
+    stillRefused:
+      'macOS sigue bloqueando el acceso a tu carpeta {folder}. Permítelo en Ajustes del Sistema › Privacidad y seguridad › Archivos y carpetas.',
+    openSettings: 'Abrir ajustes',
+    askAgain: 'Volver a preguntar',
+    openSettingsFailed:
+      'No se pudieron abrir los Ajustes del Sistema. Ábrelos desde el menú Apple y ve a Privacidad y seguridad.',
+    askAgainFailed:
+      'macOS no restableció el acceso a tu carpeta {folder}, así que no volverá a preguntar. Permítelo en Ajustes del Sistema.',
+    askAgainNotOffered:
+      'Volver a preguntar solo funciona con las carpetas Escritorio, Documentos y Descargas.',
+    noticeGone: 'Este aviso ya no está en el chat.',
+    folders: {
+      Desktop: 'Escritorio',
+      Documents: 'Documentos',
+      Downloads: 'Descargas'
+    }
   }
 }

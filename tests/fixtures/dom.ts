@@ -3,6 +3,59 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, vi } from 'vitest'
 import { t } from '../../src/renderer/src/strings/t'
 
+const intersectionObservers = new Set<FakeIntersectionObserver>()
+
+class FakeIntersectionObserver implements IntersectionObserver {
+  readonly root = null
+  readonly rootMargin = '0px'
+  readonly thresholds = [0]
+  readonly targets = new Set<Element>()
+
+  constructor(readonly callback: IntersectionObserverCallback) {
+    intersectionObservers.add(this)
+  }
+
+  observe(target: Element): void {
+    this.targets.add(target)
+  }
+
+  unobserve(target: Element): void {
+    this.targets.delete(target)
+  }
+
+  disconnect(): void {
+    this.targets.clear()
+    intersectionObservers.delete(this)
+  }
+
+  takeRecords(): IntersectionObserverEntry[] {
+    return []
+  }
+}
+
+globalThis.IntersectionObserver = FakeIntersectionObserver
+
+export function reportIntersection(target: Element, isIntersecting: boolean): void {
+  for (const observer of intersectionObservers) {
+    if (!observer.targets.has(target)) continue
+    const rect = target.getBoundingClientRect()
+    observer.callback(
+      [
+        {
+          target,
+          isIntersecting,
+          intersectionRatio: isIntersecting ? 1 : 0,
+          boundingClientRect: rect,
+          intersectionRect: rect,
+          rootBounds: null,
+          time: 0
+        }
+      ],
+      observer
+    )
+  }
+}
+
 export function stubResizeObserver(): void {
   vi.stubGlobal(
     'ResizeObserver',
@@ -68,6 +121,22 @@ export function button(container: ParentNode, name: string): HTMLButtonElement {
   return matches[0]
 }
 
+// The button in the row of that name; a space page also names accounts in rows of their own.
+export function rowButton(container: ParentNode, name: string, label: string): HTMLButtonElement {
+  const rows = [...container.querySelectorAll<HTMLElement>('div.min-h-12')].filter(
+    (row) => row.querySelector('span.font-medium')?.textContent === name
+  )
+  const [match, ...more] = rows.flatMap((row) => {
+    try {
+      return [button(row, label)]
+    } catch {
+      return []
+    }
+  })
+  if (!match || more.length) throw new Error(`Expected one ${label} button in ${name}`)
+  return match
+}
+
 export async function flush(): Promise<void> {
   await act(async () => {})
 }
@@ -105,6 +174,7 @@ export function mockMoly(api: object): void {
     configurable: true,
     value: {
       platform: 'mac',
+      searchConversations: async () => [],
       higgsfieldStatus: async () => 'connected',
       getAbout: async () => null,
       checkAccounts: async () => {},
@@ -129,6 +199,7 @@ export function mockMoly(api: object): void {
         'readSkills' in api && typeof api.readSkills === 'function'
           ? api.readSkills()
           : Promise.resolve(emptySkills),
+      readCommandCounts: async () => [],
       readSkillFlowTotals: async () => [],
       readSkillUsageCache: async () => noUsage,
       refreshSkillUsage: async () => noUsage,

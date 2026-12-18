@@ -5,6 +5,7 @@ import type { Platform } from '../shared/platform'
 interface MenuActions {
   softRestart: () => void
   goBack: (() => void) | null
+  safeReload: () => void
   openSettings: () => void
   openChangelog: () => void
   exportDiagnostics: () => void
@@ -30,6 +31,7 @@ function viewMenu(actions: MenuActions): MenuItemConstructorOptions {
     submenu: [
       { role: 'reload' },
       { role: 'forceReload' },
+      { id: 'safe-reload', label: t('menu.safeReload'), click: actions.safeReload },
       { role: 'toggleDevTools' },
       { type: 'separator' },
       { role: 'resetZoom', accelerator: '', registerAccelerator: false },

@@ -1,7 +1,7 @@
-import { appendFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { t } from '../../renderer/src/strings/t'
 import { messageOf } from '../../shared/errors'
+import { appendRotating } from '../rotating-log'
 import { isAlive } from '../self-update/install-ops'
 import { holderAlive, lidHoldersDir } from './lid-holders'
 import { lidSystem } from './lid-system'
@@ -36,7 +36,7 @@ function log(args: WatchdogArgs, line: string): void {
   const stamped = `${new Date().toISOString()} ${line}\n`
   if (args.kind === 'watch') {
     try {
-      appendFileSync(args.log, stamped, { mode: 0o600 })
+      appendRotating(args.log, stamped, 0o600)
       return
     } catch (error) {
       process.stderr.write(`${messageOf(error)}\n`)

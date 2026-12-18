@@ -1,6 +1,6 @@
 import type { ThreadMessageLike } from '@assistant-ui/react'
 import { describe, expect, it } from 'vitest'
-import { blockToOpen, findInChat, stepMatch } from '../../src/renderer/src/chat-find'
+import { blockToOpen, findInChat, locateMessage, stepMatch } from '../../src/renderer/src/chat-find'
 import type { FoldItem } from '../../src/renderer/src/chat-folds'
 
 const message = (id: string, text: string): ThreadMessageLike => ({
@@ -76,4 +76,12 @@ describe('blockToOpen', () => {
     expect(blockToOpen({ messageId: 'c' }, [])).toBeUndefined()
     expect(blockToOpen(undefined, [])).toBeUndefined()
   })
+})
+
+it('locates rendered messages inside and outside folds and ignores missing ids', () => {
+  const items = [fold('earlier', [message('a', 'hay')]), plain('b', 'needle')]
+  expect(locateMessage(items, 'a')).toEqual({ messageId: 'a', foldId: 'earlier' })
+  expect(locateMessage(items, 'b')).toEqual({ messageId: 'b', foldId: undefined })
+  expect(locateMessage(items, 'missing')).toBeUndefined()
+  expect(locateMessage(items, undefined)).toBeUndefined()
 })

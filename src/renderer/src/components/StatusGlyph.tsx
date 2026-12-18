@@ -1,3 +1,4 @@
+import { pauseOffscreen } from '../offscreen-motion'
 import type { ReactNode } from 'react'
 import type { GlyphState } from '../glyphs'
 import { t } from '../strings/t'
@@ -69,6 +70,7 @@ export function StatusGlyph({
 }): React.JSX.Element {
   return (
     <svg
+      ref={state === 'running' ? pauseOffscreen : undefined}
       viewBox="0 0 24 24"
       role="img"
       aria-label={t(`status.${state}`)}

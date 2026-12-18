@@ -42,6 +42,7 @@ export function currentSettingsRow(
     case 'changelog':
       return 'about'
     case 'linear':
+    case 'jira':
     case 'plugins':
       return state.spaces.some(({ id }) => id === spaceId) ? `space:${spaceId}` : null
     case 'general': {

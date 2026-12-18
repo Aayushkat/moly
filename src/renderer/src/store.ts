@@ -1,3 +1,4 @@
+import type { ClipboardImage } from '../../shared/types'
 import type { MachineStatus } from '../../shared/core-budget'
 import { NO_PULL_REQUESTS, type PullRequestsView } from '../../shared/pull-requests'
 import { nextChatTextSize, type ChatTextAction } from '../../shared/chat-text-size'
@@ -107,7 +108,8 @@ import {
   type DraftImage
 } from './prompt-images'
 import { setLanguage, t } from './strings/t'
-import { offerFor, type ClipboardOffer } from './clipboard-offer'
+import { offerFor, shouldCheckClipboard, type ClipboardOffer } from './clipboard-offer'
+import { rememberClipboardImage } from '../../shared/clipboard-image'
 import type { ChatFindState } from './chat-find'
 import type { MachineHold } from '../../shared/core-budget'
 import {
@@ -217,6 +219,13 @@ export interface OrchestratorPanelState {
   shown: { taskId: string } | null
 }
 
+interface PendingReveal {
+  sessionId: string
+  itemId: string
+  query: string
+  loaded: boolean
+}
+
 interface MolyStore {
   orchestrators: Record<string, OrchestratorState>
   orchestratorsLoaded: boolean
@@ -235,7 +244,8 @@ interface MolyStore {
   orchestratorPanels: Record<string, OrchestratorPanelState>
   chatTextNotice: { size: number } | null
   skillsPage: SkillsPage
-  skillsSection: typeof NEW_SKILLS_SECTION | null
+  // The id of a page section to scroll to once the page shows.
+  skillsSection: string | null
   resumeNotices: SessionsContinuedEvent[]
   devServerUrls: Record<string, string>
   previews: Record<string, PreviewState>
@@ -252,6 +262,7 @@ interface MolyStore {
   spaceSwitchOffers: Record<string, SpaceSwitchOffer>
   switchOffers: Record<string, SwitchOffer>
   limits: LimitSnapshot[]
+  devServers: Record<string, number[]>
   storage: StorageReport | null
   storageAdvice: StorageAdvice | null
   pendingFocusSessionId: string | null
@@ -312,8 +323,6 @@ interface MolyStore {
   imageDrafts: Record<string, DraftImage[]>
   // An image found in the clipboard when the window came to the front, offered to the open chat.
   clipboardOffer: ClipboardOffer | null
-  // Keys of the clipboard images offered this run; each is offered once.
-  offeredImages: string[]
   drafts: Record<string, string>
   // Board answers by card key, kept across restarts; the error of a reply that was not sent.
   replyDrafts: ReplyDrafts
@@ -331,6 +340,7 @@ interface MolyStore {
   viewedSessions: string[]
   selectedSessionId: string | null
   composerFocusFor: string | null
+  pendingReveal: PendingReveal | null
   chatFind: ChatFindState | null
   newTask: NewTaskRequest | null
   appError: string | null
@@ -361,6 +371,7 @@ export const useMoly = create<MolyStore>(() => ({
   spaceSwitchOffers: {},
   switchOffers: {},
   limits: [],
+  devServers: {},
   storage: null,
   storageAdvice: null,
   pendingFocusSessionId: null,
@@ -409,7 +420,6 @@ export const useMoly = create<MolyStore>(() => ({
   actionErrors: {},
   imageDrafts: {},
   clipboardOffer: null,
-  offeredImages: [],
   drafts: {},
   replyDrafts: {},
   replyErrors: {},
@@ -420,6 +430,7 @@ export const useMoly = create<MolyStore>(() => ({
   viewedSessions: [],
   selectedSessionId: null,
   composerFocusFor: null,
+  pendingReveal: null,
   chatFind: null,
   newTask: null,
   appError: null
@@ -790,6 +801,9 @@ export function apply(event: MolyEvent): void {
     case 'limits':
       useMoly.setState({ limits: event.snapshots })
       return
+    case 'dev-servers':
+      useMoly.setState({ devServers: event.ports })
+      return
     case 'storage':
       useMoly.setState({ storage: event.report })
       return
@@ -1001,6 +1015,10 @@ export function apply(event: MolyEvent): void {
     }
     case 'chat-replace':
       useMoly.setState((store) => ({
+        pendingReveal:
+          store.pendingReveal?.sessionId === event.sessionId
+            ? { ...store.pendingReveal, loaded: true }
+            : store.pendingReveal,
         chats: { ...store.chats, [event.sessionId]: event.items },
         lastLine: {
           ...store.lastLine,
@@ -1176,6 +1194,13 @@ export function select(sessionId: string | null): void {
   openSession(sessionId)
 }
 
+export function revealConversation(sessionId: string, itemId: string, query: string): void {
+  const { chatFind } = useMoly.getState()
+  if (chatFind) closeChatFind(chatFind)
+  useMoly.setState({ pendingReveal: { sessionId, itemId, query, loaded: false } })
+  select(sessionId)
+}
+
 export async function archiveSession(sessionId: string): Promise<void> {
   await window.moly.archiveSession(sessionId)
   const { state, selectedSessionId } = useMoly.getState()
@@ -1215,15 +1240,33 @@ function selectInSpace(spaceId: string, sessionId: string | null): void {
   if (sessionId === null) useMoly.setState({ emptySpaceId: spaceId })
 }
 
+function cancelReveal(sessionId: string): void {
+  const { pendingReveal } = useMoly.getState()
+  if (pendingReveal?.sessionId !== sessionId) return
+  useMoly.setState({
+    pendingReveal: null,
+    chatFind: { sessionId, query: pendingReveal.query, index: 0, opened: [] }
+  })
+}
+
 function openSession(sessionId: string | null): void {
-  if (!sessionId || useMoly.getState().state?.sessions.find(({ id }) => id === sessionId)?.removing)
+  if (!sessionId) return
+  if (useMoly.getState().state?.sessions.find(({ id }) => id === sessionId)?.removing) {
+    cancelReveal(sessionId)
     return
-  // Main publishes the snapshot on the event stream, ordered before later chunks.
+  }
+  // Main publishes chat-replace before later chunks; a pending reveal waits for that snapshot.
   run(
-    window.moly.openSession(sessionId).then(() => {
-      loadOptions(sessionId)
-      loadIdentity(sessionId)
-    }),
+    window.moly
+      .openSession(sessionId)
+      .then(() => {
+        loadOptions(sessionId)
+        loadIdentity(sessionId)
+      })
+      .catch((error: unknown) => {
+        cancelReveal(sessionId)
+        throw error
+      }),
     sessionId
   )
 }
@@ -1245,6 +1288,7 @@ function show(sessionId: string | null): void {
       ...store,
       emptySpaceId: null,
       selectedSessionId: sessionId,
+      pendingReveal: store.pendingReveal?.sessionId === sessionId ? store.pendingReveal : null,
       selectedSpaceId:
         sessionId && store.state
           ? (currentSpace(store.state, store.selectedSpaceId, sessionId)?.id ?? null)
@@ -1464,17 +1508,14 @@ export const SKILLS_PAGES = [
   'config'
 ] as const
 export type NamedSkillsPage = (typeof SKILLS_PAGES)[number]
-export type SkillsPage = NamedSkillsPage | `preset:${string}` | `flow:${string}` | ScopeKey
+export type SkillsPage = NamedSkillsPage | `preset:${string}` | ScopeKey
 
 export const isNamedSkillsPage = (page: string): page is NamedSkillsPage =>
   (SKILLS_PAGES as readonly string[]).includes(page)
 
 export const NEW_SKILLS_SECTION = 'new-skills'
 
-export function openSkillsPage(
-  page: SkillsPage,
-  section: typeof NEW_SKILLS_SECTION | null = null
-): void {
+export function openSkillsPage(page: SkillsPage, section: string | null = null): void {
   useMoly.setState({ skillsPage: page, skillsSection: section })
 }
 
@@ -1898,17 +1939,24 @@ export function pasteClipboardFile(
   )
 }
 
-// Focus events that arrive while the clipboard is being read add no second check.
+// Focus events and timer ticks share one in-flight read.
 let checkingClipboard = false
+let clipboardFailed = false
 
 function checkClipboard(): void {
-  if (checkingClipboard) return
+  if (checkingClipboard || !clipboardCheckAllowed()) return
   checkingClipboard = true
-  run(
-    offerClipboardImage().finally(() => {
+  void offerClipboardImage()
+    .then(() => {
+      clipboardFailed = false
+    })
+    .catch((error: unknown) => {
+      if (!clipboardFailed) useMoly.setState({ appError: errorMessage(error) })
+      clipboardFailed = true
+    })
+    .finally(() => {
       checkingClipboard = false
     })
-  )
 }
 
 function chatOpen(): boolean {
@@ -1916,18 +1964,67 @@ function chatOpen(): boolean {
   return Boolean(selectedSessionId && !settingsView)
 }
 
+function clipboardCheckAllowed(): boolean {
+  const { windowActive, state } = useMoly.getState()
+  return shouldCheckClipboard({
+    focused: windowActive,
+    chatOpen: chatOpen(),
+    enabled: state?.settings.offerClipboardScreenshots ?? false
+  })
+}
+
+let clipboardTimer: ReturnType<typeof setInterval> | undefined
+const stopClipboardSubscription = useMoly.subscribe(() => {
+  if (clipboardCheckAllowed()) {
+    clipboardTimer ??= setInterval(checkClipboard, 1000)
+  } else if (clipboardTimer !== undefined) {
+    clearInterval(clipboardTimer)
+    clipboardTimer = undefined
+  }
+})
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    stopClipboardSubscription()
+    clearInterval(clipboardTimer)
+  })
+}
+
 async function offerClipboardImage(): Promise<void> {
   const peek = await window.moly.peekClipboardImage()
-  const handled = useMoly.getState().offeredImages
-  const offer = offerFor({ peek, chatOpen: chatOpen(), handled })
+  if (!clipboardCheckAllowed()) return
+  const offer = unseenClipboardImage(peek)
   if (!offer) return
   // Null when the clipboard changed since the peek; the image it held is simply not offered.
   const bytes = await window.moly.readClipboardImage(offer.key)
-  if (!bytes || !chatOpen()) return
+  if (!bytes || !clipboardCheckAllowed() || !unseenClipboardImage(offer)) return
+  useMoly.setState({ clipboardOffer: { ...offer, bytes } })
+  run(rememberHandledClipboardImage(offer.key))
+}
+
+function unseenClipboardImage(peek: ClipboardImage | null): ClipboardImage | null {
+  const { state, clipboardOffer } = useMoly.getState()
+  const handled = [...(state?.offeredClipboardImages ?? [])]
+  if (clipboardOffer) handled.push(clipboardOffer.key)
+  return offerFor({ peek, chatOpen: chatOpen(), handled })
+}
+
+export async function handleClipboardImagePaste(): Promise<void> {
+  if (!useMoly.getState().state?.settings.offerClipboardScreenshots) return
+  const peek = await window.moly.peekClipboardImage()
+  if (!peek) return
+  if (useMoly.getState().clipboardOffer?.key === peek.key) dismissClipboardOffer()
+  await rememberHandledClipboardImage(peek.key)
+}
+
+async function rememberHandledClipboardImage(key: string): Promise<void> {
   useMoly.setState((store) => ({
-    clipboardOffer: { ...offer, bytes },
-    offeredImages: [...store.offeredImages, offer.key]
+    state: store.state && {
+      ...store.state,
+      offeredClipboardImages: rememberClipboardImage(store.state.offeredClipboardImages, key)
+    }
   }))
+  await window.moly.rememberClipboardImage(key)
 }
 
 export function dismissClipboardOffer(): void {

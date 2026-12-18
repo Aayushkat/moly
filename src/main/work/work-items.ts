@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { StopKind } from '../../shared/orchestrator/state'
 import type {
   SessionSkillFlow,
   SessionWork,
@@ -6,7 +7,7 @@ import type {
   WorkRecheck,
   WorkStepChecks
 } from '../../shared/types'
-import { TESTS_ONLY_STEP } from '../../shared/work-step'
+import { stepName, TESTS_ONLY_STEP } from '../../shared/work-step'
 import { shorten } from '../../shared/latest-sentence'
 import { t, tEnglish } from '../../renderer/src/strings/t'
 import { LocalizedError } from '../../shared/localized-error'
@@ -14,6 +15,7 @@ import { LocalizedError } from '../../shared/localized-error'
 export const MAX_FINDINGS = 50
 export const MAX_DECISIONS = 50
 export const MAX_TEXT = 1000
+const MAX_REASON = 300
 const RECHECK_STEP = 'recheck'
 
 const text = z
@@ -73,7 +75,13 @@ export const workInput = {
     findings: z
       .array(findingSchema)
       .max(MAX_FINDINGS, tEnglish('work.tooManyFindings', { max: MAX_FINDINGS })),
-    earlier: z.array(verdictSchema).max(MAX_FINDINGS).optional()
+    earlier: z.array(verdictSchema).max(MAX_FINDINGS).optional(),
+    couldNotRun: z
+      .string()
+      .trim()
+      .min(1)
+      .max(MAX_REASON, tEnglish('work.textTooLong', { max: MAX_REASON }))
+      .optional()
   },
   fixes: {
     item: key,
@@ -170,7 +178,10 @@ export function recheckInput(
   input: { title: string; ticket?: string },
   recheck: WorkRecheck
 ): { title: string; ticket?: string; recheck: WorkRecheck } {
-  return { ...input, title: tEnglish('work.recheck.title', { title: input.title }), recheck }
+  const title = tEnglish(recheck.merge ? 'work.recheck.resolutionTitle' : 'work.recheck.title', {
+    title: input.title
+  })
+  return { ...input, title, recheck }
 }
 
 // The commit the last checked item of the session was at when its last check came in.
@@ -231,15 +242,7 @@ export function reportCheck(
   },
   others: ItemChecks[]
 ): { item: WorkItem; checks: ItemChecks; findings: Finding[] } {
-  assertBuilt(item)
-  if (!item.steps.some(({ skill }) => skill === input.step))
-    throw new Error(
-      tEnglish('work.unknownStep', {
-        step: input.step,
-        item: item.id,
-        steps: item.steps.map(({ skill }) => skill).join(', ')
-      })
-    )
+  assertStep(item, input.step)
   const verdicts = earlierVerdicts(item, input.earlier)
   let next = checks.nextFinding
   const findings = [...verdicts.notFixed, ...input.findings].map((finding) => ({
@@ -266,6 +269,22 @@ export function reportCheck(
     nextFinding: next
   }
   return { item: settle(item, updated), checks: updated, findings }
+}
+
+// The check could not do its job: the item is stuck with the reason, and the step stays waiting.
+export function stopCheck(item: WorkItem, step: string, reason: string): WorkItem {
+  assertStep(item, step)
+  return stuck(
+    item,
+    t('work.checker.couldNotRun', { skill: stepName(step), reason }),
+    'check-could-not-run'
+  )
+}
+
+export function stuck(item: WorkItem, reason: string, kind: StopKind): WorkItem {
+  return item.state === 'checking'
+    ? { ...item, state: 'stuck', stuckReason: reason, stuckKind: kind }
+    : item
 }
 
 // A re-check rules on every earlier remark. One not confirmed fixed comes back as a remark of the
@@ -460,6 +479,18 @@ function assertBuilt(item: WorkItem): void {
   if (item.state === 'building') throw new Error(tEnglish('work.notBuilt', { item: item.id }))
 }
 
+function assertStep(item: WorkItem, step: string): void {
+  assertBuilt(item)
+  if (!item.steps.some(({ skill }) => skill === step))
+    throw new Error(
+      tEnglish('work.unknownStep', {
+        step,
+        item: item.id,
+        steps: item.steps.map(({ skill }) => skill).join(', ')
+      })
+    )
+}
+
 function allFindings(checks: ItemChecks): Finding[] {
   return Object.values(checks.reports).flatMap(({ findings }) => findings)
 }
@@ -556,6 +587,8 @@ function settle(item: WorkItem, checks: ItemChecks): WorkItem {
   const complete = steps.every(({ status }) => status !== 'waiting') && fixes !== 'waiting'
   const open = { ...item }
   delete open.dismissed
+  delete open.stuckReason
+  delete open.stuckKind
   return recount(
     {
       ...open,

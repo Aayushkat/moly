@@ -70,7 +70,7 @@ export async function relayLine(
       headers: {
         Authorization: `Bearer ${relay.token}`,
         'Content-Type': 'application/json',
-        Accept: 'application/json'
+        Accept: 'application/json, text/event-stream'
       },
       body: line,
       redirect: 'error',

@@ -3,12 +3,12 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { StateStore } from '../../src/main/store'
+import { parseState, StateStore } from '../../src/main/store'
 import { ThemeService } from '../../src/main/theme'
 import type { MolyEvent, Settings } from '../../src/shared/types'
 
 class NativeTheme extends EventEmitter {
-  themeSource: Settings['appearance'] = 'system'
+  themeSource: 'light' | 'dark' | 'system' = 'system'
   shouldUseDarkColors = false
 }
 const directories: string[] = []
@@ -63,6 +63,23 @@ describe('ThemeService', () => {
     expect(events).toHaveLength(3)
     theme.dispose()
     expect(native.listenerCount('updated')).toBe(0)
+  })
+
+  it('keeps distinct palettes when the native scheme stays dark', () => {
+    const { theme, native, events } = fixture('aurora')
+    expect(native.themeSource).toBe('dark')
+    expect(theme.resolved()).toBe('aurora')
+    const saved = theme.updateSettings({ appearance: 'mono' })
+    expect(parseState(JSON.stringify(saved))?.settings.appearance).toBe('mono')
+    expect(native.themeSource).toBe('dark')
+    native.emit('updated')
+    theme.updateSettings({ keepAwake: 'off' })
+    theme.updateSettings({ appearance: 'dark' })
+    expect(events).toEqual([
+      { type: 'theme', resolved: 'mono' },
+      { type: 'theme', resolved: 'dark' }
+    ])
+    theme.dispose()
   })
 
   it('applies a stored explicit choice at construction', () => {

@@ -199,12 +199,19 @@ export const work: Pick<Translation<'fr'>, KeysOf<'work'>> = {
       name: '{skill} · {title}',
       startFailed: 'Moly n’a pas pu lancer la vérification {skill} sur « {title} » : {message}',
       gaveUp:
-        'La vérification {skill} sur « {title} » s’est terminée sans rapport, même après {count} rappels. Ouvrez sa session pour voir pourquoi.'
+        'La vérification {skill} sur « {title} » s’est terminée sans rapport, même après {count} rappels. Ouvrez sa session pour voir pourquoi.',
+      couldNotRun: 'la vérification {skill} n’a pas pu s’exécuter : {reason}',
+      didNotReport: 'la vérification n’a pas rendu de rapport après {count} rappels',
+      couldNotStart: 'la vérification n’a pas pu démarrer : {message}',
+      noAgentStarts:
+        'aucun agent ne peut démarrer dans cet espace ; ajoutez un compte dans les réglages de l’espace',
+      noAgentSees:
+        'aucun agent ici ({agents}) ne voit la compétence {skill} ; rendez-la visible à l’un d’eux dans Skill Manager'
     },
     flow: {
-      invalid: 'Un flux de compétences demande au moins une compétence, chacune une seule fois.',
+      invalid: 'Un préréglage de vérification demande au moins une compétence, chacune une seule fois.',
       placeFailed:
-        'Les compétences ajoutées n’ont pas toutes pu être placées dans l’espace de cette session, donc le flux de compétences reste inchangé. Les copies déjà placées restent dans l’espace.\n{reasons}',
+        'Les compétences ajoutées n’ont pas toutes pu être placées dans l’espace de cette session, donc le préréglage de vérification reste inchangé. Les copies déjà placées restent dans l’espace.\n{reasons}',
       noSpace: 'Le projet de cette session n’a pas d’espace où placer les compétences ajoutées.'
     },
     unknownItem: 'L’élément de travail {item} n’existe pas. Éléments de travail : {items}.',
@@ -229,7 +236,7 @@ export const work: Pick<Translation<'fr'>, KeysOf<'work'>> = {
       waiting: 'en attente'
     },
     line: {
-      open: 'Ouvrir le flux de compétences',
+      open: 'Ouvrir le préréglage de vérification',
       step: 'étape {n} sur {of}',
       stuck: {
         one: 'bloqué, relancé {count} fois',
@@ -250,9 +257,9 @@ export const work: Pick<Translation<'fr'>, KeysOf<'work'>> = {
       }
     },
     panel: {
-      tab: 'Flux de compétences',
+      tab: 'Préréglage de vérification',
       close: 'Fermer le panneau',
-      heading: 'Flux de compétences de cette session',
+      heading: 'Préréglage de vérification de cette session',
       source: 'Depuis « {name} »',
       fixesStep: 'Corrections',
       testsOnlyStep: 'Tests seuls',
@@ -294,11 +301,11 @@ export const work: Pick<Translation<'fr'>, KeysOf<'work'>> = {
       noMatch: 'Aucune compétence de la bibliothèque ne correspond.',
       applyHint:
         'S’applique aux éléments de travail encore en construction et aux nouveaux. Ceux en vérification gardent leurs étapes.',
-      saveAs: 'Enregistrer comme flux de compétences…',
-      saveName: 'Nom du flux de compétences',
+      saveAs: 'Enregistrer comme préréglage de vérification…',
+      saveName: 'Nom du préréglage de vérification',
       save: 'Enregistrer',
       saved: 'Enregistré sous « {name} » dans Skill Manager.',
-      turnOff: 'Désactiver le flux de compétences pour cette session',
+      turnOff: 'Désactiver le préréglage de vérification pour cette session',
       done: 'Terminés : {count}',
       empty:
         'Aucun élément de travail pour l’instant. L’agent en ouvre un pour chaque partie du travail.'

@@ -1,20 +1,40 @@
 import type { SessionWork, WorkItem } from '../../shared/types'
+import type { StopKind } from '../../shared/orchestrator/state'
 import type { StateStore } from '../store'
 import type { ChecksFiles } from './checks-files'
 import type { SkillStats } from './skill-stats'
 import { logTotalsFailure } from './skill-stats'
 import { countDone } from './stats'
-import { emptyChecks, findItem, type ItemChecks } from './work-items'
+import { emptyChecks, findItem, stuck, type ItemChecks } from './work-items'
+
+function updateItem(
+  store: Pick<StateStore, 'update'>,
+  sessionId: string,
+  itemId: string,
+  change: (item: WorkItem) => WorkItem
+): void {
+  store.update((draft) => {
+    const work: SessionWork | undefined = draft.sessions.find(({ id }) => id === sessionId)?.work
+    if (work) work.items = work.items.map((entry) => (entry.id === itemId ? change(entry) : entry))
+  })
+}
 
 export function saveItem(
   store: Pick<StateStore, 'update'>,
   sessionId: string,
   item: WorkItem
 ): void {
-  store.update((draft) => {
-    const work: SessionWork | undefined = draft.sessions.find(({ id }) => id === sessionId)?.work
-    if (work) work.items = work.items.map((entry) => (entry.id === item.id ? item : entry))
-  })
+  updateItem(store, sessionId, item.id, () => item)
+}
+
+export function stickItem(
+  store: Pick<StateStore, 'update'>,
+  sessionId: string,
+  itemId: string,
+  reason: string,
+  kind: StopKind
+): void {
+  updateItem(store, sessionId, itemId, (item) => stuck(item, reason, kind))
 }
 
 // The item is read from the live session inside the checks lock, so two changes never overwrite each other.

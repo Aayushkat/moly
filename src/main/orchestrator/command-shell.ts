@@ -1,4 +1,5 @@
 import { t } from '../../renderer/src/strings/t'
+import { bashWord } from '../../shared/bash-word'
 import type { Platform } from '../../shared/platform'
 
 // How a project's commands start. On Windows npm, npx, pnpm and yarn are .cmd files Node will not
@@ -8,8 +9,6 @@ export interface CommandShell {
   // The accepted <git>\bin\bash.exe on Windows, null when none was found; unused on macOS.
   bash: string | null
 }
-
-const BARE_WORD = /^[\w@%+=:,./-]+$/
 
 // `-c` alone, not a login shell: no profile changes the folder or PATH. The folder is the spawn's cwd.
 function windowsBash(text: string, shell: CommandShell): string[] {
@@ -27,11 +26,6 @@ export function wordsCommand(words: readonly string[], shell: CommandShell): str
   return shell.platform === 'windows'
     ? windowsBash(words.map(bashWord).join(' '), shell)
     : [...words]
-}
-
-/** One word as bash reads it literally. */
-export function bashWord(word: string): string {
-  return BARE_WORD.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`
 }
 
 // Should anything make Git Bash read /etc/profile (a login start, a user's BASH_ENV), CHERE_INVOKING keeps it

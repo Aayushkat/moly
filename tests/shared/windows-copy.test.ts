@@ -58,7 +58,10 @@ const MAC_ONLY: Record<string, string> = {
   'errors.macSleepNotSwitchedOn': MAC_SLEEP,
   'errors.macSleepWatchdogStopped': MAC_SLEEP,
   'errors.macSleepPromptOpen': MAC_SLEEP,
-  'settings.lid.mac': 'shown only for Mac sleep; Windows shows the lid action’s own states'
+  'settings.lid.mac': 'shown only for Mac sleep; Windows shows the lid action’s own states',
+  folderAccess: 'shown only when macOS refuses an agent a protected folder',
+  'orchestrator.update.packageTimedOut':
+    'Moly Lab updates itself on macOS only, signing with codesign'
 }
 
 // Read while modules load, before setCopyPlatform runs, so a twin would never show.
@@ -121,6 +124,32 @@ const twins = new Map(leaves(windowsCopy))
 afterEach(() => {
   setCopyPlatform('mac')
   setLanguage('en')
+})
+
+describe.each([
+  ['en', /one (?:task )?per core/, /this machine’s cores/],
+  ['ru', /по одной (?:задаче )?на ядро/i, /ядер этого компьютера/],
+  ['uk', /по одному (?:завданню )?на ядро/i, /ядер цього комп’ютера/],
+  ['es', /una (?:tarea )?por núcleo/, /núcleos de este equipo/],
+  ['fr', /une (?:tâche )?par cœur/, /cœurs de cet ordinateur/]
+] as const)('Auto copy in %s', (language, perCore, machineCores) => {
+  it('explains one task per core up to 90% in all four places on both platforms', () => {
+    setLanguage(language)
+    const copy = (): string[] => [
+      ...[1, 2, 5].map((count) => plural('settings.machineAutoChoice', count)),
+      t('orchestrator.pace.autoLine'),
+      t('orchestrator.task.waits.slotAuto'),
+      t('orchestrator.line.tasksAtOnceAuto')
+    ]
+    const mac = copy()
+    setCopyPlatform('windows')
+    expect(copy()).toEqual(mac)
+    for (const text of mac) {
+      expect(text).toMatch(perCore)
+      expect(text).toMatch(machineCores)
+      expect(text).toContain(language === 'fr' ? '90 %' : '90%')
+    }
+  })
 })
 
 describe('the Windows twins', () => {

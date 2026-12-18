@@ -607,11 +607,11 @@ describe('the plan check', () => {
   // the plan document.
   async function checkedGoal(): Promise<void> {
     withHome()
-    settings({ planChecks: 'Build flow' })
+    settings({ planChecks: 'Plan review' })
     await work.addGoal('p', { text: 'Add hello' })
     planner().planner = true
     planner().skillFlow = {
-      name: 'Build flow',
+      name: 'Plan review',
       skills: ['alpha', 'beta'],
       fresh: { document: planDocumentPath(goals()[0].id) }
     }
@@ -627,10 +627,24 @@ describe('the plan check', () => {
   it('gives a planner the flow it names, checking apart over its plan document', async () => {
     await checkedGoal()
     expect(sessionsCreated[0].options).toMatchObject({
-      skillFlowId: 'flow',
+      skillFlowId: 'plan-flow',
       freshChecks: { document: planDocumentPath(goals()[0].id) }
     })
   })
+
+  it.each([
+    ['Build flow', 'orchestrator.planChecksFlowWrongKind'],
+    ['Gone', 'orchestrator.planChecksFlowGone']
+  ] as const)(
+    'fails to start the planner when the plan check names %s, not a plan preset',
+    async (name, message) => {
+      withHome()
+      settings({ planChecks: name })
+      await work.addGoal('p', { text: 'Add hello' })
+      expect(plan()).toEqual({ state: 'failed', reason: 'not-started' })
+      expect(reported).toEqual([t(message, { name })])
+    }
+  )
 
   it('checks the plan in fresh sessions over its document, and starts it once the check passes', async () => {
     await checkedGoal()
@@ -734,7 +748,7 @@ describe('the plan check', () => {
   it('uses the plan at once in Ask me without a check, and on full when the planner has none', async () => {
     withHome()
     await work.addGoal('p', { text: 'Add hello' })
-    settings({ planChecks: 'Build flow' })
+    settings({ planChecks: 'Plan review' })
     expect(await work.submitPlan('p', plannerOf(), [draft('Add hello')], summary())).toBe('planned')
     expect(built).not.toHaveBeenCalled()
   })

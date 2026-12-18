@@ -883,3 +883,30 @@ it.each([3, 2, null] as const)('stamps an old project with limit %s once', async
   await first.flush()
   expect(open(['p1']).get('p1').settings.tasksAtOnce).toBe(3)
 })
+
+it('loads old version-one settings with Claude reviewing on its own defaults', () => {
+  mkdirSync(dir)
+  const board = newOrchestrator('p1', [])
+  const settings = { ...board.settings, whoReviews: undefined }
+  writeFileSync(join(dir, 'p1.json'), JSON.stringify({ ...board, settings }))
+  const loaded = open(['p1'], ['codex']).get('p1')
+  expect(loaded.version).toBe(board.version)
+  expect(loaded.settings.whoReviews).toEqual({ agent: 'claude', model: null, effort: null })
+  expect(reported).toEqual([])
+})
+
+it('saves each project’s reviewer and its change history across restarts', async () => {
+  const boards = open(['p1', 'p2'])
+  const whoReviews = { agent: 'codex', model: 'review-model', effort: 'high' } as const
+  const changed = boards.dispatch('p1', { type: 'settings-changed', at, settings: { whoReviews } })
+  await boards.flush()
+  const reopened = open(['p1', 'p2'])
+  expect(reopened.get('p1')).toEqual(changed)
+  expect(reopened.get('p1').settings.whoReviews).toEqual(whoReviews)
+  expect(reopened.get('p2').settings.whoReviews).toEqual({
+    agent: 'claude',
+    model: null,
+    effort: null
+  })
+  expect(reported).toEqual([])
+})

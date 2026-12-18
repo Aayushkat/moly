@@ -23,6 +23,15 @@ function task(id: string, overrides: Partial<OrchestratorTask>): OrchestratorTas
   }
 }
 
+const goal = (id: string, plan: GoalPlan): OrchestratorGoal => ({
+  id,
+  text: id,
+  source: { kind: 'words' },
+  urgent: false,
+  addedAt: '2026-11-16T09:00:00.000Z',
+  plan
+})
+
 it('names the autopilot level and says nothing is at work before the first task', () => {
   expect(summaryLine(newOrchestrator('p', []))).toEqual({
     parts: ['Full autopilot', 'Nothing at work'],
@@ -79,14 +88,6 @@ it('says nothing is at work once every task is in main or put aside', () => {
 })
 
 it('counts a goal being planned as planning, a plan being checked, and a plan waiting for Approve as needing the author', () => {
-  const goal = (id: string, plan: GoalPlan): OrchestratorGoal => ({
-    id,
-    text: id,
-    source: { kind: 'words' },
-    urgent: false,
-    addedAt: '2026-11-16T09:00:00.000Z',
-    plan
-  })
   const state = {
     ...newOrchestrator('p', []),
     goals: [
@@ -123,4 +124,34 @@ it('counts only the author’s put-aside tasks, including undone merges and olde
     ]
   }
   expect(summaryLine(state).parts).toEqual(['Full autopilot', 'Nothing at work', '3 put aside'])
+})
+
+it('counts goals on hold only as on hold, not their tasks or plans, and a dropped one not at all', () => {
+  const state = {
+    ...newOrchestrator('p', []),
+    goals: [
+      goal('g', { state: 'planned' }),
+      { ...goal('held', { state: 'planned' }), heldAt: '2026-11-18T10:42:00Z' },
+      {
+        ...goal('later', { state: 'proposed', plannerSessionId: null, tasks: [] }),
+        heldAt: '2026-11-18T10:43:00Z'
+      },
+      {
+        ...goal('gone', { state: 'planned' }),
+        heldAt: '2026-11-18T10:44:00Z',
+        dropped: { at: '2026-11-18T11:00:00Z', reason: 'ticket-closed' as const, detail: 'Done' }
+      }
+    ],
+    tasks: [
+      task('a', {}),
+      task('b', { goalId: 'held', status: 'put-aside', putAside: 'held' }),
+      task('c', { goalId: 'held', step: 'planning', status: 'queued' }),
+      task('d', { goalId: 'held', status: 'stuck' }),
+      task('e', { goalId: 'held', status: 'put-aside', putAside: 'author' })
+    ]
+  }
+  expect(summaryLine(state)).toEqual({
+    parts: ['Full autopilot', '1 building', '2 on hold'],
+    needYou: null
+  })
 })

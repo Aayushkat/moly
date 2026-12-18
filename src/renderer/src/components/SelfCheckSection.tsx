@@ -11,7 +11,10 @@ const CHECK_NAME: Record<string, StringKey> = {
   'list-agents-denied': 'selfcheck.names.listAgentsDenied',
   'config-options': 'selfcheck.names.configOptions',
   'identity-env': 'selfcheck.names.identityEnv',
-  'limit-event': 'selfcheck.names.limitEvent'
+  'limit-event': 'selfcheck.names.limitEvent',
+  'moly-answers-claude': 'selfcheck.names.molyClaude',
+  'moly-answers-grok': 'selfcheck.names.molyGrok',
+  'moly-answers-codex': 'selfcheck.names.molyCodex'
 }
 
 function checkName(id: string): string {

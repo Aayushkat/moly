@@ -46,6 +46,7 @@ it('keeps native settings and close outside customizable shortcuts', () => {
     {
       softRestart: () => {},
       goBack: () => {},
+      safeReload: () => {},
       resetChatTextSize: () => {},
       openSettings: () => {},
       openChangelog: () => {},
@@ -91,6 +92,7 @@ it('keeps ⌘0 available for Board and refuses combinations reserved by the nati
     {
       softRestart: () => {},
       goBack: () => {},
+      safeReload: () => {},
       resetChatTextSize: () => {},
       openSettings: () => {},
       openChangelog: () => {},
@@ -127,6 +129,7 @@ it('keeps whole-window zoom in View without keys and dispatches chat reset', () 
     {
       softRestart: () => {},
       goBack: () => {},
+      safeReload: () => {},
       resetChatTextSize: () => {
         resets++
       },

@@ -32,12 +32,10 @@ import { LocalizedError } from '../../shared/localized-error'
 import { classifyTurnError } from '../limits/live-event'
 import { splitLines } from '../../shared/lines'
 import { pathList } from '../../shared/git-paths'
-import { messageOf } from '../../shared/errors'
-import { redactSecrets, withoutFolders } from '../diagnostics/redact'
+import { startErrorLine } from '../diagnostics/error-line'
 
 const GOAL_NAME_MAX = 60
 const NO_CHANGE_REASON_MAX = 300
-const START_ERROR_MAX = 160
 // What npm init writes when a project has no tests.
 const NPM_PLACEHOLDER = 'no test specified'
 
@@ -297,14 +295,8 @@ export function noChangeReason(lastMessage: string): string {
   )
 }
 
-// An error as one line the author reads: its first line with words, no secret in it.
-export function errorLine(error: unknown): string {
-  return redactSecrets(splitLines(messageOf(error)).find((line) => line.trim() !== '') ?? '').trim()
-}
-
-// A start error's folders are the agent's install and home folders; only the file's name is kept.
 export function notStartedReason(agent: AgentKind, error: unknown): string {
-  const short = shorten(withoutFolders(errorLine(error)), START_ERROR_MAX)
+  const short = startErrorLine(error)
   return t('orchestrator.notStarted', {
     agent: t(`vendor.${agent}`),
     error: short || t('orchestrator.notStartedUnexplained')

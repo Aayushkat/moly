@@ -1,6 +1,9 @@
 import type { ChatItem, Session, LiveSessionActivity } from '../../shared/types'
 import { textOf } from '../../shared/content'
 import { agentName } from './format'
+import { toolTitle, type ToolNames } from './tool-title'
+import { toolResult } from './tool-result'
+import { currentLanguage } from './strings/t'
 import { t } from './strings/t'
 
 export interface Activity {
@@ -18,7 +21,8 @@ export function liveActivity(
   session: Session | undefined,
   items: ChatItem[],
   waiting: boolean,
-  activity: LiveSessionActivity = {}
+  activity: LiveSessionActivity = {},
+  names: ToolNames = { sessions: [], tasks: [] }
 ): Activity | null {
   if (!session || waiting || session.removing || session.supersededBy) return null
   if (activity.switchingAccount)
@@ -42,8 +46,19 @@ export function liveActivity(
   const tool = current.findLast(
     (item) => item.kind === 'tool' && (item.status === 'in_progress' || item.status === 'pending')
   )
-  if (tool?.kind === 'tool')
-    return { label: t('chat.liveTool', { title: tool.title }), itemId: tool.id }
+  if (tool?.kind === 'tool') {
+    const title = toolTitle(
+      { ...tool, result: toolResult(tool.content, tool.output, tool.media).text },
+      { ...names, language: currentLanguage() }
+    )
+    const named = /^(?:mcp__|mcp\.)/.test(title.rawName)
+    const label = [title.lead, title.detail].filter(Boolean).join(title.separator)
+    return {
+      label: named ? label : t('chat.liveTool', { title: tool.title }),
+      itemId: tool.id,
+      startedAt: tool.startedAt
+    }
+  }
   if (last?.kind === 'thought') {
     const thought = textOf(last.content).trim()
     if (thought !== previousThought) {

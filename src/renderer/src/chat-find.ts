@@ -10,6 +10,7 @@ export interface ChatFindState {
   sessionId: string
   query: string
   index: number
+  target?: string
   // Blocks the search opened, for closing it to fold them again.
   opened: readonly string[]
 }
@@ -19,19 +20,40 @@ function textOf({ content }: ThreadMessageLike): string {
   return content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n')
 }
 
-// Every message whose text holds the query, in chat order, inside folded blocks too.
-export function findInChat(items: readonly FoldItem[], query: string): FindMatch[] {
-  const needle = query.trim().toLowerCase()
-  if (needle === '') return []
+function matchingMessages(
+  items: readonly FoldItem[],
+  matches: (message: ThreadMessageLike) => boolean
+): FindMatch[] {
   return items.flatMap((item) => {
     const foldId = item.kind === 'fold' ? item.id : undefined
     const messages = item.kind === 'fold' ? item.messages : [item.message]
     return messages.flatMap((message) =>
-      message.id !== undefined && textOf(message).toLowerCase().includes(needle)
-        ? [{ messageId: message.id, foldId }]
-        : []
+      message.id !== undefined && matches(message) ? [{ messageId: message.id, foldId }] : []
     )
   })
+}
+
+export function locateMessage(
+  items: readonly FoldItem[],
+  messageId: string | undefined
+): FindMatch | undefined {
+  return messageId === undefined
+    ? undefined
+    : matchingMessages(items, (message) => message.id === messageId)[0]
+}
+
+// A palette result remains a match even when FTS token matching differs from substring search.
+export function findInChat(
+  items: readonly FoldItem[],
+  query: string,
+  target?: string
+): FindMatch[] {
+  const needle = query.trim().toLowerCase()
+  if (needle === '') return []
+  return matchingMessages(
+    items,
+    (message) => message.id === target || textOf(message).toLowerCase().includes(needle)
+  )
 }
 
 // The match one step on, wrapping around either end.

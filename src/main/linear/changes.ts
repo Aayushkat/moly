@@ -53,6 +53,9 @@ export const commentShape = {
   files: z.array(z.string().min(1)).max(FILES_MAX).optional()
 }
 
+export const deleteCommentShape = { id: z.string().regex(LINEAR_UUID) }
+export const editCommentShape = { ...deleteCommentShape, body: text.min(1) }
+
 export const relateShape = {
   issue,
   type: z.enum(['blocks', 'blocked_by', 'related', 'duplicate_of']),
@@ -232,6 +235,53 @@ export async function addComment(
   return commentCreate.comment
 }
 
+async function requireOwnComment(client: LinearClient, id: string): Promise<void> {
+  const { viewer, comment } = await client(
+    `query CommentAuthor($id: String!) {
+      viewer { id }
+      comment(id: $id) { user { id } }
+    }`,
+    { id },
+    z.object({
+      viewer: z.object({ id: z.string().min(1) }),
+      comment: z.object({ user: z.object({ id: z.string() }).nullable() }).nullable()
+    })
+  )
+  if (comment?.user?.id !== viewer.id) throw new Error(tEnglish('linear.tools.notYourComment'))
+}
+
+export async function editComment(
+  client: LinearClient,
+  i: Input<typeof editCommentShape>
+): Promise<{ id: string; url: string }> {
+  await requireOwnComment(client, i.id)
+  const { commentUpdate } = await mutate(
+    client,
+    `mutation EditComment($id: String!, $input: CommentUpdateInput!) {
+      commentUpdate(id: $id, input: $input) { comment { id url } }
+    }`,
+    { id: i.id, input: { body: i.body } },
+    z.object({ commentUpdate: z.object({ comment: made }) })
+  )
+  return commentUpdate.comment
+}
+
+export async function deleteComment(
+  client: LinearClient,
+  i: Input<typeof deleteCommentShape>
+): Promise<{ success: true }> {
+  await requireOwnComment(client, i.id)
+  const { commentDelete } = await mutate(
+    client,
+    `mutation DeleteComment($id: String!) {
+      commentDelete(id: $id) { success }
+    }`,
+    { id: i.id },
+    z.object({ commentDelete: z.object({ success: z.literal(true) }) })
+  )
+  return commentDelete
+}
+
 export async function relateIssues(
   client: LinearClient,
   i: Input<typeof relateShape>
@@ -266,6 +316,69 @@ export async function relateIssues(
   )
   const relation = issueRelationCreate.issueRelation
   return { id: relation.id, url: swapped ? relation.relatedIssue.url : relation.issue.url }
+}
+
+export async function unrelateIssues(
+  client: LinearClient,
+  i: Input<typeof relateShape>
+): Promise<{ success: true }> {
+  const issueId = issueRef(i.issue)
+  const otherId = issueRef(i.other)
+  if (issueId.toLowerCase() === otherId.toLowerCase())
+    throw new Error(tEnglish('linear.tools.sameIssue'))
+  const connection = z.object({
+    nodes: z.array(
+      z.object({ id: z.string(), type: z.string(), target: z.object({ id: z.string() }) })
+    ),
+    pageInfo: z.object({ hasNextPage: z.boolean() })
+  })
+  const { issue, other } = await client(
+    `query Relations($id: String!, $other: String!) {
+      issue(id: $id) {
+        id
+        relations(first: 50) {
+          nodes { id type target: relatedIssue { id } }
+          pageInfo { hasNextPage }
+        }
+        inverseRelations(first: 50) {
+          nodes { id type target: issue { id } }
+          pageInfo { hasNextPage }
+        }
+      }
+      other: issue(id: $other) { id }
+    }`,
+    { id: issueId, other: otherId },
+    z.object({
+      issue: z.object({ id: z.string(), relations: connection, inverseRelations: connection }),
+      other: z.object({ id: z.string() })
+    })
+  )
+  if (issue.id.toLowerCase() === other.id.toLowerCase())
+    throw new Error(tEnglish('linear.tools.sameIssue'))
+  const connections =
+    i.type === 'related'
+      ? [issue.relations, issue.inverseRelations]
+      : [i.type === 'blocked_by' ? issue.inverseRelations : issue.relations]
+  const relation = connections
+    .flatMap(({ nodes }) => nodes)
+    .find(({ type, target }) => type === RELATIONS[i.type] && target.id === other.id)
+  if (!relation)
+    throw new Error(
+      tEnglish(
+        connections.some(({ pageInfo }) => pageInfo.hasNextPage)
+          ? 'linear.tools.relationsIncomplete'
+          : 'linear.tools.noRelation'
+      )
+    )
+  const { issueRelationDelete } = await mutate(
+    client,
+    `mutation Unrelate($id: String!) {
+      issueRelationDelete(id: $id) { success }
+    }`,
+    { id: relation.id },
+    z.object({ issueRelationDelete: z.object({ success: z.literal(true) }) })
+  )
+  return issueRelationDelete
 }
 
 export async function attachLink(

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   autopilotSummary,
   paceRunningLine,
-  checksSkillsPage,
   flowChoices,
+  flowWarning,
   questionChoices,
   quietHoursChoices,
   quietKey,
@@ -12,23 +12,60 @@ import {
   runAllTestsChoices,
   macLimitChoices,
   tasksAtOnceChoices,
+  shownCheck,
   toggledAskBefore
 } from '../../src/renderer/src/orchestrator-settings-view'
 import { newOrchestrator } from '../../src/shared/orchestrator/state'
+import type { SkillFlow } from '../../src/shared/types'
 
 const settings = newOrchestrator('p', []).settings
 
 describe('autopilotSummary', () => {
   it('names the autopilot, where work comes from and the checks after a task', () => {
-    expect(autopilotSummary(settings)).toBe('Full autopilot · Tickets marked ready · No checks')
+    expect(autopilotSummary(settings, null)).toBe(
+      'Full autopilot · Tickets marked ready · No checks'
+    )
     expect(
-      autopilotSummary({
-        ...settings,
-        autopilot: 'ask-me',
-        takesWorkFrom: 'only-given',
-        taskChecks: 'Build flow'
-      })
+      autopilotSummary(
+        {
+          ...settings,
+          autopilot: 'ask-me',
+          takesWorkFrom: 'only-given',
+          taskChecks: 'Build flow'
+        },
+        [{ id: 'f1', name: 'Build flow', skills: [], kind: 'code' }]
+      )
     ).toBe('Ask me · Only what you give it · Checks: Build flow')
+  })
+
+  it('says no checks when the task check is missing or of the wrong kind', () => {
+    const withCheck = { ...settings, taskChecks: 'Plan review' }
+    const flows: SkillFlow[] = [{ id: 'p', name: 'Plan review', skills: [], kind: 'plan' }]
+    expect(autopilotSummary(withCheck, flows)).toBe(
+      'Full autopilot · Tickets marked ready · No checks'
+    )
+    expect(autopilotSummary(withCheck, [])).toBe(
+      'Full autopilot · Tickets marked ready · No checks'
+    )
+  })
+})
+
+describe('shownCheck', () => {
+  const flows: SkillFlow[] = [
+    { id: 'b', name: 'Build flow', skills: [], kind: 'code' },
+    { id: 'p', name: 'Plan review', skills: [], kind: 'plan' }
+  ]
+  it('keeps a name of the slot’s kind', () => {
+    expect(shownCheck(flows, 'Build flow', 'code')).toBe('Build flow')
+    expect(shownCheck(flows, 'Plan review', 'plan')).toBe('Plan review')
+  })
+  it('shows None for a name that is missing or of the other kind', () => {
+    expect(shownCheck(flows, 'Build flow', 'plan')).toBeNull()
+    expect(shownCheck(flows, 'Gone', 'code')).toBeNull()
+    expect(shownCheck(flows, null, 'code')).toBeNull()
+  })
+  it('keeps the stored name until the flows are read', () => {
+    expect(shownCheck(null, 'Build flow', 'plan')).toBe('Build flow')
   })
 })
 
@@ -152,25 +189,57 @@ describe('questionChoices', () => {
 })
 
 describe('flowChoices', () => {
-  const flows = [
-    { id: 'f1', name: 'Build flow', skills: ['lean-review', 'clarity-review'] },
-    { id: 'f2', name: 'Quick', skills: ['lean-review'] }
+  const flows: SkillFlow[] = [
+    {
+      id: 'f1',
+      name: 'Build flow',
+      skills: ['lean-review', 'clarity-review'],
+      kind: 'code'
+    },
+    { id: 'f2', name: 'Quick', skills: ['lean-review'], kind: 'code' },
+    { id: 'f3', name: 'Plan review', skills: ['plan-check'], kind: 'plan' }
   ]
 
-  it('offers no checks first, then every skill flow with its skills in order', () => {
-    expect(flowChoices(flows, null, 'Plans start without a check')).toEqual([
-      { value: null, label: 'None', line: 'Plans start without a check' },
+  it('offers None first, then the flows of the slot’s kind with their skills in order', () => {
+    expect(flowChoices(flows, 'code', 'Only the tests')).toEqual([
+      { value: null, label: 'None', line: 'Only the tests' },
       { value: 'Build flow', label: 'Build flow', line: 'lean-review → clarity-review' },
       { value: 'Quick', label: 'Quick', line: 'lean-review' }
     ])
+    expect(flowChoices(flows, 'plan', 'No plan check').map(({ value }) => value)).toEqual([
+      null,
+      'Plan review'
+    ])
   })
 
-  it('keeps a chosen flow that is no longer in Skill Manager, saying so', () => {
-    expect(flowChoices(flows, 'Gone', 'None').at(-1)).toEqual({
-      value: 'Gone',
-      label: 'Gone',
-      line: 'No longer in Skill Manager'
-    })
+  it('offers no plan presets when there are none', () => {
+    expect(flowChoices([flows[0]], 'plan', 'No plan check').map(({ value }) => value)).toEqual([
+      null
+    ])
+  })
+})
+
+describe('flowWarning', () => {
+  const flows: SkillFlow[] = [
+    { id: 'f1', name: 'Build flow', skills: [], kind: 'code' },
+    { id: 'f3', name: 'Plan review', skills: [], kind: 'plan' }
+  ]
+  it('is silent for None and for a preset of the right kind', () => {
+    expect(flowWarning(flows, null, 'plan')).toBeNull()
+    expect(flowWarning(flows, 'Plan review', 'plan')).toBeNull()
+  })
+  it('says a preset is no longer in Skill Manager', () => {
+    expect(flowWarning(flows, 'Gone', 'code')).toBe(
+      '“Gone” is no longer in Skill Manager. Choose another preset, or None.'
+    )
+  })
+  it('says a preset is of the other kind', () => {
+    expect(flowWarning(flows, 'Build flow', 'plan')).toBe(
+      '“Build flow” is not a plan review preset. Choose another preset, or None.'
+    )
+    expect(flowWarning(flows, 'Plan review', 'code')).toBe(
+      '“Plan review” is not a code review preset. Choose another preset, or None.'
+    )
   })
 })
 
@@ -178,31 +247,6 @@ describe('toggledAskBefore', () => {
   it('turns one reason off or back on, keeping the order of the list', () => {
     expect(toggledAskBefore(['deleting-data', 'payments'], 'payments')).toEqual(['deleting-data'])
     expect(toggledAskBefore(['payments'], 'deleting-data')).toEqual(['deleting-data', 'payments'])
-  })
-})
-
-describe('checksSkillsPage', () => {
-  const flows = [
-    { id: 'build', name: 'Build flow', skills: [] },
-    { id: 'plan', name: 'Plan review', skills: [] }
-  ]
-  it('opens the one flow the checks name, in either or both places', () => {
-    expect(checksSkillsPage(flows, { planChecks: 'Plan review', taskChecks: null })).toBe(
-      'flow:plan'
-    )
-    expect(checksSkillsPage(flows, { planChecks: null, taskChecks: 'Build flow' })).toBe(
-      'flow:build'
-    )
-    expect(checksSkillsPage(flows, { planChecks: 'Build flow', taskChecks: 'Build flow' })).toBe(
-      'flow:build'
-    )
-  })
-  it('opens the list for two flows, none, or a flow no longer found', () => {
-    expect(checksSkillsPage(flows, { planChecks: 'Plan review', taskChecks: 'Build flow' })).toBe(
-      'flows'
-    )
-    expect(checksSkillsPage(flows, { planChecks: null, taskChecks: null })).toBe('flows')
-    expect(checksSkillsPage(flows, { planChecks: null, taskChecks: 'Gone' })).toBe('flows')
   })
 })
 

@@ -235,7 +235,7 @@ describe('when a full run is due', () => {
       const stopped = apply(
         merge(queued, 'a'),
         { type: 'task-started', at, taskId: 'b', molyTaskId: 'b' },
-        { type, at, taskId: 'b' }
+        type === 'task-stuck' ? { type, kind: 'other', at, taskId: 'b' } : { type, at, taskId: 'b' }
       )
       expect(fullRunDue(stopped, idle)).toBe('work-stopped')
     }
@@ -261,6 +261,21 @@ describe('when a full run is due', () => {
       )
     expect(fullRunDue(ready(true), idle)).toBeNull()
     expect(fullRunDue(ready(false), idle)).toBe('work-stopped')
+    const timed = ready(true)
+    timed.questions = [
+      {
+        id: 'q',
+        taskId: 'b',
+        text: 'Which?',
+        options: ['Yes'],
+        suggested: 'Yes',
+        askedAt: at,
+        answer: { text: 'Yes', by: 'timeout', at }
+      }
+    ]
+    expect(fullRunDue(timed, idle)).toBeNull()
+    timed.tasks[1].untested = true
+    expect(fullRunDue(timed, idle)).toBe('work-stopped')
   })
 
   it('does not run on a commit that already ran, or with nothing merged', () => {

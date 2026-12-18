@@ -467,6 +467,7 @@ it('routes the app-menu restart to the same action and preserves native quit', (
     {
       softRestart: restart,
       goBack,
+      safeReload: vi.fn(),
       openSettings: vi.fn(),
       openChangelog: vi.fn(),
       exportDiagnostics: vi.fn(),
@@ -492,6 +493,7 @@ it('routes the app-menu restart to the same action and preserves native quit', (
     {
       softRestart: restart,
       goBack: null,
+      safeReload: vi.fn(),
       openSettings: vi.fn(),
       openChangelog: vi.fn(),
       exportDiagnostics: vi.fn(),

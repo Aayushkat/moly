@@ -3,11 +3,11 @@ import { t } from '../../src/renderer/src/strings/t'
 import { fullRunWanted } from '../../src/shared/orchestrator/full-run'
 import {
   acceptOrder,
-  readyToMerge,
   unblockedReady,
   unchangedMode,
   waitsForAccept
 } from '../../src/shared/orchestrator/merging'
+import { mergeQueue } from '../../src/shared/orchestrator/merge-queue'
 import { tasksToStart } from '../../src/shared/orchestrator/queue'
 import { checkStalls } from '../../src/shared/orchestrator/stalls'
 import { waitsFor } from '../../src/renderer/src/orchestrator-task-view'
@@ -122,7 +122,7 @@ describe('a ready task with nothing to merge', () => {
     const state = orchestrator(started('a'), ready('a'), noChangeFound('a'))
     expect(waitsForAccept(state, state.tasks[0])).toBe(true)
     expect(unblockedReady(state)).toEqual([])
-    expect(readyToMerge(state, now).merge).toEqual([])
+    expect(mergeQueue(state)).toEqual([])
   })
 
   it('is what Accept on it closes, alone', () => {
@@ -134,7 +134,7 @@ describe('a ready task with nothing to merge', () => {
   it('lets the task after it start, though it shares its files, and says it waits for no task', () => {
     const state = orchestrator(started('a'), ready('a'), noChangeFound('a'))
     expect(ids(tasksToStart(state, 5, 5))).toEqual(['b'])
-    expect(waitsFor(state.tasks[1], state, false, new Date(now))).not.toContain('Task a')
+    expect(waitsFor(state.tasks[1], state, false)).not.toContain('Task a')
   })
 
   it('frees the task after it while put aside, so the queue is not reported stopped', () => {
@@ -164,7 +164,7 @@ describe('a ready task with nothing to merge', () => {
       ready('b')
     )
     expect(ids(unblockedReady(state))).toEqual(['b'])
-    expect(ids(readyToMerge(state, now).merge)).toEqual(['b'])
+    expect(ids(mergeQueue(state))).toEqual(['b'])
     const accepted = acceptOrder(state, 'b')
     expect('order' in accepted && ids(accepted.order)).toEqual(['b'])
   })

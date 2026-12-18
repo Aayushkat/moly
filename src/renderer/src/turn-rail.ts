@@ -9,10 +9,11 @@ export interface ChatTurn {
   sender?: string
 }
 
-const TICK_HEIGHT = 2
-const BAR_HEIGHT = 6
+const HEIGHT = { tick: 2, bar: 6, month: 12 } as const
 const TICK_PITCH = 6
-const BAR_PITCH = BAR_HEIGHT + 4
+const BAR_ROOM = 4
+// Room above an entry for the month label it starts.
+export const RAIL_LABEL_ROOM = 14
 
 // A turn starts at what the chat shows as a question: the author's prompt, a message from another
 // session, or the prompt another session spawned this one with, which the chat shows as the author's. Moly's folded lines (continue, handoff,
@@ -53,12 +54,29 @@ function startsTurn(message: ThreadMessageLike, meta: MessageMetadata): boolean 
   )
 }
 
+// What a past month's bar tells: its folded days added up. Days are calendar days, YYYY-MM-DD.
+export interface MonthDigest {
+  // YYYY-MM
+  month: string
+  days: number
+  events: number
+  messages: number
+  merged: number
+  stuck: number
+  // The day with the most merged tasks, the earliest on a tie; none when nothing merged.
+  busiest?: { day: string; merged: number }
+  from: string
+  to: string
+}
+
 // What the rail shows, top to bottom: a tick per turn and a bar per folded block. The turns of an
-// open block carry its id, so the rail can group them; the block's own marker has no entry,
+// open block carry its marker, so the rail can group them; the block's own marker has no entry,
 // unless the block holds no turn to show, when its bar stays, marked open, so the rail can close it.
+// foldMonths adds a bar per past month and the label of the current month on its first entry.
 export type RailEntry =
-  | { kind: 'tick'; id: string; turn: ChatTurn; place: number; group?: string }
-  | { kind: 'bar'; id: string; fold: FoldMarker; open?: true }
+  | { kind: 'tick'; id: string; turn: ChatTurn; place: number; group?: FoldMarker; label?: string }
+  | { kind: 'bar'; id: string; fold: FoldMarker; open?: true; label?: string }
+  | { kind: 'month'; id: string; month: MonthDigest }
 
 export function railEntries(messages: readonly ThreadMessageLike[]): RailEntry[] {
   const turns = new Map(chatTurns(messages).map((turn) => [turn.id, turn]))
@@ -74,7 +92,7 @@ export function railEntries(messages: readonly ThreadMessageLike[]): RailEntry[]
     }
     const turn = turns.get(message.id ?? '')
     if (turn) {
-      entries.push({ kind: 'tick', id: turn.id, turn, place: place++, group: group?.fold.id })
+      entries.push({ kind: 'tick', id: turn.id, turn, place: place++, group: group?.fold })
       if (group) group.ticks++
     }
     if (group && --group.left === 0) {
@@ -96,24 +114,28 @@ export interface RailSlot {
   height: number
 }
 
-// Slots from the rail's top: ticks TICK_PITCH apart, a bar with room around it. Only the ticks
-// squeeze, evenly and only once that overflows, so every bar stays whole.
+// Slots from the rail's top: ticks TICK_PITCH apart, a bar or month with room around it, and room
+// above a labelled entry. Only the ticks squeeze, evenly and only once that overflows, so every bar
+// stays whole.
 export function railLayout(
-  entries: readonly Pick<RailEntry, 'kind'>[],
+  entries: readonly { kind: RailEntry['kind']; label?: string }[],
   height: number
 ): RailSlot[] {
   if (entries.length === 0) return []
-  const heightOf = ({ kind }: Pick<RailEntry, 'kind'>): number =>
-    kind === 'bar' ? BAR_HEIGHT : TICK_HEIGHT
+  const pitchOf = ({ kind }: Pick<RailEntry, 'kind'>): number =>
+    kind === 'tick' ? 0 : HEIGHT[kind] + BAR_ROOM
   const gaps = entries.slice(0, -1)
-  const bars = gaps.filter(({ kind }) => kind === 'bar').length
-  const room = height - heightOf(entries[entries.length - 1]) - bars * BAR_PITCH
-  const ticks = gaps.length - bars
+  const fixed =
+    gaps.reduce((sum, entry) => sum + pitchOf(entry), 0) +
+    entries.filter(({ label }) => label !== undefined).length * RAIL_LABEL_ROOM
+  const room = height - HEIGHT[entries[entries.length - 1].kind] - fixed
+  const ticks = gaps.filter(({ kind }) => kind === 'tick').length
   const pitch = ticks > 0 ? Math.max(0, Math.min(TICK_PITCH, room / ticks)) : 0
   let top = 0
   return entries.map((entry) => {
-    const slot = { top, height: heightOf(entry) }
-    top += entry.kind === 'bar' ? BAR_PITCH : pitch
+    if (entry.label !== undefined) top += RAIL_LABEL_ROOM
+    const slot = { top, height: HEIGHT[entry.kind] }
+    top += entry.kind === 'tick' ? pitch : pitchOf(entry)
     return slot
   })
 }
@@ -130,9 +152,9 @@ export function groupSpans(entries: readonly RailEntry[], slots: readonly RailSl
   entries.forEach((entry, index) => {
     if (entry.kind !== 'tick' || entry.group === undefined) return
     const { top, height } = slots[index]
-    const span = spans.get(entry.group)
+    const span = spans.get(entry.group.id)
     if (span) span.bottom = top + height
-    else spans.set(entry.group, { top, bottom: top + height })
+    else spans.set(entry.group.id, { top, bottom: top + height })
   })
   return [...spans].map(([id, { top, bottom }]) => ({ id, top, height: bottom - top }))
 }

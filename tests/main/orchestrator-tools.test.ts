@@ -16,7 +16,7 @@ import { OrchestratorWork } from '../../src/main/orchestrator/work'
 import { StateStore } from '../../src/main/store'
 import { approveEvent } from '../../src/shared/orchestrator/plan'
 import { READY_BRANCH } from '../../src/shared/orchestrator/landing'
-import type { OrchestratorEvent } from '../../src/shared/orchestrator/state'
+import type { OrchestratorEvent, OrchestratorTask } from '../../src/shared/orchestrator/state'
 import type { LiveTestRun } from '../../src/shared/orchestrator/test-progress'
 import type { SessionConfigOption } from '@agentclientprotocol/sdk'
 import type { LimitSnapshot, TicketRef } from '../../src/shared/types'
@@ -30,6 +30,8 @@ const ORCHESTRATOR_TOOLS = [
   'orchestrator_status',
   'add_goal',
   'reprioritise',
+  'hold_goals',
+  'resume_goals',
   'put_aside_task',
   'cancel_goal',
   'delete_goal',
@@ -196,7 +198,8 @@ beforeEach(async () => {
     checks: {
       built: async () => {},
       round: async () => ({ remarks: [], canRecheck: false }),
-      testsFixed: () => {}
+      testsFixed: () => {},
+      resolved: async () => {}
     },
     pullRequests: async () => null,
     readPulls: () => {},
@@ -442,7 +445,7 @@ describe('orchestrator tools', () => {
     'retry_task carries on a task after %s through the work command',
     async (type) => {
       const taskId = await goal('Add hello')
-      dispatch({ type, at, taskId })
+      dispatch(type === 'task-stuck' ? { type, kind: 'other', at, taskId } : { type, at, taskId })
       expect(await call('retry_task', { task: taskId })).toMatchObject({
         id: taskId,
         step: 'building',
@@ -453,11 +456,26 @@ describe('orchestrator tools', () => {
     }
   )
 
+  it('retry_task resets the automatic tries only in a turn the author started', async () => {
+    const taskId = await goal('Add hello')
+    const retried = (): unknown[] =>
+      engine()
+        .log.filter((event) => event.type === 'task-retried')
+        .map((event) => ('byAuthor' in event ? event.byAuthor : undefined))
+    dispatch({ type: 'task-stuck', kind: 'other', at, taskId })
+    tools.turnStarted('orchestrator', false)
+    await call('retry_task', { task: taskId })
+    dispatch({ type: 'task-stuck', kind: 'other', at, taskId })
+    tools.turnStarted('orchestrator', true)
+    await call('retry_task', { task: taskId })
+    expect(retried()).toEqual([undefined, true])
+  })
+
   it('retry_task keeps each refusal separate while retrying several tasks in one turn', async () => {
     const first = await goal('First')
     const second = await goal('Second')
     const stuck = await goal('Stuck')
-    dispatch({ type: 'task-stuck', at, taskId: stuck })
+    dispatch({ type: 'task-stuck', kind: 'other', at, taskId: stuck })
     tools.turnStarted('orchestrator', true)
     for (const [task, title] of [
       [first, 'First'],
@@ -588,7 +606,8 @@ describe('orchestrator tools', () => {
     const ctx = {
       callerSessionId: 'orchestrator',
       spaceId: store.get().spaces[0].id,
-      linear: false
+      linear: false,
+      jira: false
     }
     const refused = en.orchestrator.agent.refused.updateNotAsked
     expect(await mcp.commands.dispatch(ctx, 'update_moly', {})).toEqual({
@@ -1222,12 +1241,129 @@ describe('pull requests on request', () => {
   })
 })
 
+describe('holding goals from the chat', () => {
+  async function goalOn(text: string): Promise<string> {
+    const added = (await call('add_goal', { goal: text })) as { goal: { id: string } }
+    await call('submit_plan', { summary, tasks: [draft(text)] }, plannerOf(added.goal.id))
+    return added.goal.id
+  }
+
+  const task = (title: string): OrchestratorTask | undefined =>
+    engine().tasks.find((candidate) => candidate.title === title)
+
+  beforeEach(() => {
+    dispatch({ type: 'settings-changed', at, settings: { tasksAtOnce: 1 } })
+  })
+
+  it('act only in a turn the author started', async () => {
+    const alpha = await goalOn('Alpha')
+    expect(await call('hold_goals', { goals: [alpha] })).toEqual({
+      error: en.orchestrator.agent.refused.holdNotAsked
+    })
+    expect(await call('resume_goals', { goals: 'all' })).toEqual({
+      error: en.orchestrator.agent.refused.resumeNotAsked
+    })
+    expect(engine().goals[0].heldAt).toBeUndefined()
+  })
+
+  it('hold stops the goal, says what it freed and what goes next, and the status lists it apart', async () => {
+    const alpha = await goalOn('Alpha')
+    const beta = await goalOn('Beta')
+    const gamma = await goalOn('Gamma')
+    expect(task('Beta')?.status).toBe('queued')
+    tools.turnStarted('orchestrator', true)
+
+    const held = await call('hold_goals', { goals: [alpha] })
+
+    expect(cancel).toHaveBeenCalledWith('builder-2')
+    expect(held).toEqual({
+      held: [{ id: alpha, text: 'Alpha', stopped: ['Alpha'] }],
+      freedSlots: 1,
+      started: [{ id: task('Beta')?.id, title: 'Beta' }],
+      next: [{ id: gamma, text: 'Gamma' }]
+    })
+    const status = (await call('orchestrator_status')) as { goals: { id: string }[] }
+    expect(status.goals.map(({ id }) => id)).toEqual([beta, gamma, alpha])
+    expect(status.goals[2]).toMatchObject({
+      held: true,
+      heldSince: expect.any(String),
+      tasks: [{ state: t('orchestrator.agent.state.putAsideHeld', { step: 'building' }) }]
+    })
+  })
+
+  it('holds several goals before freeing slots, so a task of a goal about to be held never starts', async () => {
+    const alpha = await goalOn('Alpha')
+    const beta = await goalOn('Beta')
+    await goalOn('Gamma')
+    tools.turnStarted('orchestrator', true)
+
+    expect(await call('hold_goals', { goals: [alpha, beta] })).toEqual({
+      held: [
+        { id: alpha, text: 'Alpha', stopped: ['Alpha'] },
+        { id: beta, text: 'Beta', stopped: [] }
+      ],
+      freedSlots: 1,
+      started: [{ id: task('Gamma')?.id, title: 'Gamma' }],
+      next: []
+    })
+    expect(task('Beta')).toMatchObject({ status: 'queued' })
+    expect(task('Beta')?.molyTaskId).toBeNull()
+  })
+
+  it('resume brings goals back, all in their old order, and says which tasks went on or wait', async () => {
+    dispatch({ type: 'settings-changed', at, settings: { tasksAtOnce: 2 } })
+    const alpha = await goalOn('Alpha')
+    const beta = await goalOn('Beta')
+    tools.turnStarted('orchestrator', true)
+    await call('hold_goals', { goals: [alpha, beta] })
+    dispatch({ type: 'settings-changed', at, settings: { tasksAtOnce: 1 } })
+
+    expect(await call('resume_goals', { goals: [alpha] })).toMatchObject({
+      resumed: [{ id: alpha, text: 'Alpha' }],
+      wentOn: ['Alpha'],
+      waitingForASlot: [],
+      next: []
+    })
+    expect(sendPrompt).toHaveBeenLastCalledWith('builder-2', t('orchestrator.agent.continueHeld'))
+
+    expect(await call('resume_goals', { goals: 'all' })).toMatchObject({
+      resumed: [{ id: beta, text: 'Beta' }],
+      wentOn: [],
+      waitingForASlot: ['Beta'],
+      next: [{ id: beta, text: 'Beta' }]
+    })
+    expect(engine().goals.some((goal) => goal.heldAt !== undefined)).toBe(false)
+  })
+
+  it('refuses a goal that cannot be held or resumed and holds or resumes none of the others', async () => {
+    const alpha = await goalOn('Alpha')
+    tools.turnStarted('orchestrator', true)
+    const log = engine().log.length
+    expect(await call('hold_goals', { goals: [alpha, 'missing'] })).toEqual({
+      error: t('orchestrator.agent.refused.unknownGoal', { id: 'missing' })
+    })
+    expect(await call('resume_goals', { goals: [alpha] })).toEqual({
+      error: t('orchestrator.agent.refused.notHeld', { id: alpha })
+    })
+    expect(await call('resume_goals', { goals: 'all' })).toEqual({
+      error: en.orchestrator.agent.refused.nothingHeld
+    })
+    expect(engine().log).toHaveLength(log)
+
+    await call('hold_goals', { goals: [alpha] })
+    expect(await call('hold_goals', { goals: [alpha] })).toEqual({
+      error: t('orchestrator.agent.refused.alreadyHeld', { id: alpha })
+    })
+    expect(engine().log.filter(({ type }) => type === 'goal-held')).toHaveLength(1)
+  })
+})
+
 describe('what the orchestrator agent hears', () => {
   it('never mentions accounts, switches or limits: descriptions, results, refusals and preamble', async () => {
     const taskId = await goal('Add hello')
     const planner = store.get().sessions.find((session) => session.planner)?.id ?? ''
     const plannerTools = (await (await connect(planner)).listTools()).tools
-    const tools = [
+    const listed = [
       ...(await (await connect('orchestrator')).listTools()).tools.filter(({ name }) =>
         ORCHESTRATOR_TOOLS.includes(name)
       ),
@@ -1246,6 +1382,9 @@ describe('what the orchestrator agent hears', () => {
     await call('explain_task', { task: taskId })
     await call('put_aside_task', { task: taskId })
     await call('reprioritise', { goal: taskId })
+    tools.turnStarted('orchestrator', true)
+    await call('hold_goals', { goals: [engine().tasks[0].goalId] })
+    await call('resume_goals', { goals: 'all' })
     await call('add_goal', {})
     const agentStrings: string[] = []
     const collect = (node: object): void => {
@@ -1255,7 +1394,7 @@ describe('what the orchestrator agent hears', () => {
     }
     collect(en.orchestrator.agent)
     const heard = [
-      ...tools.map(({ description }) => description ?? ''),
+      ...listed.map(({ description }) => description ?? ''),
       ...texts,
       ...orchestratorRules('English'),
       ...agentStrings

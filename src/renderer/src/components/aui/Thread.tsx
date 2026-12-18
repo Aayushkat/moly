@@ -16,10 +16,12 @@ import {
 } from 'react'
 import type { AgentKind, ContinueReason, TurnOrigin } from '../../../../shared/types'
 import { useNow } from '../../hooks'
+import { pauseOffscreen } from '../../offscreen-motion'
 import { agentName, durationLabel, messageTimeLabel } from '../../format'
 import { t, type StringKey } from '../../strings/t'
 import { select, useMoly } from '../../store'
 import { SignInAgain } from '../SignInAgain'
+import { FolderAccessActions } from '../FolderAccessActions'
 import { openableSession } from '../../../../shared/sessions'
 import { messagePreview, type SessionMessage } from '../../session-message'
 import { HandoverDialog } from '../HandoverCard'
@@ -301,6 +303,7 @@ function AssistantMessage(): React.JSX.Element {
   )
   return (
     <MessagePrimitive.Root
+      ref={writing ? pauseOffscreen : undefined}
       className={`group/message relative flex flex-col gap-2.5 ${writing ? 'streaming' : ''}`}
     >
       {process === 'handover' &&
@@ -394,6 +397,7 @@ function SystemMessage(): React.JSX.Element {
     stoppedTasks,
     noticeText,
     signInAccountId,
+    folderNotice,
     lineAt,
     undoMerge,
     lineSessionId,
@@ -428,6 +432,9 @@ function SystemMessage(): React.JSX.Element {
     <MessagePrimitive.Root className="flex items-center gap-2.5 text-[11px] text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
       <MessagePrimitive.Parts components={PARTS} />
       {signInAccountId && <SignInAgain accountId={signInAccountId} />}
+      {folderNotice && (
+        <FolderAccessActions noticeId={folderNotice.id} access={folderNotice.access} />
+      )}
     </MessagePrimitive.Root>
   )
 }

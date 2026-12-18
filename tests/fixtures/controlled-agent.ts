@@ -106,6 +106,7 @@ export class ControlledAgent
       _meta: { steering: { supported: true } }
     }
   }
+  readonly pid = 70000 + ControlledAgent.instances.length
   private id = ''
   private get effortId(): string {
     return this.options.kind === 'grok' ? 'reasoning_effort' : 'effort'
@@ -522,7 +523,10 @@ export class ControlledAgent
     locations: { path: string }[] = this.options.kind === 'grok'
       ? [{ path: this.options.cwd }]
       : [],
-    call: { title: string; kind: ToolKind } = { title: 'Run a command', kind: 'execute' }
+    call: { title: string; kind: ToolKind; rawInput?: unknown; _meta?: Record<string, unknown> } = {
+      title: 'Run a command',
+      kind: 'execute'
+    }
   ): ReturnType<StartOptions['onPermission']> {
     return this.options.onPermission({
       sessionId,

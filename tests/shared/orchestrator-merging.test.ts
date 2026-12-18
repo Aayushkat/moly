@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest'
 import { sentOf } from '../fixtures/pull-request'
 import {
   acceptOrder,
-  mergeHold,
-  mergeHoldEnd,
-  readyToMerge,
   unblockedReady,
+  waitsForAccept,
   undoStep,
   type UndoFacts
 } from '../../src/shared/orchestrator/merging'
+import {
+  MAX_MERGE_ATTEMPTS,
+  mergeStuckReason,
+  mergeQueue,
+  mergeRetesting
+} from '../../src/shared/orchestrator/merge-queue'
 import { doneForDependents, freeSlots } from '../../src/shared/orchestrator/queue'
 import { reduceOrchestrator } from '../../src/shared/orchestrator/reducer'
 import { t } from '../../src/renderer/src/strings/t'
@@ -146,17 +150,17 @@ describe('unblockedReady', () => {
   })
 })
 
-describe('readyToMerge', () => {
+describe('mergeQueue', () => {
   it('merges nothing on its own unless Full autopilot has the switch on', () => {
     const state = orchestrator(started('d'), ready('d'))
-    expect(readyToMerge(state, at).merge).toEqual([])
+    expect(mergeQueue(state)).toEqual([])
     const askMe = reduceOrchestrator(onItsOwn(state), {
       type: 'settings-changed',
       at,
       settings: { autopilot: 'ask-me' }
     })
-    expect(readyToMerge(askMe, at).merge).toEqual([])
-    expect(ids(readyToMerge(onItsOwn(state), at).merge)).toEqual(['d'])
+    expect(mergeQueue(askMe)).toEqual([])
+    expect(ids(mergeQueue(onItsOwn(state)))).toEqual(['d'])
   })
 
   it('takes tested, idle ready tasks whose dependencies are in main, urgent goals first', () => {
@@ -171,21 +175,22 @@ describe('readyToMerge', () => {
         ready('b')
       )
     )
-    expect(ids(readyToMerge(state, at).merge)).toEqual(['d', 'a'])
+    expect(ids(mergeQueue(state))).toEqual(['d', 'a'])
   })
 
   it('leaves out untested, stuck and unready tasks', () => {
     const state = onItsOwn(
       orchestrator(started('a'), ready('a', true), started('d'), ready('d'), {
         type: 'task-stuck',
+        kind: 'other',
         at,
         taskId: 'd'
       })
     )
-    expect(readyToMerge(state, at).merge).toEqual([])
+    expect(mergeQueue(state)).toEqual([])
   })
 
-  it('leaves a task whose question the clock decided for the author to accept', () => {
+  it('queues a timer-answered task unless another Accept rule holds it', () => {
     const asked: OrchestratorEvent = {
       type: 'question-asked',
       at,
@@ -205,105 +210,143 @@ describe('readyToMerge', () => {
       by
     })
     const decided = onItsOwn(orchestrator(started('d'), asked, answer('timeout'), ready('d')))
-    expect(readyToMerge(decided, at).merge).toEqual([])
+    expect(ids(mergeQueue(decided))).toEqual(['d'])
+    expect(waitsForAccept(decided, decided.tasks[3])).toBe(false)
+    decided.tasks[3].untested = true
+    expect(mergeQueue(decided)).toEqual([])
+    expect(waitsForAccept(decided, decided.tasks[3])).toBe(true)
+    delete decided.tasks[3].untested
+    decided.settings.mergeOnItsOwn = false
+    expect(mergeQueue(decided)).toEqual([])
     expect('order' in acceptOrder(decided, 'd')).toBe(true)
     const answered = onItsOwn(orchestrator(started('d'), asked, answer('author'), ready('d')))
-    expect(ids(readyToMerge(answered, at).merge)).toEqual(['d'])
+    expect(ids(mergeQueue(answered))).toEqual(['d'])
   })
 })
 
-describe('merges next', () => {
-  const conflict = (taskId: string, when = at): OrchestratorEvent => ({
+describe('merge queue', () => {
+  const minutesLater = (minutes: number): string =>
+    new Date(Date.parse(at) + minutes * 60_000).toISOString()
+  const readyAt = (taskId: string, minutes: number): OrchestratorEvent => ({
+    ...ready(taskId),
+    at: minutesLater(minutes)
+  })
+  const conflict = (taskId: string): OrchestratorEvent => ({
     type: 'task-merge-conflict',
-    at: when,
+    at,
     taskId,
     target: 'main'
   })
-  const minutesLater = (minutes: number): string =>
-    new Date(Date.parse(at) + minutes * 60_000).toISOString()
-  const merges = (state: OrchestratorState, now = at): string[] =>
-    ids(readyToMerge(state, now).merge)
-  // d conflicted on its merge, then a became ready while d merged main in and re-tested.
-  const held = (...events: OrchestratorEvent[]): OrchestratorState =>
-    onItsOwn(
-      orchestrator(started('d'), ready('d'), conflict('d'), started('a'), ready('a'), ...events)
-    )
 
-  it('holds every other merge while the task that conflicted works, then merges it first', () => {
-    expect(mergeHold(held(), at)?.id).toBe('d')
-    expect(readyToMerge(held(), at)).toEqual({
-      merge: [],
-      held: {
-        holder: expect.objectContaining({ id: 'd' }),
-        tasks: [expect.objectContaining({ id: 'a' })]
-      }
-    })
-    expect(merges(held(ready('d')))).toEqual(['d'])
-    expect(merges(held(ready('d'), merged('d')))).toEqual(['a'])
-    const onGithub: OrchestratorEvent = { type: 'task-found-merged', at, taskId: 'd' }
-    expect(merges(held(onGithub))).toEqual(['a'])
-  })
-
-  it('keeps the mark with the first task to conflict, from its first conflict', () => {
-    const state = held(
-      started('b'),
-      conflict('a', minutesLater(5)),
-      conflict('d', minutesLater(10))
-    )
-    expect(state.tasks.find(({ id }) => id === 'd')?.mergesNextSince).toBe(at)
-    expect(state.tasks.find(({ id }) => id === 'a')?.mergesNextSince).toBeUndefined()
-  })
-
-  it('lifts the hold when the task is put aside, stuck, or fails a test round', () => {
-    const lifted: OrchestratorEvent[] = [
-      { type: 'task-put-aside', at, taskId: 'd' },
-      { type: 'task-stuck', at, taskId: 'd' },
-      { type: 'task-round-failed', at, taskId: 'd' }
-    ]
-    for (const event of lifted) {
-      expect(mergeHold(held(event), at)).toBeNull()
-      expect(merges(held(event))).toEqual(['a'])
-    }
-  })
-
-  it('lifts the hold while the task waits for the author to accept it', () => {
-    expect(merges(held(ready('d', true)))).toEqual(['a'])
-  })
-
-  it('lets the tasks the holder depends on merge before it', () => {
+  it('orders tasks of one goal by when each became ready, after the urgent goal', () => {
     const state = onItsOwn(
       orchestrator(
         started('a'),
-        ready('a'),
+        started('d'),
+        readyAt('d', 2),
+        readyAt('a', 1),
         merged('a'),
         started('b'),
-        conflict('b'),
-        ready('b'),
-        {
-          type: 'merge-undone',
-          at,
-          taskId: 'a',
-          how: 'restore',
-          branch: 'branch-a',
-          target: 'main'
-        },
-        started('a'),
-        ready('a'),
-        started('d'),
-        ready('d')
+        readyAt('b', 3)
       )
     )
-    expect(merges(state)).toEqual(['a'])
+    expect(ids(mergeQueue(state))).toEqual(['b', 'd'])
+    const urgent = reduceOrchestrator(state, {
+      type: 'goal-urgency-set',
+      at,
+      goalId: 'g2',
+      urgent: true
+    })
+    expect(mergeQueue(urgent)[0]?.id).toBe('d')
   })
 
-  it('lifts the hold after 45 minutes, and the next conflict takes the mark', () => {
-    expect(mergeHold(held(), minutesLater(44))?.id).toBe('d')
-    expect(mergeHoldEnd(held(), at)).toBe(Date.parse(minutesLater(45)))
-    expect(mergeHoldEnd(held(), minutesLater(45))).toBeNull()
-    expect(merges(held(ready('d')), minutesLater(45))).toEqual(['a', 'd'])
-    const next = held(conflict('a', minutesLater(45)))
-    expect(mergeHold(next, minutesLater(45))?.id).toBe('a')
-    expect(next.tasks.find(({ id }) => id === 'd')?.mergesNextSince).toBeUndefined()
+  it('sends a task back to its builder on a conflict, keeping its place in the queue', () => {
+    const state = onItsOwn(
+      orchestrator(started('d'), readyAt('d', 1), started('a'), readyAt('a', 2), conflict('d'))
+    )
+    expect(state.tasks[3]).toMatchObject({
+      step: 'checking',
+      status: 'running',
+      mergeAttempts: { count: 1, target: 'main' }
+    })
+    expect(ids(mergeQueue(state))).toEqual(['a'])
+    expect(reduceOrchestrator(state, readyAt('d', 3)).tasks[3].readyAt).toBe(minutesLater(1))
+  })
+
+  it('stops a task for the author at its last try, and Try once more starts the count again', () => {
+    const tries = Array.from({ length: MAX_MERGE_ATTEMPTS }, () => [conflict('d'), ready('d')])
+    const state = onItsOwn(orchestrator(started('d'), ready('d'), ...tries.flat().slice(0, -1)))
+    expect(state.tasks[3]).toMatchObject({
+      step: 'ready',
+      status: 'stuck',
+      mergeAttempts: { count: MAX_MERGE_ATTEMPTS, target: 'main' },
+      stop: { kind: 'other', at }
+    })
+    expect(mergeStuckReason(state.tasks[3])).toBe(
+      t('orchestrator.mergeFailure.outOfTries', {
+        count: MAX_MERGE_ATTEMPTS,
+        lastFailure: t('orchestrator.mergeFailure.conflict', { target: 'main' })
+      })
+    )
+    expect(mergeQueue(state)).toEqual([])
+    const retried = reduceOrchestrator(state, { type: 'task-retried', at, taskId: 'd' })
+    expect(retried.tasks[3].mergeAttempts).toBeUndefined()
+    expect(mergeQueue(retried)[0]?.id).toBe('d')
+  })
+
+  it('tests again after taking main in without a build slot, and no other task merges meanwhile', () => {
+    const updated: OrchestratorEvent = {
+      type: 'task-updated-for-merge',
+      at,
+      taskId: 'd',
+      target: 'main'
+    }
+    const state = onItsOwn(
+      orchestrator(
+        { type: 'settings-changed', at, settings: { tasksAtOnce: 1 } },
+        started('d'),
+        readyAt('d', 1),
+        started('a'),
+        readyAt('a', 2),
+        updated
+      )
+    )
+    expect(state.tasks[3]).toMatchObject({
+      step: 'checking',
+      status: 'running',
+      readyAt: minutesLater(1),
+      check: { phase: 'tests', mergeRetest: { target: 'main' } }
+    })
+    expect(freeSlots(state, 3)).toBe(1)
+    expect(mergeRetesting(state)?.id).toBe('d')
+  })
+
+  it('counts tests that taking main in broke as a failed try, and names them once out of tries', () => {
+    const retestFails: OrchestratorEvent[] = [
+      { type: 'task-updated-for-merge', at, taskId: 'd', target: 'main' },
+      { type: 'task-round-failed', at, taskId: 'd' }
+    ]
+    const state = orchestrator(started('d'), ready('d'), conflict('d'), ready('d'), ...retestFails)
+    expect(state.tasks[3]).toMatchObject({
+      step: 'checking',
+      status: 'running',
+      check: { phase: 'fixing', fixingTests: true },
+      mergeAttempts: { count: 2, target: 'main', failure: 'tests' }
+    })
+    expect(mergeRetesting(state)).toBeUndefined()
+    const stuck = [ready('d'), ...retestFails].reduce(reduceOrchestrator, state)
+    expect(stuck.tasks[3]).toMatchObject({ status: 'stuck', stop: { kind: 'tests-failed' } })
+    expect(mergeStuckReason(stuck.tasks[3])).toBe(
+      t('orchestrator.mergeFailure.outOfTries', {
+        count: MAX_MERGE_ATTEMPTS,
+        lastFailure: t('orchestrator.mergeFailure.tests', { target: 'main' })
+      })
+    )
+  })
+
+  it('forgets the tries once the task merges', () => {
+    const state = orchestrator(started('d'), ready('d'), conflict('d'), ready('d'), merged('d'))
+    expect(state.tasks[3].mergeAttempts).toBeUndefined()
   })
 })
 
@@ -521,7 +564,11 @@ describe('pull request events', () => {
 
   it('is stuck once its pull request failed every round, or stopped on GitHub', () => {
     const outOfRounds = [failed(0), failed(0), failed(0)].reduce(reduceOrchestrator, opened())
-    expect(outOfRounds.tasks[3]).toMatchObject({ status: 'stuck', check: { failedRounds: 3 } })
+    expect(outOfRounds.tasks[3]).toMatchObject({
+      status: 'stuck',
+      check: { failedRounds: 3 },
+      stop: { kind: 'tests-failed', at }
+    })
     const stopped = reduceOrchestrator(opened(), {
       type: 'task-pull-stopped',
       at,
@@ -531,7 +578,8 @@ describe('pull request events', () => {
     })
     expect(stopped.tasks[3]).toMatchObject({
       status: 'stuck',
-      pull: { ...pull, stop: { reason: 'review' } }
+      pull: { ...pull, stop: { reason: 'review' } },
+      stop: { kind: 'needs-author', at }
     })
     expect(() => reduceOrchestrator(orchestrator(started('d')), failed(0))).toThrow(
       t('errors.orchestrator.noPull', { title: 'Task d' })
@@ -558,6 +606,7 @@ describe('pull request events', () => {
       reason: 'failed',
       detail: 'HTTP 502'
     })
+    expect(stopped.tasks[3].stop).toEqual({ kind: 'other', at })
     const again = reduceOrchestrator(stopped, { type: 'task-retried', at, taskId: 'd' })
     expect(again.tasks[3].pull).toEqual(pull)
   })

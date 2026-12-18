@@ -18,6 +18,7 @@ import {
   attachImages,
   attachPinImages,
   dismissClipboardOffer,
+  handleClipboardImagePaste,
   editDraft,
   holdChips,
   pruneDraft,
@@ -73,6 +74,7 @@ import type {
 import type { PinsState } from '../../src/shared/frontend-mode'
 import { readPromptImage } from '../../src/renderer/src/prompt-images'
 import { t } from '../../src/renderer/src/strings/t'
+import { rememberClipboardImage as rememberImageKey } from '../../src/shared/clipboard-image'
 
 vi.mock('../../src/renderer/src/prompt-images', async (original) => ({
   ...(await original<object>()),
@@ -2715,6 +2717,11 @@ it('takes the test progress main holds at connect, unless a newer one came meanw
 })
 
 describe('clipboard offer', () => {
+  afterEach(() => {
+    useMoly.setState({ windowActive: false })
+    vi.useRealTimers()
+  })
+
   const bytes = new Uint8Array([137, 80, 78, 71])
   const comeToFront = (): void => {
     apply({ type: 'window', fullScreen: false, active: false })
@@ -2724,14 +2731,37 @@ describe('clipboard offer', () => {
   const peekClipboardImage = vi.fn<Window['moly']['peekClipboardImage']>()
   const readClipboardImage = vi.fn<Window['moly']['readClipboardImage']>()
   const sendPrompt = vi.fn<Window['moly']['sendPrompt']>()
+  const rememberClipboardImage = vi.fn<Window['moly']['rememberClipboardImage']>()
 
   function stubClipboard(key: string, read: Uint8Array | null = bytes): void {
     peekClipboardImage.mockReset().mockResolvedValue({ key, width: 4, height: 3 })
     readClipboardImage.mockReset().mockResolvedValue(read)
     sendPrompt.mockReset().mockResolvedValue({})
-    vi.stubGlobal('window', { moly: { peekClipboardImage, readClipboardImage, sendPrompt } })
+    rememberClipboardImage.mockReset().mockImplementation(async (key) => {
+      const state = useMoly.getState().state
+      if (state)
+        apply({
+          type: 'state',
+          state: {
+            ...state,
+            offeredClipboardImages: rememberImageKey(state.offeredClipboardImages, key)
+          }
+        })
+    })
+    vi.stubGlobal('window', {
+      moly: {
+        peekClipboardImage,
+        readClipboardImage,
+        sendPrompt,
+        rememberClipboardImage,
+        rememberSelection: async () => {},
+        openSession: async () => {},
+        getOptions: async () => [],
+        getSessionIdentity: async () => null
+      }
+    })
     const state = defaultState()
-    state.sessions = [sessionOf('A')]
+    state.sessions = [sessionOf('A'), sessionOf('B')]
     useMoly.setState({ state, selectedSessionId: 'A' })
   }
 
@@ -2790,6 +2820,216 @@ describe('clipboard offer', () => {
     await flushImages()
     expect(readClipboardImage).not.toHaveBeenCalled()
     expect(useMoly.getState().clipboardOffer).toBeNull()
+  })
+
+  describe('polling', () => {
+    beforeEach(() => vi.useFakeTimers())
+
+    it('notices a new image within a second and does not offer the same one again', async () => {
+      stubClipboard('new')
+      peekClipboardImage.mockResolvedValueOnce(null)
+      comeToFront()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(useMoly.getState().clipboardOffer).toBeNull()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(useMoly.getState().clipboardOffer?.key).toBe('new')
+      dismissClipboardOffer()
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(useMoly.getState().clipboardOffer).toBeNull()
+      expect(readClipboardImage).toHaveBeenCalledOnce()
+    })
+
+    it.each(['attach', 'dismiss', 'send', 'typing', 'paste'] as const)(
+      '%s in A clears the offer in B and later polls',
+      async (action) => {
+        stubClipboard('shared')
+        vi.mocked(readPromptImage).mockResolvedValue(png)
+        comeToFront()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(useMoly.getState().clipboardOffer?.key).toBe('shared')
+        expect(rememberClipboardImage).toHaveBeenCalledExactlyOnceWith('shared')
+        if (action === 'attach') attachClipboardOffer('A', START)
+        else if (action === 'send') await submitPrompt('A', 'hello', null)
+        else if (action === 'typing') {
+          editDraft('A', 'hello')
+          dismissClipboardOffer()
+        } else if (action === 'paste') {
+          attachImages('A', [new File([bytes], 'image.png')], START)
+          await handleClipboardImagePaste()
+        } else dismissClipboardOffer()
+        expect(useMoly.getState().clipboardOffer).toBeNull()
+        select('B')
+        expect(useMoly.getState().clipboardOffer).toBeNull()
+        await vi.advanceTimersByTimeAsync(2000)
+        expect(useMoly.getState().clipboardOffer).toBeNull()
+        expect(readClipboardImage).toHaveBeenCalledOnce()
+      }
+    )
+
+    it('a paste in B clears the offer seen in A and prevents later offers in A', async () => {
+      stubClipboard('pasted')
+      comeToFront()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(useMoly.getState().clipboardOffer?.key).toBe('pasted')
+      select('B')
+      await handleClipboardImagePaste()
+      expect(useMoly.getState().state?.offeredClipboardImages).toEqual(['pasted'])
+      expect(useMoly.getState().clipboardOffer).toBeNull()
+      select('A')
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(useMoly.getState().clipboardOffer).toBeNull()
+      expect(readClipboardImage).toHaveBeenCalledOnce()
+    })
+
+    it('remembers a paste before the first poll, including across a restart', async () => {
+      stubClipboard('early-paste')
+      await handleClipboardImagePaste()
+      expect(rememberClipboardImage).toHaveBeenCalledExactlyOnceWith('early-paste')
+      const saved = useMoly.getState().state
+      expect(saved?.offeredClipboardImages).toContain('early-paste')
+      comeToFront()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(useMoly.getState().clipboardOffer).toBeNull()
+      useMoly.setState(useMoly.getInitialState(), true)
+      useMoly.setState({ state: saved, selectedSessionId: 'A' })
+      comeToFront()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(useMoly.getState().clipboardOffer).toBeNull()
+      expect(readClipboardImage).not.toHaveBeenCalled()
+    })
+
+    it('does not peek on paste when offers are disabled', async () => {
+      stubClipboard('disabled-paste')
+      const state = defaultState()
+      state.settings.offerClipboardScreenshots = false
+      useMoly.setState({ state })
+      await handleClipboardImagePaste()
+      expect(peekClipboardImage).not.toHaveBeenCalled()
+      expect(rememberClipboardImage).not.toHaveBeenCalled()
+    })
+
+    it('remembers nothing for a file paste and keeps an unrelated offer', async () => {
+      stubClipboard('offered')
+      comeToFront()
+      await vi.advanceTimersByTimeAsync(0)
+      rememberClipboardImage.mockClear()
+      peekClipboardImage.mockResolvedValue(null)
+      await handleClipboardImagePaste()
+      expect(rememberClipboardImage).not.toHaveBeenCalled()
+      expect(useMoly.getState().clipboardOffer?.key).toBe('offered')
+      peekClipboardImage.mockResolvedValue({ key: 'different', width: 4, height: 3 })
+      await handleClipboardImagePaste()
+      expect(rememberClipboardImage).toHaveBeenCalledExactlyOnceWith('different')
+      expect(useMoly.getState().clipboardOffer?.key).toBe('offered')
+    })
+
+    it('offers nothing after a fresh start with an already remembered image', async () => {
+      stubClipboard('saved')
+      const state = useMoly.getState().state
+      if (!state) throw new Error('Missing state')
+      useMoly.setState({ state: { ...state, offeredClipboardImages: ['saved'] } })
+      comeToFront()
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(useMoly.getState().clipboardOffer).toBeNull()
+      expect(readClipboardImage).not.toHaveBeenCalled()
+      expect(rememberClipboardImage).not.toHaveBeenCalled()
+    })
+
+    it('does not re-read the current offer while remembering is pending', async () => {
+      stubClipboard('pending-save')
+      rememberClipboardImage.mockReturnValue(new Promise(() => {}))
+      comeToFront()
+      await vi.advanceTimersByTimeAsync(0)
+      const state = useMoly.getState().state
+      if (!state) throw new Error('Missing state')
+      apply({ type: 'state', state: { ...state, offeredClipboardImages: [] } })
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(useMoly.getState().clipboardOffer?.key).toBe('pending-save')
+      expect(readClipboardImage).toHaveBeenCalledOnce()
+      expect(rememberClipboardImage).toHaveBeenCalledOnce()
+    })
+
+    it('discards a read if its image was remembered while in flight', async () => {
+      stubClipboard('in-flight')
+      const read = Promise.withResolvers<Uint8Array | null>()
+      readClipboardImage.mockReturnValueOnce(read.promise)
+      comeToFront()
+      await vi.advanceTimersByTimeAsync(0)
+      const state = useMoly.getState().state
+      if (!state) throw new Error('Missing state')
+      apply({ type: 'state', state: { ...state, offeredClipboardImages: ['in-flight'] } })
+      read.resolve(bytes)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(useMoly.getState().clipboardOffer).toBeNull()
+      expect(rememberClipboardImage).not.toHaveBeenCalled()
+    })
+
+    it.each(['disabled', 'closed', 'background', 'settings'] as const)(
+      'does not peek while %s and stops an existing timer',
+      async (reason) => {
+        stubClipboard('gated')
+        const stop = (): void => {
+          if (reason === 'disabled') {
+            const state = defaultState()
+            state.settings.offerClipboardScreenshots = false
+            useMoly.setState({ state })
+          } else if (reason === 'closed') useMoly.setState({ selectedSessionId: null })
+          else if (reason === 'background') useMoly.setState({ windowActive: false })
+          else useMoly.setState({ settingsView: 'general' })
+        }
+        stop()
+        if (reason !== 'background') comeToFront()
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(peekClipboardImage).not.toHaveBeenCalled()
+        const state = defaultState()
+        state.sessions = [sessionOf('A')]
+        useMoly.setState({ state, selectedSessionId: 'A', settingsView: null, windowActive: true })
+        await vi.advanceTimersByTimeAsync(1000)
+        expect(peekClipboardImage).toHaveBeenCalledOnce()
+        stop()
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(peekClipboardImage).toHaveBeenCalledOnce()
+        expect(vi.getTimerCount()).toBe(0)
+      }
+    )
+
+    it('reports a failed peek once until a successful peek', async () => {
+      stubClipboard('error')
+      peekClipboardImage.mockRejectedValue(new Error('unreadable'))
+      comeToFront()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(useMoly.getState().appError).toBe('unreadable')
+      useMoly.setState({ appError: null })
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(useMoly.getState().appError).toBeNull()
+      peekClipboardImage.mockResolvedValueOnce(null)
+      await vi.advanceTimersByTimeAsync(1000)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(useMoly.getState().appError).toBe('unreadable')
+      peekClipboardImage.mockResolvedValue(null)
+      await vi.advanceTimersByTimeAsync(1000)
+    })
+
+    it.each(['peek', 'read'] as const)(
+      'discards an in-flight %s after disabling',
+      async (stage) => {
+        stubClipboard('pending')
+        const peek = Promise.withResolvers<{ key: string; width: number; height: number }>()
+        const read = Promise.withResolvers<Uint8Array | null>()
+        if (stage === 'peek') peekClipboardImage.mockReturnValueOnce(peek.promise)
+        else readClipboardImage.mockReturnValueOnce(read.promise)
+        comeToFront()
+        await vi.advanceTimersByTimeAsync(0)
+        const state = defaultState()
+        state.settings.offerClipboardScreenshots = false
+        useMoly.setState({ state })
+        peek.resolve({ key: 'pending', width: 4, height: 3 })
+        read.resolve(bytes)
+        await vi.advanceTimersByTimeAsync(1000)
+        expect(useMoly.getState().clipboardOffer).toBeNull()
+        if (stage === 'peek') expect(readClipboardImage).not.toHaveBeenCalled()
+      }
+    )
   })
 
   it('attaching puts the image into the draft like a paste and ends the offer', async () => {

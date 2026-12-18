@@ -1,3 +1,4 @@
+import { CommandRefusal } from '../../shared/localized-error'
 import { runLabel, type Run } from '../../shared/orchestrator/builders'
 import {
   type OrchestratorEvent,
@@ -11,11 +12,12 @@ import {
 import { byId } from '../../shared/by-id'
 import type { MacLimit } from '../../shared/task-limit'
 import { finishedAt, landedAt, whereWords } from '../../shared/orchestrator/landing'
+import { authorWaits, stuckReason, type AuthorWait } from '../../shared/orchestrator/author-waits'
 import { mergesOnItsOwn } from '../../shared/orchestrator/merging'
 import { MAX_FAILED_ROUNDS } from '../../shared/orchestrator/checking'
-import { fileClash } from '../../shared/orchestrator/queue'
-import { fileWaitWords } from '../../shared/orchestrator/files-wait'
 import { followed } from '../../shared/orchestrator/sent-pulls'
+import { heldGoalIds, waitsForSlot } from '../../shared/orchestrator/hold'
+import { mayStart } from '../../shared/orchestrator/queue'
 import { shorten } from '../../shared/latest-sentence'
 import { messageTimeLabel } from '../../renderer/src/format'
 import { tEnglish } from '../../renderer/src/strings/t'
@@ -23,6 +25,7 @@ import type { LiveTestRun } from '../../shared/orchestrator/test-progress'
 import { testsStatus, type TestsStatus } from './tests-status'
 
 const GOAL_TEXT_MAX = 300
+const NEXT_GOALS = 3
 export const STATUS_MAX_CHARS = 32_000
 
 // The run that builds the task, in place of the one the plan gave when the space lacks its agent.
@@ -66,6 +69,19 @@ export interface ProposedSummary {
   dropped?: true
 }
 
+export interface GoalSummary {
+  id: string
+  text: string
+  ticket?: string
+  urgent: boolean
+  plan: string
+  tasks: TaskSummary[]
+  proposed?: ProposedSummary[]
+  // Held goals come after the queue and hold no place in it.
+  held?: true
+  heldSince?: string
+}
+
 export interface OrchestratorStatus {
   autopilot: {
     level: OrchestratorSettings['autopilot']
@@ -73,18 +89,10 @@ export interface OrchestratorStatus {
     // null: Unlimited.
     tasksAtOnce: MacLimit
   }
-  goals: {
-    id: string
-    text: string
-    ticket?: string
-    urgent: boolean
-    plan: string
-    tasks: TaskSummary[]
-    proposed?: ProposedSummary[]
-  }[]
+  goals: GoalSummary[]
   omitted?: string
   finished: { total: number; dropped: number; recent: { id: string; text: string }[] }
-  waitingForTheAuthor: ({ task: string; question: string } | { task: string; stop: string })[]
+  waitingForTheAuthor: AuthorWait[]
   // Opened with ready-to-send tasks and not merged yet.
   pullRequests: { number: number; url: string; tasks: string[]; state: string }[]
   tests: TestsStatus
@@ -111,12 +119,12 @@ export interface TaskExplained {
 
 export function findTask(state: OrchestratorState, id: string): OrchestratorTask {
   const task = state.tasks.find((candidate) => candidate.id === id)
-  if (!task) throw new Error(tEnglish('orchestrator.agent.refused.unknownTask', { id }))
+  if (!task) throw new CommandRefusal(tEnglish('orchestrator.agent.refused.unknownTask', { id }))
   return task
 }
 
 // A wait for a reset shows only the time the task carries on.
-export function taskState(task: OrchestratorTask, state: OrchestratorState, now: Date): string {
+export function taskState(task: OrchestratorTask, now: Date): string {
   if (task.step === 'merged') return whereWords(finishedAt(task), tEnglish)
   switch (task.status) {
     case 'waits-until':
@@ -133,19 +141,19 @@ export function taskState(task: OrchestratorTask, state: OrchestratorState, now:
       return tEnglish(
         task.putAside === 'merge-undone'
           ? 'orchestrator.agent.state.putAsideUndone'
-          : 'orchestrator.agent.state.putAside',
+          : task.putAside === 'held'
+            ? 'orchestrator.agent.state.putAsideHeld'
+            : 'orchestrator.agent.state.putAside',
         { step: tEnglish(`orchestrator.agent.state.step.${task.step}`) }
       )
-    case 'queued': {
-      const clash = fileClash(state, task)
-      return clash
-        ? tEnglish('orchestrator.agent.state.files', fileWaitWords(clash, tEnglish))
-        : tEnglish('orchestrator.agent.state.queued')
-    }
-    case 'stuck':
-      return task.stuckReason
-        ? tEnglish('orchestrator.agent.state.stuckBecause', { reason: task.stuckReason })
+    case 'queued':
+      return tEnglish('orchestrator.agent.state.queued')
+    case 'stuck': {
+      const reason = stuckReason(task)
+      return reason
+        ? tEnglish('orchestrator.agent.state.stuckBecause', { reason })
         : tEnglish('orchestrator.agent.state.stuck')
+    }
     case 'idle':
       if (task.step !== 'ready') return tEnglish('orchestrator.agent.state.idle')
       return tEnglish(`orchestrator.agent.state.${task.untested ? 'readyUntested' : 'ready'}`)
@@ -156,18 +164,13 @@ export function taskState(task: OrchestratorTask, state: OrchestratorState, now:
   }
 }
 
-export function taskSummary(
-  task: OrchestratorTask,
-  state: OrchestratorState,
-  now: Date,
-  builds: Builds
-): TaskSummary {
+export function taskSummary(task: OrchestratorTask, now: Date, builds: Builds): TaskSummary {
   const { id, title, step, complexity } = task
   return {
     id,
     title,
     step,
-    state: taskState(task, state, now),
+    state: taskState(task, now),
     complexity,
     builder: runLabel(builds(task), tEnglish),
     ...(task.dependsOn.length > 0 ? { after: task.dependsOn } : {}),
@@ -214,24 +217,16 @@ export function orchestratorStatus(
   fullRun?: LiveTestRun
 ): OrchestratorStatus {
   const { autopilot, tasksAtOnce } = state.settings
-  const goals = state.goals
-    .filter((goal) => !goal.finishedAt && !goal.dropped)
-    .sort((a, b) => Number(b.urgent) - Number(a.urgent))
+  const goals = liveGoals(state)
+  const summary = (goal: OrchestratorGoal): GoalSummary => ({
+    ...goalDetail(state, goal.id, now, builds),
+    text: shorten(goal.text, GOAL_TEXT_MAX)
+  })
   return capStatus({
     autopilot: { level: autopilot, mergesOnItsOwn: mergesOnItsOwn(state.settings), tasksAtOnce },
-    goals: goals.map((goal) => ({
-      ...goalDetail(state, goal.id, now, builds),
-      text: shorten(goal.text, GOAL_TEXT_MAX)
-    })),
+    goals: goals.map(summary),
     finished: finishedSummary(state.goals, now),
-    waitingForTheAuthor: [
-      ...state.questions
-        .filter(({ answer }) => !answer)
-        .map(({ taskId, text }) => ({ task: taskId, question: text })),
-      ...state.stops
-        .filter(({ resolution }) => !resolution)
-        .map(({ taskId, text }) => ({ task: taskId, stop: text }))
-    ],
+    waitingForTheAuthor: authorWaits(state),
     pullRequests: state.sent
       .filter(({ merged }) => !merged)
       .map((group) => ({
@@ -242,6 +237,41 @@ export function orchestratorStatus(
       })),
     tests: testsStatus(state, fullRun, now)
   })
+}
+
+// The goals still to do: the queue, urgent first and then in the stored order, then the held goals.
+function liveGoals(state: OrchestratorState): OrchestratorGoal[] {
+  return state.goals
+    .filter((goal) => !goal.finishedAt && !goal.dropped)
+    .sort(
+      (a, b) =>
+        Number(a.heldAt !== undefined) - Number(b.heldAt !== undefined) ||
+        Number(b.urgent) - Number(a.urgent)
+    )
+}
+
+export function goalLine(state: OrchestratorState, goalId: string): { id: string; text: string } {
+  const { id, text } = byId(state.goals, goalId, 'goal')
+  return { id, text: shorten(text, GOAL_TEXT_MAX) }
+}
+
+// What goes next, in order: the goals whose held tasks go on once a slot is free, which happens
+// before any new task starts, then the goals whose queued tasks wait for a slot.
+export function nextGoals(state: OrchestratorState): { id: string; text: string }[] {
+  const held = heldGoalIds(state)
+  const goingOn = new Set(
+    state.tasks.filter((task) => waitsForSlot(task, held)).map(({ goalId }) => goalId)
+  )
+  const waiting = new Set(
+    state.tasks.filter((task) => mayStart(task, held)).map(({ goalId }) => goalId)
+  )
+  const goals = liveGoals(state)
+  return [
+    ...goals.filter(({ id }) => goingOn.has(id)),
+    ...goals.filter(({ id }) => !goingOn.has(id) && waiting.has(id))
+  ]
+    .slice(0, NEXT_GOALS)
+    .map(({ id }) => goalLine(state, id))
 }
 
 function capStatus(status: OrchestratorStatus): OrchestratorStatus {
@@ -266,16 +296,19 @@ export function goalDetail(
   id: string,
   now: Date,
   builds: Builds
-): OrchestratorStatus['goals'][number] {
+): GoalSummary {
   const goal = state.goals.find((goal) => goal.id === id)
-  if (!goal) throw new Error(tEnglish('orchestrator.agent.refused.unknownGoal', { id }))
+  if (!goal) throw new CommandRefusal(tEnglish('orchestrator.agent.refused.unknownGoal', { id }))
   return {
     ...goalView(goal),
     urgent: goal.urgent,
+    ...(goal.heldAt !== undefined
+      ? { held: true as const, heldSince: timeLabel(goal.heldAt, now) }
+      : {}),
     plan: tEnglish(`orchestrator.agent.plan.${goal.plan.state}`),
     tasks: state.tasks
       .filter(({ goalId }) => goalId === id)
-      .map((task) => taskSummary(task, state, now, builds)),
+      .map((task) => taskSummary(task, now, builds)),
     ...(goal.plan.state === 'proposed'
       ? { proposed: goal.plan.tasks.map((task) => proposedSummary(task, builds)) }
       : {})
@@ -311,7 +344,7 @@ export function explainTask(
     id: task.id,
     title: task.title,
     step: task.step,
-    state: taskState(task, state, now),
+    state: taskState(task, now),
     outcome: task.outcome,
     approach: task.approach,
     risks: task.risks,
@@ -323,7 +356,7 @@ export function explainTask(
       of: siblings.length,
       after: task.dependsOn.map((id) => {
         const before = findTask(state, id)
-        return { id, title: before.title, state: taskState(before, state, now) }
+        return { id, title: before.title, state: taskState(before, now) }
       })
     },
     branch,
@@ -414,6 +447,10 @@ function historyLine(
     case 'task-round-failed':
     case 'task-retried':
       return event.taskId === taskId ? line(event.type) : null
+    case 'task-auto-retried':
+      return event.taskId === taskId
+        ? tEnglish(`orchestrator.agent.history.autoRetried.${event.cause}`)
+        : null
     case 'task-stall-moved':
       return event.taskId === taskId
         ? tEnglish('orchestrator.agent.history.stallMoved', {

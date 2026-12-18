@@ -197,12 +197,19 @@ export const work: Pick<Translation<'es'>, KeysOf<'work'>> = {
       name: '{skill} · {title}',
       startFailed: 'Moly no pudo iniciar la verificación {skill} de “{title}”: {message}',
       gaveUp:
-        'La verificación {skill} de “{title}” terminó sin informe, incluso tras {count} recordatorios. Abre su sesión para ver por qué.'
+        'La verificación {skill} de “{title}” terminó sin informe, incluso tras {count} recordatorios. Abre su sesión para ver por qué.',
+      couldNotRun: 'la verificación {skill} no pudo ejecutarse: {reason}',
+      didNotReport: 'la verificación no entregó informe tras {count} recordatorios',
+      couldNotStart: 'la verificación no pudo iniciarse: {message}',
+      noAgentStarts:
+        'ningún agente puede iniciarse en este espacio; añade una cuenta en los ajustes del espacio',
+      noAgentSees:
+        'ningún agente de aquí ({agents}) ve la habilidad {skill}; hazla visible para uno de ellos en Skill Manager'
     },
     flow: {
-      invalid: 'Un flujo de habilidades necesita al menos una habilidad, cada una una sola vez.',
+      invalid: 'Un preajuste de verificación necesita al menos una habilidad, cada una una sola vez.',
       placeFailed:
-        'No se pudieron colocar todas las habilidades añadidas en el espacio de esta sesión, así que el flujo de habilidades no cambió. Las copias ya colocadas se quedan en el espacio.\n{reasons}',
+        'No se pudieron colocar todas las habilidades añadidas en el espacio de esta sesión, así que el preajuste de verificación no cambió. Las copias ya colocadas se quedan en el espacio.\n{reasons}',
       noSpace:
         'El proyecto de esta sesión no tiene un espacio donde colocar las habilidades añadidas.'
     },
@@ -227,7 +234,7 @@ export const work: Pick<Translation<'es'>, KeysOf<'work'>> = {
       waiting: 'en espera'
     },
     line: {
-      open: 'Abrir flujo de habilidades',
+      open: 'Abrir preajuste de verificación',
       step: 'paso {n} de {of}',
       stuck: {
         one: 'atascado, avisado {count} vez',
@@ -248,9 +255,9 @@ export const work: Pick<Translation<'es'>, KeysOf<'work'>> = {
       }
     },
     panel: {
-      tab: 'Flujo de habilidades',
+      tab: 'Preajuste de verificación',
       close: 'Cerrar panel',
-      heading: 'Flujo de habilidades de esta sesión',
+      heading: 'Preajuste de verificación de esta sesión',
       source: 'De “{name}”',
       fixesStep: 'Correcciones',
       testsOnlyStep: 'Solo pruebas',
@@ -293,11 +300,11 @@ export const work: Pick<Translation<'es'>, KeysOf<'work'>> = {
       noMatch: 'Ninguna habilidad de la biblioteca coincide.',
       applyHint:
         'Se aplica a los elementos de trabajo aún en construcción y a los nuevos. Los que están en verificación conservan sus pasos.',
-      saveAs: 'Guardar como flujo de habilidades…',
-      saveName: 'Nombre del flujo de habilidades',
+      saveAs: 'Guardar como preajuste de verificación…',
+      saveName: 'Nombre del preajuste de verificación',
       save: 'Guardar',
       saved: 'Guardado como “{name}” en Skill Manager.',
-      turnOff: 'Desactivar el flujo de habilidades en esta sesión',
+      turnOff: 'Desactivar el preajuste de verificación en esta sesión',
       done: 'Listos: {count}',
       empty: 'Aún no hay elementos de trabajo. El agente abre uno por cada parte del trabajo.'
     },

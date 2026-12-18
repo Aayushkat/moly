@@ -1,5 +1,6 @@
 import { useEffect, useMemo, type RefObject } from 'react'
-import { blockToOpen, findInChat, stepMatch } from './chat-find'
+import { blockToOpen, findInChat, locateMessage, stepMatch } from './chat-find'
+import { messageForItem } from './chat-thread'
 import type { FoldItem } from './chat-folds'
 import { closeChatFind, setChatFind, toggleFold, useMoly } from './store'
 
@@ -25,9 +26,25 @@ export function useChatFind(
   openFolds: readonly string[],
   chatRef: RefObject<HTMLElement | null>
 ): ChatFind | null {
+  const chatItems = useMoly((store) => store.chats[sessionId])
+  const pending = useMoly((store) => store.pendingReveal)
+  useEffect(() => {
+    if (pending?.sessionId !== sessionId || !pending.loaded) return
+    const target = locateMessage(items, messageForItem(chatItems ?? [], pending.itemId))?.messageId
+    const index = findInChat(items, pending.query, target).findIndex(
+      (match) => match.messageId === target
+    )
+    useMoly.setState({
+      chatFind: { sessionId, query: pending.query, index: Math.max(0, index), opened: [], target },
+      pendingReveal: null
+    })
+  }, [pending, sessionId, items, chatItems])
   const stored = useMoly((store) => store.chatFind)
   const find = stored?.sessionId === sessionId ? stored : null
-  const matches = useMemo(() => findInChat(items, find?.query ?? ''), [items, find?.query])
+  const matches = useMemo(
+    () => findInChat(items, find?.query ?? '', find?.target),
+    [items, find?.query, find?.target]
+  )
   const at = Math.min(find?.index ?? 0, matches.length - 1)
   const match = matches.at(at)
   const messageId = match?.messageId
@@ -69,7 +86,7 @@ export function useChatFind(
     query: find.query,
     current: at + 1,
     total: matches.length,
-    setQuery: (query) => setChatFind({ ...find, query, index: 0 }),
+    setQuery: (query) => setChatFind({ ...find, query, index: 0, target: undefined }),
     step: (step) => {
       if (matches.length > 0) setChatFind({ ...find, index: stepMatch(at, matches.length, step) })
     },

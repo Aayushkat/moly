@@ -1,3 +1,4 @@
+import { devServerAddress } from '../../shared/dev-url'
 import { rekey } from '../../shared/rekey'
 import { BrowserWindow, WebContentsView, session, shell } from 'electron'
 import type { NativeImage, WebContents, WebPreferences } from 'electron'
@@ -31,6 +32,8 @@ import { previewSessionIds } from '../../shared/session-preview'
 const DEFAULT_VIEWPORT = { width: 1000, height: 750 }
 const NET_ERR_ABORTED = -3
 const MODIFIER_KEYS = new Set(['Meta', 'Control', 'Alt'])
+
+type ConsoleErrorListener = (sessionId: string, url: string, message: string) => void
 
 interface Entry {
   state: PreviewState
@@ -113,6 +116,7 @@ export class PreviewManager {
   private selectedSessionId: string | null | undefined
   private disposing = false
   private readonly entries = new Map<string, Entry>()
+  private readonly consoleErrorListeners = new Set<ConsoleErrorListener>()
   private readonly partitions = new Map<string, () => void>()
 
   constructor(
@@ -251,6 +255,13 @@ export class PreviewManager {
     const { entry } = this.ensureEntry(sessionId)
     entry.downloadListeners.add(listener)
     return () => entry.downloadListeners.delete(listener)
+  }
+
+  onConsoleError(listener: ConsoleErrorListener): () => void {
+    this.consoleErrorListeners.add(listener)
+    return () => {
+      this.consoleErrorListeners.delete(listener)
+    }
   }
 
   private fit(entry: Entry): boolean {
@@ -486,6 +497,16 @@ export class PreviewManager {
         if (!input.isAutoRepeat) this.deps.emit({ type: 'session-switch', step })
       }
     }
+    const consoleError = ({
+      level,
+      message,
+      frame
+    }: Electron.Event<Electron.WebContentsConsoleMessageEventParams>): void => {
+      if (level !== 'error' || (frame && !devServerAddress(frame.url))) return
+      for (const listener of this.consoleErrorListeners)
+        listener(entry.state.sessionId, wc.getURL(), message)
+    }
+    wc.on('console-message', consoleError)
     wc.on('did-start-navigation', started)
     wc.on('did-fail-load', failed)
     wc.on('before-input-event', input)
@@ -496,6 +517,7 @@ export class PreviewManager {
     wc.on('did-start-loading', loading)
     wc.on('did-stop-loading', loaded)
     return () => {
+      wc.removeListener('console-message', consoleError)
       wc.removeListener('did-start-navigation', started)
       wc.removeListener('did-fail-load', failed)
       wc.removeListener('before-input-event', input)

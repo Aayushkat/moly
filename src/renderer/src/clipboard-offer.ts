@@ -7,11 +7,23 @@ export interface ClipboardOffer extends ClipboardImage {
 export interface OfferInput {
   peek: ClipboardImage | null
   chatOpen: boolean
-  // Keys of the images offered so far this run; each image is offered once.
+  // Persisted image identities; each image is offered once across sessions and restarts.
   handled: readonly string[]
 }
 
 export function offerFor({ peek, chatOpen, handled }: OfferInput): ClipboardImage | null {
   if (!peek || !chatOpen || handled.includes(peek.key)) return null
   return peek
+}
+
+export function shouldCheckClipboard({
+  focused,
+  chatOpen,
+  enabled
+}: {
+  focused: boolean
+  chatOpen: boolean
+  enabled: boolean
+}): boolean {
+  return focused && chatOpen && enabled
 }

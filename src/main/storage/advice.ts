@@ -1,9 +1,14 @@
 import { isAbsolute, join, relative, sep } from 'node:path'
+import { withTilde } from '../../shared/home-path'
+import type { Platform } from '../../shared/platform'
 import { DAY_MS, SESSION_ID } from '../../shared/sessions'
 import {
   FREE_KINDS,
+  addKept,
+  type AdviceResult,
+  type KeptItem,
+  type KeepReason,
   type AdviceAges,
-  type FreeItem,
   type FreeKind,
   type FreeTarget
 } from '../../shared/storage'
@@ -38,6 +43,8 @@ export interface AdviceInput {
   now: number
   ages: AdviceAges
   folders: AdviceFolders
+  home: string
+  platform: Platform
 }
 
 export interface AdviceSources {
@@ -91,25 +98,17 @@ export function restingTask(
   days: number
 ): Task | null {
   const task = input.state.tasks.find(({ id }) => id === taskId)
-  if (!task || !inMolyWorktrees(input.folders.worktrees, task) || inUse(input, task.id)) return null
-  return olderThan(input.now, lastUsed(input.state, task), days) ? task : null
+  return task &&
+    inMolyWorktrees(input.folders.worktrees, task) &&
+    restingReason(input, task, days) === null
+    ? task
+    : null
 }
 
 // The removal path checks merges through the pull request, so only its policies qualify.
 export function removableByMerge(state: AppState, task: Task): boolean {
   const policy = effectiveMergePolicy(state, task.id)
   return policy === 'pr' || policy === 'pr-auto'
-}
-
-// A squash merge leaves the branch's commits out of the base branch; the merged pull request still
-// holds them, so a tip equal to its head means nothing is missing from the remote.
-export function mergedAndSaved(facts: BranchFacts | null): boolean {
-  return (
-    facts?.pr?.state === 'MERGED' &&
-    facts.tip !== null &&
-    facts.tip === facts.pr.head &&
-    facts.uncommitted === 0
-  )
 }
 
 function partsBelow(root: string, path: string): string[] | null {
@@ -169,28 +168,57 @@ async function dirsIn(fs: StorageFs, dir: string): Promise<string[]> {
     .map(({ name }) => name)
 }
 
+type Keep = (kind: FreeKind, reason: KeepReason, label: string) => void
+
+function restingReason(
+  input: Pick<AdviceInput, 'state' | 'live' | 'now'>,
+  task: Task,
+  days: number
+): KeepReason | null {
+  if (inUse(input, task.id)) return 'openSession'
+  return olderThan(input.now, lastUsed(input.state, task), days) ? null : 'recent'
+}
+
 async function worktreeAdvice(
   sources: AdviceSources,
-  input: AdviceInput
+  input: AdviceInput,
+  keep: Keep
 ): Promise<{ worktrees: FreeTarget[]; packages: FreeTarget[] }> {
   const worktrees: FreeTarget[] = []
   const packages: FreeTarget[] = []
   for (const task of input.state.tasks) {
-    const { id, worktreePath } = task
-    const resting = (days: number): boolean => restingTask(input, id, days) !== null
-    if (!resting(Math.min(input.ages.worktrees, input.ages.packages))) continue
+    if (!inMolyWorktrees(input.folders.worktrees, task)) continue
+    const { id, worktreePath, title } = task
+    let reason = restingReason(input, task, input.ages.worktrees)
+    const packageReason = restingReason(input, task, input.ages.packages)
+    if (reason && packageReason) {
+      keep('worktrees', reason, title)
+      continue
+    }
     const entries = await sources.fs.entries(worktreePath)
     if (!entries) continue
-    if (
-      resting(input.ages.worktrees) &&
-      removableByMerge(input.state, task) &&
-      mergedAndSaved(await sources.branch(task))
-    ) {
+    if (!reason) {
+      if (!removableByMerge(input.state, task)) reason = 'noPrPolicy'
+      else {
+        const facts = await sources.branch(task)
+        if (!facts) reason = 'noGithub'
+        else if (facts.pr?.state !== 'MERGED') reason = 'notMerged'
+        // A squash merge saves the commits in the merged PR, whose head must still match the tip.
+        else if (facts.tip === null || facts.tip !== facts.pr.head) reason = 'unpushed'
+        else if (facts.uncommitted !== 0) reason = 'uncommitted'
+      }
+    }
+    if (!reason) {
       worktrees.push({ id, bytes: await folderBytes(sources.fs, worktreePath) })
       continue
     }
+    keep('worktrees', reason, title)
     const modules = entries.some(({ name, kind }) => name === 'node_modules' && kind === 'dir')
-    if (!modules || !resting(input.ages.packages)) continue
+    if (!modules) continue
+    if (packageReason) {
+      keep('packages', packageReason, title)
+      continue
+    }
     const bytes = await folderBytes(sources.fs, join(worktreePath, 'node_modules'))
     if (bytes > 0) packages.push({ id, bytes })
   }
@@ -199,7 +227,11 @@ async function worktreeAdvice(
 
 // Only real folders are listed below Moly's folders: each account links its log folders to a shared
 // history, often the agent's own home folder, and a link is never followed.
-async function chatAdvice(sources: AdviceSources, input: AdviceInput): Promise<FreeTarget[]> {
+async function chatAdvice(
+  sources: AdviceSources,
+  input: AdviceInput,
+  keep: Keep
+): Promise<FreeTarget[]> {
   const { accounts, spaces } = input.folders
   const shown = shownSessionIds(input.state)
   const found: FreeTarget[] = []
@@ -209,8 +241,11 @@ async function chatAdvice(sources: AdviceSources, input: AdviceInput): Promise<F
       if (entry.kind === 'dir') await walk(path)
       else if (entry.kind === 'file') {
         const id = chatLogId(input.folders, path)
-        if (id && !shown.has(id) && olderThan(input.now, entry.modifiedMs, input.ages.chats))
-          found.push({ id: path, bytes: entry.bytes })
+        if (!id) continue
+        if (shown.has(id)) keep('chats', 'onBoard', withTilde(path, input.home, input.platform))
+        else if (!olderThan(input.now, entry.modifiedMs, input.ages.chats))
+          keep('chats', 'recent', withTilde(path, input.home, input.platform))
+        else found.push({ id: path, bytes: entry.bytes })
       }
     }
   }
@@ -227,27 +262,40 @@ async function chatAdvice(sources: AdviceSources, input: AdviceInput): Promise<F
   return found
 }
 
-async function checkpointAdvice(sources: AdviceSources, input: AdviceInput): Promise<FreeTarget[]> {
+async function checkpointAdvice(
+  sources: AdviceSources,
+  input: AdviceInput,
+  keep: Keep
+): Promise<FreeTarget[]> {
   const found: FreeTarget[] = []
   for (const name of await dirsIn(sources.fs, input.folders.checkpoints)) {
-    if (!deadCheckpoints(input.state, name)) continue
     const path = join(input.folders.checkpoints, name)
+    if (!deadCheckpoints(input.state, name)) {
+      keep('checkpoints', 'onBoard', withTilde(path, input.home, input.platform))
+      continue
+    }
     found.push({ id: path, bytes: await folderBytes(sources.fs, path) })
   }
   return found
 }
 
-export async function buildAdvice(sources: AdviceSources, input: AdviceInput): Promise<FreeItem[]> {
-  const { worktrees, packages } = await worktreeAdvice(sources, input)
+export async function buildAdvice(
+  sources: AdviceSources,
+  input: AdviceInput
+): Promise<AdviceResult> {
+  const kept: KeptItem[] = []
+  const keep: Keep = (kind, reason, label) => addKept(kept, kind, reason, label)
+  const { worktrees, packages } = await worktreeAdvice(sources, input, keep)
   const targets: Record<FreeKind, FreeTarget[]> = {
     worktrees,
     packages,
-    chats: await chatAdvice(sources, input),
-    checkpoints: await checkpointAdvice(sources, input)
+    chats: await chatAdvice(sources, input, keep),
+    checkpoints: await checkpointAdvice(sources, input, keep)
   }
-  return FREE_KINDS.filter((kind) => targets[kind].length > 0).map((kind) => ({
+  const items = FREE_KINDS.filter((kind) => targets[kind].length > 0).map((kind) => ({
     kind,
     bytes: targets[kind].reduce((sum, { bytes }) => sum + bytes, 0),
     targets: targets[kind]
   }))
+  return { items, kept }
 }

@@ -8,6 +8,7 @@ import { goalName } from '../../shared/orchestrator/goal-identity'
 import type { AppState, SessionWork, Task } from '../../shared/types'
 import { waitsForAccept } from '../../shared/orchestrator/merging'
 import { byGoal } from '../../shared/orchestrator/queue'
+import { isOnHold, onHoldGoalIds } from '../../shared/orchestrator/hold'
 import type { GlyphState } from './glyphs'
 import { REACHED_CHECKING, taskRounds } from './orchestrator-checks'
 import type { en } from './strings/en'
@@ -25,10 +26,12 @@ export interface TaskRow {
   checks: { done: number; total: number } | null
 }
 
-// Tasks that only wait for their turn: the queue in start order, then the tasks put aside.
+// Tasks that only wait for their turn: the queue in start order, then the tasks put aside, then
+// those of held goals. A held task of a resumed goal waits in the queue for a slot.
 export interface FoldedTasks {
   queued: number
   putAside: number
+  onHold: number
   tasks: TaskRow[]
 }
 
@@ -48,7 +51,15 @@ export interface OrchestratorRows extends LedRows {
   finished: number
 }
 
-export function taskWord(task: OrchestratorTask): [StepWord, GlyphState] {
+// A task held with its goal is on hold while the goal is; once the goal is resumed it waits for a
+// slot like a queued one, and once the goal is dropped it stays put aside.
+function heldWord(task: OrchestratorTask, state: OrchestratorState): [StepWord, GlyphState] {
+  const goal = state.goals.find(({ id }) => id === task.goalId)
+  if (goal && isOnHold(goal)) return ['onHold', 'paused']
+  return goal?.heldAt === undefined ? ['queued', 'queued'] : ['putAside', 'idle']
+}
+
+export function taskWord(task: OrchestratorTask, state: OrchestratorState): [StepWord, GlyphState] {
   switch (task.status) {
     case 'stuck':
       return ['stuck', 'error']
@@ -58,7 +69,7 @@ export function taskWord(task: OrchestratorTask): [StepWord, GlyphState] {
     case 'waits-connection':
       return ['waits', 'paused']
     case 'put-aside':
-      return ['putAside', 'idle']
+      return task.putAside === 'held' ? heldWord(task, state) : ['putAside', 'idle']
     case 'idle':
       if (task.step === 'ready' || task.step === 'merged') return [task.step, 'done']
       return ['idle', 'idle']
@@ -105,11 +116,11 @@ function checksOf(task: OrchestratorTask, works: BuilderWorks): TaskRow['checks'
   return { done: lines.filter(({ glyph }) => glyph === 'done').length, total: lines.length }
 }
 
-function rowOf(projectId: string, task: OrchestratorTask, works: BuilderWorks): TaskRow {
-  const [word, glyph] = taskWord(task)
+function rowOf(state: OrchestratorState, task: OrchestratorTask, works: BuilderWorks): TaskRow {
+  const [word, glyph] = taskWord(task, state)
   return {
     id: task.id,
-    orchestratorProjectId: projectId,
+    orchestratorProjectId: state.projectId,
     molyTaskId: task.molyTaskId,
     title: task.title,
     word,
@@ -128,16 +139,25 @@ function ledRows(groups: LedTasks[], works: BuilderWorks): LedRows {
   const shown: TaskRow[] = []
   const queued: TaskRow[] = []
   const putAside: TaskRow[] = []
-  for (const { state, tasks } of groups)
+  const onHold: TaskRow[] = []
+  for (const { state, tasks } of groups) {
+    const held = onHoldGoalIds(state)
     for (const task of tasks.toSorted(byGoal(state))) {
-      const row = rowOf(state.projectId, task, works)
-      if (task.status === 'queued') queued.push(row)
-      else if (task.status === 'put-aside') putAside.push(row)
+      const row = rowOf(state, task, works)
+      if (held.has(task.goalId)) onHold.push({ ...row, word: 'onHold', glyph: 'paused' })
+      else if (row.word === 'queued') queued.push(row)
+      else if (row.word === 'putAside') putAside.push(row)
       else shown.push(row)
     }
+  }
   return {
     tasks: shown,
-    folded: { queued: queued.length, putAside: putAside.length, tasks: [...queued, ...putAside] }
+    folded: {
+      queued: queued.length,
+      putAside: putAside.length,
+      onHold: onHold.length,
+      tasks: [...queued, ...putAside, ...onHold]
+    }
   }
 }
 
@@ -147,13 +167,14 @@ export function keepInView<Rows extends LedRows>(rows: Rows, molyTaskId: string 
     (row) => row.molyTaskId !== null && row.molyTaskId === molyTaskId
   )
   if (!held) return rows
-  const { queued, putAside, tasks } = rows.folded
+  const { queued, putAside, onHold, tasks } = rows.folded
   return {
     ...rows,
     tasks: [...rows.tasks, held],
     folded: {
       queued: held.word === 'queued' ? queued - 1 : queued,
       putAside: held.word === 'putAside' ? putAside - 1 : putAside,
+      onHold: held.word === 'onHold' ? onHold - 1 : onHold,
       tasks: tasks.filter((row) => row !== held)
     }
   }
@@ -186,18 +207,20 @@ export function orchestratorRows(
   now: Date
 ): OrchestratorRows {
   const tasks = (state?.tasks ?? []).filter((task) => task.step !== 'merged')
-  const plans = (state?.goals ?? []).flatMap(({ plan }) =>
-    plan.state === 'planned' ? [] : [PLAN_WORDS[plan.state]]
+  const held = state ? onHoldGoalIds(state) : new Set<string>()
+  const plans = (state?.goals ?? []).flatMap(({ id, plan }) =>
+    plan.state === 'planned' || held.has(id) ? [] : [PLAN_WORDS[plan.state]]
   )
   const needsYou =
     tasks.filter(
       (task) =>
-        task.status === 'needs-you' ||
-        task.status === 'stuck' ||
-        (task.status === 'put-aside' && typeof task.putAside === 'object') ||
-        (task.status !== 'put-aside' &&
-          task.step === 'ready' &&
-          (!state || waitsForAccept(state, task)))
+        !held.has(task.goalId) &&
+        (task.status === 'needs-you' ||
+          task.status === 'stuck' ||
+          (task.status === 'put-aside' && typeof task.putAside === 'object') ||
+          (task.status !== 'put-aside' &&
+            task.step === 'ready' &&
+            (!state || waitsForAccept(state, task))))
     ).length + plans.filter(([word]) => word === 'needsYou').length
   const working =
     tasks.filter((task) => task.status === 'running').length +

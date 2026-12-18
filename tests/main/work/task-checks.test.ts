@@ -121,7 +121,13 @@ it('checks a stuck item again and leaves done items alone', async () => {
     ...second.work,
     items: [
       { ...first.item, state: 'done' as const },
-      { ...second.item, state: 'stuck' as const, nudges: 3, dismissed: true as const }
+      {
+        ...second.item,
+        state: 'stuck' as const,
+        nudges: 3,
+        dismissed: true as const,
+        stuckReason: 'the check could not start: No agent'
+      }
     ]
   }
   useBuilder({ work })

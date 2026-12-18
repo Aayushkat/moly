@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { liveSessionsOn, moveTargets, weeklyResetOf, type MoveTarget } from '../account-freeze'
+import { liveSessionsOn, moveTargets, type MoveTarget } from '../account-freeze'
 import {
   LIMIT_WINDOWS,
   type AccountFreeze,
@@ -9,6 +9,7 @@ import {
   type LimitSnapshot,
   type Session
 } from '../../../shared/types'
+import { weeklyResetOf } from '../../../shared/start-accounts'
 import { agentName, errorMessage } from '../format'
 import { frozenTag, windowCell, type BoardAccount, type WindowCell } from '../limits'
 import { t } from '../strings/t'

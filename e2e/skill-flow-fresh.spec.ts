@@ -72,6 +72,13 @@ test('each check runs in a session of its own and its remarks reach the builder'
         }
       ])
     )
+    // The builder is seeded past the task start that turns a preset's skills on, and a check runs
+    // only on an agent that sees its skill.
+    expect(
+      await page.evaluate(() =>
+        window.moly.placeSkills(['alpha', 'beta'], ['base:claude', 'base:codex'])
+      )
+    ).toMatchObject({ changed: 4, failed: [] })
     await openSpace(page, 'Default')
     await page
       .getByRole('navigation', { name: t('sidebar.label') })

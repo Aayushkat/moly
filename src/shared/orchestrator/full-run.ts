@@ -302,6 +302,12 @@ function failureDetail(lines: readonly string[], name: string): string[] | null 
   return codeFrameDetail(block) ?? assertionAndTail(block.map((line) => line.trim()))
 }
 
+// Whether any of the tests failureReport lists has no block of its own in the output.
+export function failureDetailsMissing(output: string, failed: readonly string[]): boolean {
+  const lines = outputLines(output)
+  return failed.slice(0, SHOWN_FAILURES).some((name) => failureDetail(lines, name) === null)
+}
+
 // The failed tests as a list: each name with its error and the code where it failed, or, in output of
 // another shape, its failed assertion and the end of its output. A test whose block is not in the
 // kept output, because the output was cut or has no such block, is named alone.

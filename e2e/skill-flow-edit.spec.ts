@@ -79,8 +79,17 @@ test('a session’s skill flow is edited, applied, saved and turned off', async 
     await expect(panel.getByText(t('work.panel.heading'))).toBeHidden()
 
     await page.getByRole('button', { name: 'Skills', exact: true }).click()
-    const skills = page.getByRole('navigation', { name: t('skills.sidebar'), exact: true })
-    await expect(skills.getByRole('button', { name: 'Review flow', exact: true })).toBeVisible()
+    await page
+      .getByRole('navigation', { name: t('skills.sidebar'), exact: true })
+      .getByRole('button', { name: t('skillFlows.title'), exact: true })
+      .click()
+    const card = page
+      .getByRole('region', { name: 'Skills', exact: true })
+      .getByRole('article', { name: 'Review flow', exact: true })
+    for (const step of ['beta', 'gamma'])
+      await expect(
+        card.getByRole('button', { name: `${t('skillFlows.card.removeStep')}: ${step}` })
+      ).toBeVisible()
   } finally {
     await close(launched)
   }

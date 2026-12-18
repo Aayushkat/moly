@@ -61,6 +61,7 @@ vi.mock('electron', async () => {
     relaunch: h.relaunch,
     dock: { hide: vi.fn(), setBadge: vi.fn() }
   })
+  const display = { id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }
   class Window extends EventEmitter {
     constructor() {
       super()
@@ -87,6 +88,11 @@ vi.mock('electron', async () => {
     net: { isOnline: vi.fn(() => true) },
     powerMonitor: new EventEmitter(),
     protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
+    screen: {
+      getAllDisplays: () => [display],
+      getPrimaryDisplay: () => display,
+      getDisplayMatching: () => display
+    },
     BrowserWindow: Window,
     dialog: { showMessageBox: h.box, showErrorBox: h.box },
     Menu: { buildFromTemplate: (value: unknown) => value, setApplicationMenu: vi.fn() },
@@ -105,6 +111,10 @@ vi.mock('electron', async () => {
     }
   }
 })
+vi.mock('../../src/main/window-memory', () => ({
+  readSavedWindow: () => null,
+  rememberWindow: () => ({ flush: async () => {} })
+}))
 vi.mock('../../src/main/restart-window', () => ({
   openRestartWindow: () => ({ update: vi.fn(), close: vi.fn(), focus: vi.fn() })
 }))
@@ -141,6 +151,7 @@ vi.mock('../../src/main/agents/session-manager', () => ({
       return stop
     })
     checks = { sweep: vi.fn(async () => {}) }
+    indexConversations = vi.fn(async () => {})
     onRemoved = vi.fn(() => vi.fn())
     onToolCall = vi.fn(() => vi.fn())
     beforeTurn = vi.fn(() => vi.fn())

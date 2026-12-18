@@ -16,7 +16,8 @@ import {
   mockMoly,
   render,
   stubResizeObserver,
-  stubScrollIntoView
+  stubScrollIntoView,
+  rowButton
 } from '../fixtures/dom'
 
 vi.mock('../../src/renderer/src/components/Board', () => ({
@@ -120,17 +121,43 @@ it('shows whether Linear is connected for the space', async () => {
   mockMoly({ listPlugins: async () => [] })
   const state = toolsState()
   const off = await renderTools(state)
-  expect(lineOf(off, t('linear.title'))).toBe(t('spaceTools.linearOff'))
-  expect(button(off, t('spaceTools.setUp'))).toBeDefined()
+  expect(lineOf(off, t('linear.title'))).toBe(t('spaceTools.notConnected'))
+  expect(rowButton(off, t('linear.title'), t('spaceTools.setUp'))).toBeDefined()
   work(state).identity.linearAccountId = 'lin'
   const on = await renderTools(state)
-  expect(lineOf(on, t('linear.title'))).toBe(t('spaceTools.linearOn', { account: 'acme' }))
+  expect(lineOf(on, t('linear.title'))).toBe(t('spaceTools.connected', { account: 'acme' }))
   expect(button(on, t('spaceTools.prompts'))).toBeDefined()
+})
+
+it('shows whether Jira is connected for the space and opens its filter page', async () => {
+  mockMoly({ listPlugins: async () => [] })
+  const state = toolsState()
+  const off = await renderTools(state)
+  expect(lineOf(off, t('jira.title'))).toBe(t('spaceTools.notConnected'))
+  expect(rowButton(off, t('jira.title'), t('spaceTools.setUp'))).toBeDefined()
+  state.jiraAccounts = [
+    {
+      id: 'jira',
+      label: 'team.atlassian.net',
+      site: 'https://team.atlassian.net',
+      email: 'operator@example.test',
+      secretRef: 'ref',
+      createdAt: ''
+    }
+  ]
+  work(state).identity.jiraAccountId = 'jira'
+  const on = await renderTools(state)
+  expect(lineOf(on, t('jira.title'))).toBe(
+    t('spaceTools.connected', { account: 'team.atlassian.net' })
+  )
+  await click(button(on, t('jira.filter.title')))
+  expect(useMoly.getState()).toMatchObject({ settingsView: 'jira', settingsSpaceId: 'work' })
 })
 
 it.each([
   ['plugins', t('spaceTools.manage'), t('plugins.scopeTitle', { name: 'Work' })],
-  ['linear', t('spaceTools.setUp'), t('linear.scopeTitle', { name: 'Work' })]
+  ['linear', t('spaceTools.setUp'), t('linear.scopeTitle', { name: 'Work' })],
+  ['jira', t('spaceTools.setUp'), t('jira.scopeTitle', { name: 'Work' })]
 ] as const)(
   'opens the space %s page with the space row still marked, and Back returns to the space',
   async (view, label, title) => {
@@ -139,6 +166,7 @@ it.each([
       listPlugins: async () => [],
       checkAccounts: async () => [],
       linearSetup: async () => ({ ready: false }),
+      jiraSetup: async () => ({ ready: false }),
       getAbout: async () => null,
       getOptions: async () => []
     })
@@ -149,7 +177,7 @@ it.each([
     const marked = (): string | null =>
       nav.querySelector('[aria-current="page"]')?.textContent ?? null
     expect(marked()).toBe('Work')
-    await click(button(container, label))
+    await click(rowButton(container, t(`${view}.title`), label))
     expect(useMoly.getState()).toMatchObject({ settingsView: view, settingsSpaceId: 'work' })
     expect(get(container, 'h1').textContent).toBe(title)
     expect(marked()).toBe('Work')

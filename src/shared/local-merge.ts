@@ -62,18 +62,23 @@ export interface LocalMergeFacts {
 
 const NONE: LocalMergeBar = { kind: 'none' }
 
-// A merge shows until the default branch moves on; a refusal and Not now hold only while the branch
-// stays where they were made, and unsaved changes only while the folder still has some. Work not in
-// the folder is asked about whatever the project's choice, so a turn end that did not merge it, a
-// refusal or an Undo never leaves it without a bar.
+// A merge shows under its session until hidden or the default branch moves on; a refusal and Not now
+// hold only while the branch stays where they were made, and unsaved changes only while the folder
+// still has some. Work not in the folder is asked about whatever the project's choice, so a turn
+// end that did not merge it, a refusal or an Undo never leaves it without a bar.
 export function localMergeBar(
+  sessionId: string,
   policy: LocalMergePolicy,
   facts: LocalMergeFacts,
   record: LocalMergeRecord = {}
 ): LocalMergeBar {
   if (record.given)
     return facts.queuePlace === null ? NONE : { kind: 'given', place: facts.queuePlace }
-  if (record.merge !== undefined && record.merge.commit === facts.targetTip)
+  if (
+    record.merge?.sessionId === sessionId &&
+    !record.merge.hidden &&
+    record.merge.commit === facts.targetTip
+  )
     return { kind: 'merged' }
   if (policy === 'manual' || facts.ahead === 0) return NONE
   if (facts.inFolder) return { kind: 'in-folder' }
@@ -84,6 +89,18 @@ export function localMergeBar(
       : { kind: 'clash', files: refused.files, orchestrator: facts.orchestrator }
   if (record.notNowAt === facts.tip) return NONE
   return { kind: 'ask', ahead: facts.ahead, orchestrator: facts.orchestrator }
+}
+
+export function localMergeToHide(state: AppState, sessionId: string): LocalMergeRecord['merge'] {
+  const session = state.sessions.find(({ id }) => id === sessionId)
+  if (!session) return
+  const merge = state.tasks.find(({ id }) => id === session.taskId)?.localMerge?.merge
+  return merge?.sessionId === sessionId && !merge.hidden ? merge : undefined
+}
+
+export function hideLocalMergeOnTurnStart(state: AppState, sessionId: string): void {
+  const merge = localMergeToHide(state, sessionId)
+  if (merge) merge.hidden = true
 }
 
 export function endedCleanly(turn: TurnEnd): boolean {

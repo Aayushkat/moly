@@ -1,19 +1,34 @@
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isHiggsfieldMedia } from '../../shared/higgsfield'
 import { isRecord } from '../../shared/record'
 import type { ChatItem } from '../../shared/types'
+import { isWatched } from '../../shared/folder-access'
 import { t } from '../../renderer/src/strings/t'
 import { renameHeld } from '../busy-file'
+import { messageOf } from '../../shared/errors'
 import { hasCode } from '../errno'
+import type { ConversationIndex } from '../conversations/conversation-index'
 
 export class SavedChats {
   private readonly writes = new Map<string, Promise<void>>()
 
-  constructor(private readonly directory: string) {}
+  constructor(
+    private readonly directory: string,
+    private readonly index?: Pick<ConversationIndex, 'replace' | 'remove'>
+  ) {}
 
   async load(id: string): Promise<ChatItem[]> {
+    const saved = await this.read(id)
+    if (saved) return saved
+    console.error(t('errors.transcriptReadFailed'))
+    await this.remove(id)
+    return []
+  }
+
+  // The saved chat, or null when it cannot be parsed; unlike load it leaves such a file in place.
+  async read(id: string): Promise<ChatItem[] | null> {
     await this.writes.get(id)
     let text: string
     try {
@@ -24,12 +39,9 @@ export class SavedChats {
     }
     try {
       const saved: unknown = JSON.parse(text)
-      if (!Array.isArray(saved) || !saved.every(validItem)) throw new Error('Invalid chat')
-      return saved
+      return Array.isArray(saved) && saved.every(validItem) ? saved : null
     } catch {
-      console.error(t('errors.transcriptReadFailed'))
-      await this.remove(id)
-      return []
+      return null
     }
   }
 
@@ -44,7 +56,18 @@ export class SavedChats {
       } catch (error) {
         throw new Error(t('errors.transcriptSaveFailed'), { cause: error })
       }
+      this.indexed(() => this.index?.replace(id, items))
     })
+  }
+
+  async savedAt(id: string): Promise<number | null> {
+    await this.writes.get(id)
+    try {
+      return (await stat(this.file(id))).mtimeMs
+    } catch (error) {
+      if (hasCode(error, 'ENOENT')) return null
+      throw new Error(t('errors.transcriptReadFailed'), { cause: error })
+    }
   }
 
   async flush(): Promise<void> {
@@ -61,7 +84,17 @@ export class SavedChats {
       } catch (error) {
         throw new Error(t('errors.transcriptRemoveFailed'), { cause: error })
       }
+      this.indexed(() => this.index?.remove(id))
     })
+  }
+
+  // A failing index never fails the save it follows; the next start's catch-up repairs it.
+  private indexed(update: () => void): void {
+    try {
+      update()
+    } catch (error) {
+      console.error('Updating the conversation index failed', messageOf(error))
+    }
   }
 
   private enqueue(id: string, write: () => Promise<void>): Promise<void> {
@@ -113,13 +146,24 @@ function validToolContent(value: unknown): boolean {
   }
 }
 
+function validFolderAccess(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.service === 'string' &&
+    isWatched(value.service) &&
+    (value.stage === undefined || value.stage === 'askedAgain' || value.stage === 'stillRefused') &&
+    (value.askedAt === undefined || Number.isFinite(value.askedAt))
+  )
+}
+
 function validItem(value: unknown): value is ChatItem {
   if (!isRecord(value) || typeof value.id !== 'string') return false
   if (value.kind === 'notice')
     return (
       (value.turnId === null || typeof value.turnId === 'string') &&
       typeof value.text === 'string' &&
-      (value.signInAccountId === undefined || typeof value.signInAccountId === 'string')
+      (value.signInAccountId === undefined || typeof value.signInAccountId === 'string') &&
+      (value.folderAccess === undefined || validFolderAccess(value.folderAccess))
     )
   if (typeof value.turnId !== 'string') return false
   if (value.kind === 'turn-end') return typeof value.stopReason === 'string'

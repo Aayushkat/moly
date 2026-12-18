@@ -37,8 +37,8 @@ export const skills: Pick<Translation<'fr'>, KeysOf<'skills'>> = {
     presetSaved: 'Préréglage enregistré : {name}',
     presetDeleted: 'Préréglage supprimé',
     presetsReordered: 'Préréglages réordonnés',
-    flowSaved: 'Flux de compétences enregistré : {name}',
-    flowDeleted: 'Flux de compétences supprimé',
+    flowSaved: 'Préréglage de vérification enregistré : {name}',
+    flowDeleted: 'Préréglage de vérification supprimé',
     removed: {
       one: '{count} compétence retirée',
       many: '{count} compétences retirées'
@@ -958,41 +958,92 @@ export const skills: Pick<Translation<'fr'>, KeysOf<'skills'>> = {
     moveDown: 'Descendre'
   },
   skillFlows: {
-    title: 'Flux de compétences',
-    new: 'Nouveau flux de compétences',
-    empty: 'Aucun flux de compétences pour l’instant.',
-    count: {
-      one: '{count} compétence',
-      many: '{count} compétences'
+    title: 'Préréglages de vérification',
+    intro:
+      'Un préréglage de revue est une liste ordonnée de compétences qui vérifie le travail terminé. Ensuite, l’agent corrige ou refuse chaque remarque. Les nouvelles sessions en reçoivent une copie ; les modifications ultérieures ne changent pas les sessions qui en ont déjà une.',
+    groups: {
+      code: {
+        title: 'Préréglages de revue du code',
+        tag: 'vérifie le code',
+        line: 'Quand un agent termine un travail, le préréglage lit le code étape par étape. Ensuite, l’agent corrige ou refuse chaque remarque.',
+        new: 'Nouveau préréglage de revue du code'
+      },
+      plan: {
+        title: 'Préréglages de revue du plan',
+        tag: 'vérifie le plan',
+        line: 'Avant que les agents de l’orchestrateur commencent à construire, le préréglage lit le plan. Ensuite, le planificateur le corrige.',
+        new: 'Nouveau préréglage de revue du plan',
+        empty:
+          'Aucune revue du plan ne s’exécute tant que vous n’avez pas créé un préréglage de revue du plan et ne l’avez pas choisi comme revue du plan d’un orchestrateur.'
+      }
     },
-    name: 'Nom',
-    create: 'Créer',
-    save: 'Enregistrer',
-    rename: 'Renommer',
-    delete: 'Supprimer',
+    card: {
+      name: 'Nom du préréglage',
+      noSteps: 'Aucune étape pour l’instant. Ajoutez une compétence de la bibliothèque.',
+      addStep: 'Ajouter une étape',
+      removeStep: 'Retirer l’étape',
+      fixes: { code: 'L’agent corrige le code', plan: 'Le planificateur corrige le plan' },
+      fixesNote: 'Toujours en dernier : chaque remarque est corrigée ou refusée, avec une raison',
+      usedIn: 'Utilisé dans : {places}',
+      notUsed: 'Pas encore utilisé',
+      newSessions: 'Nouvelles sessions',
+      orchestrator: { plan: 'Orchestrateur de {name} ①', code: 'Orchestrateur de {name} ②' },
+      delete: 'Supprimer {name}',
+      deleteTitle: 'Supprimer {name} ?',
+      deleteUsed: 'Il est utilisé dans : {places}. Ces endroits passeront à Aucun.',
+      deleteUnused: 'Il n’est encore utilisé nulle part.',
+      deleting: 'Suppression…'
+    },
+    sidebar: { code: 'Revue du code', plan: 'Revue du plan' },
     add: 'Ajouter une compétence',
-    remove: 'Retirer du flux de compétences',
+    remove: 'Retirer du préréglage de vérification',
     cancel: 'Annuler',
     moveUp: 'Monter',
     moveDown: 'Descendre',
-    steps: 'Étapes',
-    intro:
-      'Chaque travail terminé passe par ces compétences dans l’ordre, puis par les corrections. Les nouvelles sessions en reçoivent une copie ; les modifications ultérieures ne changent pas les sessions qui en ont déjà une. Une session qui démarre avec ce flux active ses compétences dans son espace.',
-    fixes: 'Corrections',
-    fixesNote: 'Corriger ou refuser chaque remarque, avec une raison',
     missingSkill: 'N’est plus dans la bibliothèque',
-    addEmpty: 'Toutes les compétences de la bibliothèque sont déjà dans ce flux de compétences.',
-    invalid: 'Saisissez un nom de flux de compétences de 1 à 80 caractères.',
-    nameExists: 'Un flux de compétences porte déjà ce nom.',
-    failed: 'Impossible d’enregistrer le flux de compétences.',
-    useForNewSessions: 'Utiliser pour les nouvelles sessions',
-    forSession: 'Flux de compétences',
+    addEmpty:
+      'Toutes les compétences de la bibliothèque sont déjà dans ce préréglage de vérification.',
+    invalid: 'Saisissez un nom de préréglage de vérification de 1 à 80 caractères.',
+    nameExists: 'Un préréglage de vérification porte déjà ce nom.',
+    failed: 'Impossible d’enregistrer le préréglage de vérification.',
+    forSession: 'Préréglage de vérification',
     none: 'Aucun',
     fixesStep: 'corrections',
-    changeFailed: 'Impossible de changer le flux de compétences.',
-    loadFailed: 'Impossible de charger les flux de compétences.',
+    changeFailed: 'Impossible de changer le préréglage de vérification.',
+    loadFailed: 'Impossible de charger les préréglages de vérification.',
     applyFailed:
-      'Les nouvelles sessions utilisent maintenant ce flux de compétences, mais ses compétences n’ont pas été activées. Activez-les depuis Compétences. {detail}',
+      'Les nouvelles sessions utilisent maintenant ce préréglage de vérification, mais ses compétences n’ont pas été activées. Activez-les depuis Compétences. {detail}',
+    places: {
+      title: 'Où fonctionne chaque préréglage',
+      sessions: 'Vos sessions',
+      sessionsLine:
+        'Le préréglage de chaque nouvelle session. Un nouveau worktree peut en choisir un autre.',
+      allNew: 'Toutes les nouvelles sessions',
+      allNewLine: 'Choisir un préréglage active ses compétences dans tous les espaces.',
+      gone: 'Le préréglage des nouvelles sessions n’est plus dans Skill Manager. Choisissez-en un autre, ou Aucun.',
+      followsAll: '= Tous les espaces',
+      followsAllLabel: 'Suit Tous les espaces',
+      ready: 'Prêt',
+      off: { one: '{skills} est désactivée ici', many: '{skills} sont désactivées ici' },
+      missing: {
+        one: '{skills} a été supprimée de la bibliothèque',
+        many: '{skills} ont été supprimées de la bibliothèque'
+      },
+      turnOn: 'Activer',
+      turnOnIn: 'Activer dans {place}',
+      turnOnFailed: 'Impossible d’activer les compétences. {detail}',
+      confirmTitle: 'Activer dans Tous les espaces ?',
+      confirmBody:
+        '{space} suit Tous les espaces. {skills} sera activée dans chaque espace qui partage Tous les espaces.',
+      turningOn: 'Activation…',
+      orchestrator: 'Orchestrateur',
+      orchestratorLine:
+        'Il vérifie deux fois : le plan avec un préréglage de plan, puis chaque tâche construite avec un préréglage de code.',
+      orchestratorPlan: '① Vérification du plan',
+      orchestratorTask: '② Vérification de la tâche',
+      loading: 'Lecture des orchestrateurs…',
+      noOrchestrators: 'Aucun projet n’a encore d’orchestrateur.'
+    },
     usage: {
       title: 'Utilité de chaque compétence',
       period: '90 derniers jours',

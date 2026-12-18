@@ -1,4 +1,4 @@
 import { createContext } from 'react'
 
-// The session whose kept media the chat's media parts load.
+// The session the chat shows: its media parts load its kept media, its notices act on it.
 export const MediaSession = createContext<string | null>(null)

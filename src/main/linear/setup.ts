@@ -1,6 +1,7 @@
 import { spaceLinearAccount } from '../../shared/linear'
-import type { LinearSetup } from '../../shared/types'
-import { plural, t } from '../../renderer/src/strings/t'
+import type { TicketSourceSetup } from '../../shared/types'
+import { t } from '../../renderer/src/strings/t'
+import { ticketCountMessage } from '../tickets/count-message'
 import { byId } from '../../shared/by-id'
 import { readSecret } from '../secrets/owned'
 import type { StateStore } from '../store'
@@ -14,11 +15,11 @@ export interface LinearSetupDeps {
   listLinearTickets?: typeof listLinearTickets
 }
 
-export async function linearSetup(d: LinearSetupDeps, spaceId: string): Promise<LinearSetup> {
+export async function linearSetup(d: LinearSetupDeps, spaceId: string): Promise<TicketSourceSetup> {
   const state = d.store.get()
   byId(state.spaces, spaceId, 'space')
   const account = spaceLinearAccount(state, spaceId)
-  const result: LinearSetup = {
+  const result: TicketSourceSetup = {
     account: account?.label ?? null,
     key: { status: 'pending', message: t('linear.key.none') },
     tickets: { status: 'pending', message: t('linear.source.waiting'), count: null },
@@ -35,12 +36,7 @@ export async function linearSetup(d: LinearSetupDeps, spaceId: string): Promise<
       return result
     }
     const count = (await (d.listLinearTickets ?? listLinearTickets)(key)).length
-    const message =
-      count === 0
-        ? t('linear.source.countNone')
-        : count === LINEAR_LISTED
-          ? t('linear.source.countMax')
-          : plural('linear.source.count', count)
+    const message = ticketCountMessage('linear', count, LINEAR_LISTED)
     result.key = { status: 'passed', message: t('linear.key.accepted', { server: account.label }) }
     result.tickets = { status: 'passed', count, message }
     result.ready = true

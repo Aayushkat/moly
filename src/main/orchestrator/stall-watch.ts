@@ -1,6 +1,8 @@
 import { messageOf } from '../../shared/errors'
+import { stuckRetryStep, waitsForMain } from '../../shared/orchestrator/auto-retry'
+import { isGoalHeld } from '../../shared/orchestrator/hold'
 import type { Remedy } from '../../shared/orchestrator/reconcile'
-import type { OrchestratorTask } from '../../shared/orchestrator/state'
+import type { AutoRetryCause, OrchestratorTask, TaskStop } from '../../shared/orchestrator/state'
 import {
   checkStalls,
   type QueueStop,
@@ -16,8 +18,10 @@ const STALL_WATCH_EVERY_MS = 20 * 60_000
 
 const listFormat = new Intl.ListFormat('en', { type: 'conjunction' })
 
+type StuckTask = OrchestratorTask & { stop: TaskStop }
+
 export interface StallWatchDeps {
-  orchestrators: Pick<Orchestrators, 'all' | 'get' | 'dispatch'>
+  orchestrators: Pick<Orchestrators, 'all' | 'get' | 'dispatch' | 'canAct'>
   autoCeiling: () => number
   state: () => AppState
   // Tasks whose tests run, or which a turn end moves a step forward, now.
@@ -30,6 +34,18 @@ export interface StallWatchDeps {
   stopBuilder: (task: OrchestratorTask) => Promise<void>
   notify: (title: string, body: string) => void
   report: (message: string) => void
+  // The commit main's tip is at as the full run reads it: the ready-to-send branch's while accepted
+  // tasks land there. '' when it has none.
+  mainTip: (projectId: string) => Promise<string>
+  // Whether the builder of a task stopped on a limit has an account free to go on with.
+  limitLifted: (projectId: string, task: OrchestratorTask) => boolean
+  // main: the tip mainTip read this round, which a task stopped on its tests or checks takes in.
+  autoRetry: (
+    projectId: string,
+    taskId: string,
+    cause: AutoRetryCause,
+    main: string
+  ) => Promise<void>
 }
 
 // Moves stalled tasks on by fixed rules, with no agent deciding, so a stall is caught even when
@@ -40,6 +56,7 @@ export class StallWatch {
   private readonly watches = new Map<string, Map<string, TaskWatch>>()
   // Projects whose author was told the queue stopped; told again only after it moved.
   private readonly queueTold = new Set<string>()
+  private disposed = false
 
   constructor(private readonly d: StallWatchDeps) {}
 
@@ -61,6 +78,7 @@ export class StallWatch {
   }
 
   async dispose(): Promise<void> {
+    this.disposed = true
     if (this.timer) clearInterval(this.timer)
     this.timer = null
     await this.round
@@ -134,7 +152,73 @@ export class StallWatch {
       await this.move(projectId, task, action)
     }
     this.tellQueue(projectId, report.queue, at)
+    await this.retryStuck(projectId)
     return freed
+  }
+
+  // Runs inside the orchestrator's turn and never rejects. Each stuck task whose stop's cause may be
+  // gone tries again by itself, at most MAX_AUTO_TRIES times. reconnected: the connection just came
+  // back, which is the only way Moly knows a stop on it is gone.
+  async retryStuck(projectId: string, reconnected = false): Promise<void> {
+    try {
+      if (!this.mayRetry(projectId)) return
+      const held = this.d.orchestrators.get(projectId)
+      const stuck = held.tasks.filter(
+        (task): task is StuckTask =>
+          task.status === 'stuck' && task.stop !== undefined && !isGoalHeld(held, task.goalId)
+      )
+      const main = stuck.some(({ stop }) => waitsForMain(stop.kind))
+        ? await this.mainTip(projectId)
+        : ''
+      const now = new Date().toISOString()
+      for (const { id } of stuck) {
+        if (!this.mayRetry(projectId)) return
+        try {
+          await this.retryOne(projectId, id, main, now, reconnected)
+        } catch (error) {
+          this.d.report(messageOf(error))
+        }
+      }
+    } catch (error) {
+      this.d.report(messageOf(error))
+    }
+  }
+
+  private async retryOne(
+    projectId: string,
+    taskId: string,
+    main: string,
+    now: string,
+    reconnected: boolean
+  ): Promise<void> {
+    const task = findTask(this.d.orchestrators.get(projectId), taskId)
+    const { stop } = task
+    if (task.status !== 'stuck' || !stop || this.d.busy().has(taskId)) return
+    const causeCleared =
+      (stop.kind === 'connection' && reconnected) ||
+      (stop.kind === 'limit' && this.d.limitLifted(projectId, task))
+    const step = stuckRetryStep({ ...task, stop }, main, now, causeCleared)
+    if (step.kind === 'note-main')
+      this.d.orchestrators.dispatch(projectId, { type: 'task-stop-noted', taskId, main, at: now })
+    else if (step.kind === 'retry-now') await this.d.autoRetry(projectId, taskId, step.cause, main)
+  }
+
+  // A main that cannot be read holds back only the tasks that wait for it.
+  private async mainTip(projectId: string): Promise<string> {
+    try {
+      return await this.d.mainTip(projectId)
+    } catch (error) {
+      this.d.report(messageOf(error))
+      return ''
+    }
+  }
+
+  private mayRetry(projectId: string): boolean {
+    return (
+      !this.disposed &&
+      this.d.orchestrators.canAct(projectId) &&
+      this.d.orchestrators.get(projectId).settings.watchStalls
+    )
   }
 
   private move(projectId: string, task: OrchestratorTask, action: TriedRemedy): Promise<void> {

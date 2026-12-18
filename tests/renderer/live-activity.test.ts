@@ -10,7 +10,14 @@ import { ChatView } from '../../src/renderer/src/components/ChatView'
 import { apply, useMoly } from '../../src/renderer/src/store'
 import { defaultState } from '../../src/main/store'
 import { sessionOf, taskOf } from '../fixtures/session'
-import { button, click, render, stubResizeObserver, mockMoly } from '../fixtures/dom'
+import {
+  button,
+  click,
+  render,
+  reportIntersection,
+  stubResizeObserver,
+  mockMoly
+} from '../fixtures/dom'
 
 const start = '2026-11-14T12:00:00.000Z'
 const session = sessionOf('s', { taskId: 'task', status: 'running' })
@@ -45,6 +52,48 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+it('pauses streaming messages offscreen and unobserves when streaming ends or chat unmounts', () => {
+  const unobserve = vi.spyOn(IntersectionObserver.prototype, 'unobserve')
+  const state = defaultState()
+  state.tasks = [taskOf('task')]
+  state.sessions = [session]
+  useMoly.setState({
+    chats: {
+      s: [
+        user,
+        {
+          kind: 'agent',
+          id: 'reply',
+          turnId: 'turn',
+          content: [{ type: 'text', text: 'A response in progress' }]
+        }
+      ]
+    }
+  })
+  const view = render(createElement(ChatView, { state, sessionId: 's' }))
+  const message = view.container.querySelector('.streaming')
+  if (!message) throw new Error('Missing streaming message')
+  expect(message.hasAttribute('data-offscreen')).toBe(true)
+  reportIntersection(message, true)
+  expect(message.hasAttribute('data-offscreen')).toBe(false)
+  reportIntersection(message, false)
+  expect(message.hasAttribute('data-offscreen')).toBe(true)
+  view.rerender(
+    createElement(ChatView, {
+      state: { ...state, sessions: [{ ...session, status: 'idle' }] },
+      sessionId: 's'
+    })
+  )
+  expect(unobserve).toHaveBeenCalledWith(message)
+  expect(message.hasAttribute('data-offscreen')).toBe(false)
+  view.rerender(createElement(ChatView, { state, sessionId: 's' }))
+  expect(message.hasAttribute('data-offscreen')).toBe(true)
+  unobserve.mockClear()
+  view.unmount()
+  expect(unobserve).toHaveBeenCalledWith(message)
 })
 
 it('names thinking, active tools, reply streaming, compacting and switching', () => {
@@ -354,7 +403,7 @@ it('shows switching before reconnecting when both are active', () => {
   expect(view.container.textContent).not.toContain('Reconnecting…')
 })
 
-it('shimmers tool and thought text while working and removes the sheen when finished', async () => {
+it('pulses tool and folded thought text while working and stops when expanded or finished', async () => {
   const view = render(
     createElement(LiveActivity, { activity: liveActivity(session, [tool], false) })
   )
@@ -364,6 +413,7 @@ it('shimmers tool and thought text while working and removes the sheen when fini
   view.rerender(createElement(LiveActivity, { activity: liveActivity(session, [thought], false) }))
   const toggle = button(view.container, 'Latest sentence.')
   expect(toggle.classList.contains('live-activity-text')).toBe(true)
+  expect(toggle.classList.contains('truncate')).toBe(true)
   await click(toggle)
   expect(toggle.classList.contains('live-activity-text')).toBe(false)
   expect(toggle.textContent).toBe('First idea. Latest sentence.')
@@ -377,13 +427,33 @@ it('shimmers tool and thought text while working and removes the sheen when fini
   expect(vi.getTimerCount()).toBe(0)
 })
 
-it('uses theme colours for the logo and soft text sheen, with reduced motion disabled', () => {
+it('uses theme text with an opacity-only pulse and stops animations for reduced motion', () => {
   const css = readFileSync('src/renderer/src/main.css', 'utf8')
-  const sheen = css.match(/\.live-activity-text\s*{([^}]+)}/)?.[1]
-  expect(sheen).toContain('var(--muted)')
-  expect(sheen).toContain('var(--fg-2)')
-  expect(sheen).toContain('background-clip: text')
-  expect(sheen).toContain('animation: activity-sheen')
+  const text = css.match(/\.live-activity-text\s*{([^}]+)}/)?.[1]
+  expect(text).toContain('color: var(--fg-2)')
+  expect(text).toContain('animation: activity-pulse 2s ease-in-out infinite')
+  expect(text).not.toMatch(/background|transparent/)
+  expect(css).not.toContain('activity-sheen')
+  const pulse = css.match(/@keyframes activity-pulse\s*{([\s\S]*?)(?=\n})/)?.[1]
+  expect(pulse).toBeDefined()
+  expect(pulse?.match(/[\w-]+\s*:[^;]+;/g)).toEqual(['opacity: 1;', 'opacity: 0.55;'])
   expect(css.match(/\.agent-logo\s*{([^}]+)}/)?.[1]).toContain('background: currentColor')
   expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*?animation: none !important/)
+})
+
+it('names a long wait using current session names without a Running prefix', () => {
+  const waiting = { ...tool, toolName: 'mcp__molylab__wait_for_session', input: { id: 'target' } }
+  const names = {
+    sessions: [{ id: 'target', taskId: 'task', name: 'Orchestrator' }],
+    tasks: [{ id: 'task', title: 'molylab' }]
+  }
+  expect(liveActivity(session, [user, waiting], false, {}, names)).toMatchObject({
+    label: 'Waiting for Orchestrator · molylab',
+    startedAt: start,
+    itemId: tool.id
+  })
+  names.sessions[0].name = 'Renamed'
+  expect(liveActivity(session, [user, waiting], false, {}, names)?.label).toBe(
+    'Waiting for Renamed · molylab'
+  )
 })

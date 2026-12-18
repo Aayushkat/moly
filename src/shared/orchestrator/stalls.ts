@@ -1,5 +1,6 @@
 import type { AppState, Session, WorkItem } from '../types'
-import { freeSlots, freesDependents } from './queue'
+import { heldGoalIds } from './hold'
+import { freeSlots, freesDependents, mayStart } from './queue'
 import { builderIsAlive } from './reconcile'
 import type { OrchestratorState, OrchestratorTask, StallRemedy } from './state'
 
@@ -207,8 +208,9 @@ function queueStop(
   if (Date.parse(now) - Date.parse(started) < QUEUE_STOPPED_AFTER_MS) return null
   const byId = new Map(state.tasks.map((task) => [task.id, task]))
   const stopped = new Map<string, string>()
+  const held = heldGoalIds(state)
   const waiting = state.tasks.filter((task) => {
-    if (task.step !== 'planning' || task.status !== 'queued') return false
+    if (!mayStart(task, held)) return false
     return reachesStopped(task, byId, stalled, stopped, new Set())
   })
   if (waiting.length === 0) return null

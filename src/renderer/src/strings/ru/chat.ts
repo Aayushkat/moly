@@ -240,6 +240,71 @@ export const chat: Pick<Translation<'ru'>, KeysOf<'chat'>> = {
     handoff: 'Сводка'
   },
   chat: {
+    toolRawName: 'Инструмент',
+    toolCommands: 'Команды: {commands}',
+    toolInput: 'Входные данные',
+    toolResult: 'Результат',
+    toolError: 'Ошибка',
+    toolSession: 'Сессия',
+    toolCalls: 'Вызовы',
+    toolLastCall: 'Последний вызов из {count}',
+    toolNoResult: 'Нет результата',
+    toolTitles: {
+      list_sessions: 'Показал сессии',
+      read_session: 'Прочитал сессию',
+      send_message: 'Отправил сообщение',
+      create_task: 'Создал рабочую копию',
+      create_session: 'Создал сессию',
+      wait_for_session: 'Ожидает',
+      list_skills: 'Показал навыки',
+      skill_status: 'Прочитал статус навыка',
+      request_skill: 'Запросил навык',
+      start_work: 'Начал работу',
+      work_built: 'Завершил сборку',
+      report_check: 'Сообщил о проверке',
+      report_fixes: 'Сообщил об исправлениях',
+      work_status: 'Прочитал статус работы',
+      orchestrator_status: 'Прочитал статус оркестратора',
+      add_goal: 'Добавил цель',
+      reprioritise: 'Изменил приоритет цели',
+      hold_goals: 'Приостановил цели',
+      resume_goals: 'Возобновил цели',
+      put_aside_task: 'Отложил задачу',
+      cancel_goal: 'Отменил цель',
+      delete_goal: 'Удалил цель',
+      resume_task: 'Возобновил задачу',
+      retry_task: 'Повторил задачу',
+      stop_full_run: 'Остановил полный прогон',
+      run_full_run: 'Запустил полный прогон',
+      accept_task: 'Принял задачу',
+      explain_goal: 'Объяснил цель',
+      explain_task: 'Объяснил задачу',
+      change_plan: 'Изменил план',
+      propose_pull_requests: 'Предложил пул-реквесты',
+      open_pull_requests: 'Открыл пул-реквесты',
+      merge_pull_request: 'Объединил пул-реквест',
+      fix_pull_request: 'Начал исправление пул-реквеста',
+      change_setting: 'Изменил настройку',
+      update_moly: 'Обновил Moly',
+      submit_plan: 'Отправил план',
+      give_to_orchestrator: 'Передал оркестратору',
+      linear_read_issue: 'прочитал',
+      linear_image: 'прочитал изображение',
+      linear_team: 'прочитал команду',
+      linear_find_issues: 'искал задачи',
+      linear_create_issue: 'создал',
+      linear_update_issue: 'обновил',
+      linear_comment: 'прокомментировал',
+      linear_edit_comment: 'изменил комментарий',
+      linear_delete_comment: 'удалил комментарий',
+      linear_relate: 'связал задачи',
+      linear_unrelate: 'удалил связь между задачами',
+      linear_attach_link: 'прикрепил ссылку к',
+      moly_search: 'Искал команды Moly',
+      moly_read: 'Прочитал скриптом',
+      moly_run: 'Запустил скрипт',
+      failed: 'ошибка'
+    },
     find: {
       label: 'Найти в чате',
       count: '{current} из {total}',
@@ -264,7 +329,9 @@ export const chat: Pick<Translation<'ru'>, KeysOf<'chat'>> = {
         one: '{count} застряла на проверках',
         few: '{count} застряли на проверках',
         many: '{count} застряли на проверках'
-      }
+      },
+      days: { one: '{count} день', few: '{count} дня', many: '{count} дней' },
+      busiest: 'Самый загруженный день {day}: слито {count}'
     },
     archivedBar: 'Эта сессия в архиве.',
     failed: {
@@ -563,5 +630,27 @@ export const chat: Pick<Translation<'ru'>, KeysOf<'chat'>> = {
     noConsoleErrors: 'Нет ошибок консоли для отправки',
     sendConsoleErrors: 'Отправить агенту',
     dismissConsoleErrors: 'Скрыть'
+  },
+  folderAccess: {
+    refused: 'macOS запретила доступ к вашей папке «{folder}»',
+    refusedAllFiles: 'macOS запретила полный доступ к диску',
+    askedAgain:
+      'macOS спросит снова, когда агент в следующий раз откроет папку «{folder}». Нажмите «Разрешить».',
+    stillRefused:
+      'macOS по-прежнему запрещает доступ к папке «{folder}». Разрешите его в Системных настройках › Конфиденциальность и безопасность › Файлы и папки.',
+    openSettings: 'Открыть настройки',
+    askAgain: 'Спросить снова',
+    openSettingsFailed:
+      'Не удалось открыть Системные настройки. Откройте их из меню Apple и перейдите в раздел «Конфиденциальность и безопасность».',
+    askAgainFailed:
+      'macOS не сбросила доступ к папке «{folder}», поэтому не спросит снова. Разрешите его в Системных настройках.',
+    askAgainNotOffered:
+      'Спросить снова можно только для папок «Рабочий стол», «Документы» и «Загрузки».',
+    noticeGone: 'Этого уведомления больше нет в чате.',
+    folders: {
+      Desktop: 'Рабочий стол',
+      Documents: 'Документы',
+      Downloads: 'Загрузки'
+    }
   }
 }

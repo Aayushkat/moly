@@ -7,6 +7,7 @@ import { t } from '../../strings/t'
 import { CliInstallControl } from '../CliInstallControl'
 import { Page } from '../Page'
 import { SelfCheckSection } from '../SelfCheckSection'
+import { CommandCounts } from './CommandCounts'
 import { Row, RowGroup } from '../SettingRows'
 
 export function AboutPage(): React.JSX.Element {
@@ -23,6 +24,7 @@ export function AboutPage(): React.JSX.Element {
           />
         )}
         <DiagnosticsRow />
+        <CommandCounts />
         {AGENT_KINDS.map((agent) => (
           <div key={agent} className="px-3.5 py-2.5 text-[13px]">
             <span className="block font-medium">{t(`accountsPage.vendor.${agent}`)}</span>

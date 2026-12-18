@@ -4,6 +4,7 @@ import { defaultState } from '../../src/main/store'
 import {
   ADVICE_AGES,
   type AdviceAges,
+  type AdviceResult,
   type AutoCleanup,
   type CleanupRun,
   type FreeItem,
@@ -13,6 +14,7 @@ import {
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
+const MINUTE = 60_000
 
 const ITEMS: FreeItem[] = [
   { kind: 'worktrees', bytes: 300, targets: [{ id: 'task-a', bytes: 300 }] },
@@ -28,21 +30,27 @@ const ITEMS: FreeItem[] = [
 
 function setup(o: { settings?: Partial<AutoCleanup>; lastRun?: CleanupRun | null } = {}): {
   cleaner: StorageCleaner
-  advise: ReturnType<typeof vi.fn<(ages: AdviceAges) => Promise<FreeItem[]>>>
+  advise: ReturnType<typeof vi.fn<(ages: AdviceAges) => Promise<AdviceResult>>>
   free: ReturnType<typeof vi.fn<(kind: FreeKind, id: string, ages: AdviceAges) => Promise<string>>>
   runs: CleanupRun[]
   emitted: StorageAdvice[]
   freed: ReturnType<typeof vi.fn>
+  idleMs: ReturnType<typeof vi.fn<() => number>>
 } {
-  const advise = vi.fn(async () => ITEMS)
+  const advise = vi.fn<(_ages: AdviceAges) => Promise<AdviceResult>>(async () => ({
+    items: ITEMS,
+    kept: []
+  }))
   const free = vi.fn(async (_kind: FreeKind, id: string) => id)
   const runs: CleanupRun[] = []
   const emitted: StorageAdvice[] = []
   const freed = vi.fn()
+  const idleMs = vi.fn(() => 10 * MINUTE)
   let last = o.lastRun ?? null
   const cleaner = new StorageCleaner({
     advise,
     free,
+    label: (kind, id) => (kind === 'worktrees' ? 'Task A' : id),
     settings: () => ({ ...defaultState().settings.autoCleanup, ...o.settings }),
     lastRun: () => last,
     record: (run) => {
@@ -51,9 +59,10 @@ function setup(o: { settings?: Partial<AutoCleanup>; lastRun?: CleanupRun | null
     },
     freed,
     emit: (advice) => emitted.push(advice),
-    now: Date.now
+    now: Date.now,
+    idleMs
   })
-  return { cleaner, advise, free, runs, emitted, freed }
+  return { cleaner, advise, free, runs, emitted, freed, idleMs }
 }
 
 beforeEach(() => {
@@ -139,6 +148,8 @@ it('once a day frees the chosen kinds past the chosen age and keeps a record', a
   expect(runs).toEqual([
     {
       at: '2026-11-16T13:00:00.000Z',
+      ageDays: 60,
+      kept: [],
       bytes: 30,
       items: ['/accounts/codex/a/sessions/one.jsonl', '/accounts/codex/a/sessions/two.jsonl'],
       more: 0
@@ -151,12 +162,145 @@ it('once a day frees the chosen kinds past the chosen age and keeps a record', a
   cleaner.dispose()
 })
 
-it('stops its daily timer when the app quits', async () => {
-  const { cleaner, free } = setup({ settings: { on: true } })
+it('waits through a busy day and starts at the first idle retry', async () => {
+  const { cleaner, advise, free, runs, idleMs } = setup({
+    settings: { on: true, kinds: ['worktrees', 'chats'] }
+  })
+  idleMs.mockReturnValue(0)
   cleaner.start()
-  await vi.advanceTimersByTimeAsync(0)
-  cleaner.dispose()
-  expect(vi.getTimerCount()).toBe(0)
   await vi.advanceTimersByTimeAsync(2 * DAY)
   expect(free).not.toHaveBeenCalled()
+  expect(runs).toEqual([])
+  expect(advise).toHaveBeenCalledTimes(1 + 2 * 24)
+  expect(vi.getTimerCount()).toBe(2)
+
+  idleMs.mockReturnValue(10 * MINUTE - 1)
+  await vi.advanceTimersByTimeAsync(5 * MINUTE)
+  expect(free).not.toHaveBeenCalled()
+  idleMs.mockReturnValue(10 * MINUTE)
+  await vi.advanceTimersByTimeAsync(5 * MINUTE)
+  expect(runs).toHaveLength(1)
+  expect(free).toHaveBeenCalledTimes(3)
+  expect(vi.getTimerCount()).toBe(1)
+  await vi.advanceTimersByTimeAsync(HOUR)
+  expect(runs).toHaveLength(1)
+  cleaner.dispose()
+})
+
+it('clears the idle retry and hourly timer when the app quits', async () => {
+  const { cleaner, free, idleMs } = setup({ settings: { on: true } })
+  idleMs.mockReturnValue(0)
+  cleaner.start()
+  await vi.advanceTimersByTimeAsync(HOUR)
+  expect(vi.getTimerCount()).toBe(2)
+  cleaner.dispose()
+  expect(vi.getTimerCount()).toBe(0)
+  idleMs.mockReturnValue(10 * MINUTE)
+  await vi.advanceTimersByTimeAsync(DAY)
+  expect(free).not.toHaveBeenCalled()
+})
+
+it('cancels a pending idle run when automatic cleanup is turned off', async () => {
+  const settings = { on: true }
+  const { cleaner, free, idleMs } = setup({ settings })
+  idleMs.mockReturnValue(0)
+  cleaner.start()
+  await vi.advanceTimersByTimeAsync(HOUR)
+  settings.on = false
+  idleMs.mockReturnValue(10 * MINUTE)
+  await vi.advanceTimersByTimeAsync(5 * MINUTE)
+  expect(free).not.toHaveBeenCalled()
+  expect(vi.getTimerCount()).toBe(1)
+  cleaner.dispose()
+})
+
+it('finishes a started run when the person becomes active again', async () => {
+  const { cleaner, free, runs, idleMs } = setup({
+    settings: { on: true, kinds: ['worktrees', 'chats'] }
+  })
+  free.mockImplementation(async (_kind, id) => {
+    idleMs.mockReturnValue(0)
+    return id
+  })
+  cleaner.start()
+  await vi.advanceTimersByTimeAsync(HOUR)
+  expect(free).toHaveBeenCalledTimes(3)
+  expect(runs).toHaveLength(1)
+  cleaner.dispose()
+})
+
+it('rechecks whether cleanup is due after waiting behind a running cleanup', async () => {
+  const { cleaner, free, runs } = setup({ settings: { on: true, kinds: ['worktrees', 'chats'] } })
+  let finish: (value: string) => void = () => undefined
+  free.mockImplementationOnce(
+    () =>
+      new Promise<string>((resolve) => {
+        finish = resolve
+      })
+  )
+  cleaner.start()
+  await vi.advanceTimersByTimeAsync(3 * HOUR)
+  expect(free).toHaveBeenCalledTimes(1)
+  finish('task-a')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(free).toHaveBeenCalledTimes(3)
+  expect(runs).toHaveLength(1)
+  cleaner.dispose()
+})
+
+it('records only chosen kept kinds and records a refusal once in each daily run', async () => {
+  const { cleaner, advise, free, runs } = setup({
+    settings: { on: true, kinds: ['worktrees', 'chats'] }
+  })
+  const kept: AdviceResult['kept'] = [
+    { kind: 'worktrees', reason: 'uncommitted', count: 2, labels: ['Task B', 'Task C'] },
+    { kind: 'chats', reason: 'recent', count: 1, labels: ['~/recent'] },
+    { kind: 'packages', reason: 'openSession', count: 1, labels: ['Task D'] }
+  ]
+  advise.mockResolvedValue({ items: ITEMS, kept })
+  free.mockImplementation(async (kind, id) => {
+    if (kind === 'worktrees') throw new Error('It has uncommitted files.')
+    return id
+  })
+  cleaner.start()
+  await vi.advanceTimersByTimeAsync(HOUR)
+  const expected = [
+    ...kept.slice(0, 2),
+    {
+      kind: 'worktrees',
+      reason: 'refused',
+      count: 1,
+      labels: ['Task A · It has uncommitted files.']
+    }
+  ]
+  expect(runs[0]).toMatchObject({ ageDays: 14, bytes: 30, kept: expected })
+  await vi.advanceTimersByTimeAsync(DAY)
+  expect(runs).toHaveLength(2)
+  expect(runs[1].kept).toEqual(expected)
+  expect(runs[0].kept).toEqual(expected)
+  expect(kept).toHaveLength(3)
+  cleaner.dispose()
+})
+
+it('bounds removed and refused labels while retaining their counts, even when nothing went', async () => {
+  const { cleaner, advise, free, runs } = setup({ settings: { on: true, kinds: ['chats'] } })
+  const targets = Array.from({ length: 60 }, (_, i) => ({ id: `chat-${i}`, bytes: 1 }))
+  advise.mockResolvedValue({ items: [{ kind: 'chats', bytes: 60, targets }], kept: [] })
+  free.mockRejectedValue(new Error('The log is in use.'))
+  cleaner.start()
+  await vi.advanceTimersByTimeAsync(HOUR)
+  expect(runs[0]).toMatchObject({ bytes: 0, items: [], more: 0 })
+  expect(runs[0].kept).toEqual([
+    {
+      kind: 'chats',
+      reason: 'refused',
+      count: 60,
+      labels: targets.slice(0, 5).map(({ id }) => `${id} · The log is in use.`)
+    }
+  ])
+  free.mockImplementation(async (_kind, id) => id)
+  await vi.advanceTimersByTimeAsync(DAY)
+  expect(runs[1]).toMatchObject({ bytes: 60, more: 10, kept: [] })
+  expect(runs[1].items).toEqual(targets.slice(0, 50).map(({ id }) => id))
+  cleaner.dispose()
 })

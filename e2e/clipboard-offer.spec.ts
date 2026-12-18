@@ -70,11 +70,11 @@ async function expectNotOfferedAgain(app: ElectronApplication, row: Locator): Pr
   await expect(row).toHaveCount(0)
 }
 
-test('an image in the clipboard is offered when Moly comes to the front, attaches like ⌘V, hides on typing and is not offered again once dismissed', async () => {
+test('a clipboard image attaches like ⌘V, clears the offer in another chat after Attach and a fresh check, hides on typing and stays dismissed', async () => {
   const launched = await launch()
   const { app, page } = launched
   try {
-    const sessionId = await page.evaluate(async () => {
+    const { sessionId, secondSessionId } = await page.evaluate(async () => {
       const picked = await window.moly.pickRepo()
       if (!picked) throw new Error('Missing fixture repository')
       const state = await window.moly.getState()
@@ -87,9 +87,16 @@ test('an image in the clipboard is offered when Moly comes to the front, attache
         title: 'Clipboard offer',
         agent: 'claude'
       })
-      return session.id
+      const second = await window.moly.createTask({
+        projectId: project.id,
+        title: 'Second clipboard session',
+        agent: 'claude'
+      })
+      return { sessionId: session.id, secondSessionId: second.session.id }
     })
     await openSpace(page, 'Default')
+    await waitForAgentStart(page, secondSessionId)
+    await page.locator(`[data-sidebar-id="${sessionId}"]`).click()
     await waitForAgentStart(page, sessionId)
     await countPngReads(app)
     const row = page.getByRole('group', { name: t('images.offer.title') })
@@ -98,9 +105,18 @@ test('an image in the clipboard is offered when Moly comes to the front, attache
     await copyImage(app, 24, 12)
     await bringToFront(app)
     await expect(row).toContainText(t('images.offer.size', { width: 24, height: 12 }))
+    await page.locator(`[data-sidebar-id="${secondSessionId}"]`).click()
+    await expect(row).toContainText(t('images.offer.size', { width: 24, height: 12 }))
+    await page.locator(`[data-sidebar-id="${sessionId}"]`).click()
 
     await row.getByRole('button', { name: t('images.offer.attach') }).click()
     await expect(row).toHaveCount(0)
+    await expect(composer).toHaveValue(chip(1))
+    await page.locator(`[data-sidebar-id="${secondSessionId}"]`).click()
+    await expect(composer).toHaveValue('')
+    await expectNotOfferedAgain(app, row)
+    await expect(thumbnail(page)).toHaveCount(0)
+    await page.locator(`[data-sidebar-id="${sessionId}"]`).click()
     await expect(composer).toHaveValue(chip(1))
     const attached = await thumbnail(page).getAttribute('src')
     if (!attached) throw new Error('The attached image has no thumbnail source')

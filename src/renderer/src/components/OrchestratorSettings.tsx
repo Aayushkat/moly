@@ -25,12 +25,10 @@ import {
   startFrozen,
   type AccountUsage
 } from '../../../shared/start-accounts'
-import type { AgentKind, AgentOffer, AppState, SkillFlow } from '../../../shared/types'
+import type { AppState, SkillFlow } from '../../../shared/types'
 import {
-  agentChoices,
-  checksSkillsPage,
   flowChoices,
-  offeredChoices,
+  flowWarning,
   paceRunningLine,
   questionChoices,
   quietHoursChoices,
@@ -38,26 +36,30 @@ import {
   quietSpan,
   recheckAfterFixesChoices,
   runAllTestsChoices,
+  shownCheck,
   tasksAtOnceChoices,
   toggledAskBefore
 } from '../orchestrator-settings-view'
 import { dayOf } from '../../../shared/day'
+import { findFlow } from '../../../shared/skill-flows'
 import { resolveMacLimit } from '../../../shared/task-limit'
 import { heldBy, roomOnThisMac } from '../../../shared/orchestrator/queue'
 import { limitsReached } from '../../../shared/orchestrator/spend'
-import { agentName } from '../format'
 import { useNow } from '../hooks'
 import { snapshotOf } from '../limits'
 import { openSettings, openSkillsPage, run, useMoly } from '../store'
 import { t } from '../strings/t'
 import { ChoiceMenu } from './ChoiceMenu'
+import { FlowWarning } from './FlowWarning'
+import { RunPickers } from './RunPickers'
+import { ReviewerSkillWarning } from './ReviewerSkillWarning'
 import { CostSection } from './CostSection'
 import { Section } from './Section'
 import { FullRunCommand } from './FullRunCommand'
 import { OptionRow, SettingRow } from './SettingRows'
 import { SelfUpdate } from './SelfUpdate'
 import { SetupCommand } from './SetupCommand'
-import { useLoaded } from './skills/hooks'
+import { useSkillFlows } from './skills/hooks'
 import { TakesWorkFrom } from './TakesWorkFrom'
 import { TaskTests } from './TaskTests'
 import { WhereWorkGoes } from './WhereWorkGoes'
@@ -73,6 +75,8 @@ export function AutopilotAndChecks({
   state: AppState
 }): React.JSX.Element {
   const { projectId, settings } = orchestrator
+  const project = state.projects.find(({ id }) => id === projectId)
+  const space = state.spaces.find(({ id }) => id === project?.spaceId)
   const change: Change = (next) => run(window.moly.changeOrchestratorSettings(projectId, next))
   return (
     <>
@@ -148,6 +152,33 @@ export function AutopilotAndChecks({
           rule={settings.whoBuilds}
           onChange={(whoBuilds) => change({ whoBuilds })}
         />
+        <SettingRow
+          title={t('orchestrator.whoReviews.title')}
+          line={t('orchestrator.whoReviews.lead')}
+        >
+          <div
+            role="group"
+            aria-label={t('orchestrator.whoReviews.title')}
+            className="flex flex-wrap items-center gap-2 text-[13px]"
+          >
+            <RunPickers
+              run={settings.whoReviews}
+              row={t('orchestrator.whoReviews.title')}
+              offer={state.agentOffers[settings.whoReviews.agent]}
+              inSpace={(agent) => agentInSpace(state, projectId, agent)}
+              noFreeAccount={false}
+              onRun={(whoReviews) => change({ whoReviews })}
+            />
+          </div>
+          {space && (
+            <ReviewerSkillWarning
+              projectId={projectId}
+              space={space}
+              agent={settings.whoReviews.agent}
+              checks={settings}
+            />
+          )}
+        </SettingRow>
         <SettingRow
           title={t('orchestrator.pace.questions')}
           line={t('orchestrator.pace.questionsLine')}
@@ -266,12 +297,12 @@ function Checks({
   settings: OrchestratorSettings
   change: Change
 }): React.JSX.Element {
-  const loaded = useLoaded(
-    async () => (await window.moly.readSkills()).skillFlows,
-    [],
-    'skillFlows.loadFailed'
-  )
+  const loaded = useSkillFlows()
   const flows = loaded.value ?? []
+  // Until the flows are read, a stored name is neither shown nor judged.
+  const read = loaded.value !== null
+  const planFlow = findFlow(flows, settings.planChecks, 'plan')
+  const taskFlow = findFlow(flows, settings.taskChecks, 'code')
   return (
     <Section
       title={t('orchestrator.checks.title')}
@@ -280,10 +311,9 @@ function Checks({
         <button
           type="button"
           className="btn btn-ghost"
-          disabled={loaded.value === null && loaded.error === null}
           onClick={() => {
             openSettings('config')
-            openSkillsPage(checksSkillsPage(flows, settings))
+            openSkillsPage('flows')
           }}
         >
           {t('orchestrator.checks.edit')}
@@ -296,17 +326,15 @@ function Checks({
         control={
           <ChoiceMenu
             label={t('orchestrator.checks.beforePlan')}
-            choices={flowChoices(
-              flows,
-              settings.planChecks,
-              t('orchestrator.checks.beforePlanNone')
-            )}
-            value={settings.planChecks}
+            choices={flowChoices(flows, 'plan', t('orchestrator.checks.beforePlanNone'))}
+            value={planFlow?.name ?? null}
             onChoose={(planChecks) => change({ planChecks })}
+            disabled={!read}
           />
         }
       >
-        <FlowChain flow={flows.find(({ name }) => name === settings.planChecks)} after={[]} />
+        <FlowChain flow={planFlow} after={[]} />
+        <FlowWarning text={read ? flowWarning(flows, settings.planChecks, 'plan') : null} />
       </SettingRow>
       <SettingRow
         title={t('orchestrator.checks.afterTask')}
@@ -314,22 +342,20 @@ function Checks({
         control={
           <ChoiceMenu
             label={t('orchestrator.checks.afterTask')}
-            choices={flowChoices(
-              flows,
-              settings.taskChecks,
-              t('orchestrator.checks.afterTaskNone')
-            )}
-            value={settings.taskChecks}
+            choices={flowChoices(flows, 'code', t('orchestrator.checks.afterTaskNone'))}
+            value={taskFlow?.name ?? null}
             onChoose={(taskChecks) => change({ taskChecks })}
+            disabled={!read}
           />
         }
       >
         <FlowChain
-          flow={flows.find(({ name }) => name === settings.taskChecks)}
+          flow={taskFlow}
           after={[t('skillFlows.fixesStep'), t('orchestrator.task.tests')]}
         />
+        <FlowWarning text={read ? flowWarning(flows, settings.taskChecks, 'code') : null} />
       </SettingRow>
-      {settings.taskChecks !== null && (
+      {shownCheck(loaded.value, settings.taskChecks, 'code') !== null && (
         <SettingRow
           title={t('orchestrator.checks.recheckAfterFixes')}
           line={t('orchestrator.checks.recheckAfterFixesLine')}
@@ -481,62 +507,6 @@ function WhoBuildsRule({
         )}
       </div>
     </SettingRow>
-  )
-}
-
-// The agent, model and effort of one row; another agent starts on its own default model and effort.
-function RunPickers({
-  run,
-  row,
-  offer,
-  inSpace,
-  noFreeAccount,
-  onRun
-}: {
-  run: Run
-  row: string
-  offer: AgentOffer | undefined
-  inSpace: (agent: AgentKind) => boolean
-  noFreeAccount: boolean
-  onRun: (run: Run) => void
-}): React.JSX.Element {
-  const efforts = offeredChoices(
-    offer?.efforts ?? [],
-    run.effort,
-    t('orchestrator.whoBuilds.defaultEffort')
-  )
-  return (
-    <>
-      <ChoiceMenu
-        label={t('orchestrator.whoBuilds.agent', { row })}
-        choices={agentChoices(inSpace)}
-        value={run.agent}
-        onChoose={(agent) => onRun({ agent, model: null, effort: null })}
-      />
-      <ChoiceMenu
-        label={t('orchestrator.whoBuilds.model', { row })}
-        choices={offeredChoices(
-          offer?.models ?? [],
-          run.model,
-          t('orchestrator.whoBuilds.defaultModel')
-        )}
-        value={run.model}
-        onChoose={(model) => onRun({ ...run, model })}
-      />
-      {efforts.length > 1 && (
-        <ChoiceMenu
-          label={t('orchestrator.whoBuilds.effort', { row })}
-          choices={efforts}
-          value={run.effort}
-          onChoose={(effort) => onRun({ ...run, effort })}
-        />
-      )}
-      {noFreeAccount && (
-        <span className="text-xs text-muted">
-          {t('orchestrator.whoBuilds.noFreeAccount', { agent: agentName(run.agent) })}
-        </span>
-      )}
-    </>
   )
 }
 

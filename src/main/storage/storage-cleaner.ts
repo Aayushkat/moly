@@ -5,7 +5,9 @@ import {
   type AdviceAges,
   type AutoCleanup,
   type CleanupRun,
-  type FreeItem,
+  type AdviceResult,
+  addKept,
+  CLEANUP_ITEM_LIMIT,
   type FreeKind,
   type FreeRequest,
   type FreeTarget,
@@ -14,29 +16,32 @@ import {
 import { plural, t } from '../../renderer/src/strings/t'
 
 const CHECK_MS = 3_600_000
-const KEPT_LABELS = 50
+const MIN_IDLE_MS = 10 * 60_000
+const RETRY_MS = 5 * 60_000
 
 export class StorageCleaner {
   private advice: StorageAdvice = { items: [], freed: {}, checking: false, freeing: false }
   private timer: NodeJS.Timeout | null = null
+  private retryTimer: NodeJS.Timeout | null = null
   private work: Promise<void> = Promise.resolve()
   private disposed = false
 
   constructor(
     private readonly d: {
-      advise: (ages: AdviceAges) => Promise<FreeItem[]>
+      advise: (ages: AdviceAges) => Promise<AdviceResult>
       // Checks the target again, frees it and says what went; throws when it was kept.
       free: (kind: FreeKind, id: string, ages: AdviceAges) => Promise<string>
+      label: (kind: FreeKind, id: string) => string
       settings: () => AutoCleanup
       lastRun: () => CleanupRun | null
       record: (run: CleanupRun) => void
       freed: () => void
       emit: (advice: StorageAdvice) => void
       now: () => number
+      idleMs: () => number
     }
   ) {}
 
-  // Every hour the advice is checked again and, when it is on and a day has passed, the cleanup runs.
   start(): void {
     if (this.disposed) return
     this.timer ??= setInterval(() => this.tick(), CHECK_MS)
@@ -88,15 +93,24 @@ export class StorageCleaner {
     this.disposed = true
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    if (this.retryTimer) clearTimeout(this.retryTimer)
+    this.retryTimer = null
   }
 
-  private tick(): void {
-    const settings = this.d.settings()
-    const last = this.d.lastRun()
-    const due = settings.on && (!last || this.d.now() - Date.parse(last.at) >= DAY_MS)
-    this.queue(() => (due ? this.clean(settings) : this.check())).catch((error: unknown) =>
-      console.error(t('storage.cleanupFailed'), error)
-    )
+  private tick(reason: 'hourly' | 'idle-retry' = 'hourly'): void {
+    this.queue(async () => {
+      if (this.disposed) return
+      if (this.retryTimer) clearTimeout(this.retryTimer)
+      this.retryTimer = null
+      const settings = this.d.settings()
+      const last = this.d.lastRun()
+      const due = settings.on && (!last || this.d.now() - Date.parse(last.at) >= DAY_MS)
+      if (due && this.d.idleMs() >= MIN_IDLE_MS) return this.clean(settings)
+      if (due) {
+        this.retryTimer = setTimeout(() => this.tick('idle-retry'), RETRY_MS)
+      }
+      if (reason === 'hourly') await this.check()
+    }).catch((error: unknown) => console.error(t('storage.cleanupFailed'), error))
   }
 
   private async clean(settings: AutoCleanup): Promise<void> {
@@ -107,7 +121,11 @@ export class StorageCleaner {
     }
     const went: string[] = []
     let bytes = 0
-    for (const item of await this.d.advise(ages)) {
+    const advice = await this.d.advise(ages)
+    const kept = advice.kept
+      .filter((group) => settings.kinds.includes(group.kind))
+      .map((group) => ({ ...group, labels: [...group.labels] }))
+    for (const item of advice.items) {
       if (!settings.kinds.includes(item.kind)) continue
       for (const target of item.targets) {
         if (this.disposed) return
@@ -116,15 +134,22 @@ export class StorageCleaner {
           bytes += target.bytes
           this.addFreed(item.kind, target)
         } catch (error) {
-          console.error(t('storage.cleanupSkipped'), error)
+          addKept(
+            kept,
+            item.kind,
+            'refused',
+            `${this.d.label(item.kind, target.id)} · ${messageOf(error)}`
+          )
         }
       }
     }
     this.d.record({
       at: new Date(this.d.now()).toISOString(),
       bytes,
-      items: went.slice(0, KEPT_LABELS),
-      more: Math.max(0, went.length - KEPT_LABELS)
+      ageDays: settings.ageDays,
+      kept,
+      items: went.slice(0, CLEANUP_ITEM_LIMIT),
+      more: Math.max(0, went.length - CLEANUP_ITEM_LIMIT)
     })
     if (went.length > 0) this.d.freed()
     await this.check()
@@ -134,7 +159,7 @@ export class StorageCleaner {
     if (this.disposed) return
     this.set({ checking: true })
     try {
-      this.set({ items: await this.d.advise(ADVICE_AGES) })
+      this.set({ items: (await this.d.advise(ADVICE_AGES)).items })
     } catch (error) {
       console.error(t('storage.adviceFailed'), error)
     } finally {

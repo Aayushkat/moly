@@ -4,11 +4,6 @@ import { remainingPct } from '../../shared/start-accounts'
 import type { AiAccount, AppState, LimitSnapshot, Session } from '../../shared/types'
 import { alternateAccounts, limitReached, ownWindows } from './limits'
 
-export function weeklyResetOf(snapshot: LimitSnapshot | undefined, now: number): string | null {
-  const resetsAt = snapshot?.weekly?.resetsAt
-  return resetsAt && Date.parse(resetsAt) > now ? resetsAt : null
-}
-
 // spaceId null means every space.
 export function liveSessionsOn(
   state: AppState,

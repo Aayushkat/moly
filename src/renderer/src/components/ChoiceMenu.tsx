@@ -1,10 +1,20 @@
 import { Check, ChevronDown } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import { useAnchoredMenu } from '../hooks'
-import type { Choice } from '../orchestrator-settings-view'
+import { t } from '../strings/t'
+import type { Choice } from '../choice'
+import { ReadinessGlyph } from './skills/ReadinessGlyph'
 import { WarningGlyph } from './WarningGlyph'
 
 const MENU_WIDTH = 260
+
+function ChoiceTag({ tag }: { tag: string }): React.JSX.Element {
+  return (
+    <span className="ml-1.5 shrink-0 rounded border border-line-strong px-1.5 text-[11px] text-muted">
+      {tag}
+    </span>
+  )
+}
 
 // A setting's choices in Moly's own menu, each with the plain line that says what it does. A
 // trigger of its own names itself by its content; a note heads the menu under its label.
@@ -42,7 +52,9 @@ export function ChoiceMenu<T extends string | number | null>({
       >
         {trigger?.content ?? (
           <>
+            {current?.readiness && <ReadinessGlyph readiness={current.readiness} />}
             <span className="truncate">{current?.label}</span>
+            {current?.tag && <ChoiceTag tag={current.tag} />}
             <ChevronDown className="lucide size-3 shrink-0 text-muted" aria-hidden="true" />
           </>
         )}
@@ -65,7 +77,11 @@ export function ChoiceMenu<T extends string | number | null>({
                 role="menuitemradio"
                 aria-checked={choice.value === value}
                 aria-disabled={choice.disabled}
-                aria-label={choice.label}
+                aria-label={
+                  choice.tag
+                    ? t('common.labelTag', { label: choice.label, tag: choice.tag })
+                    : choice.label
+                }
                 aria-describedby={choice.line ? `${id}-${index}` : undefined}
                 className="menu-item items-start"
                 onClick={() => {
@@ -78,8 +94,16 @@ export function ChoiceMenu<T extends string | number | null>({
                   className={`lucide mt-0.5 size-3.5 shrink-0 text-accent-ink ${choice.value === value ? '' : 'invisible'}`}
                   aria-hidden="true"
                 />
+                {choice.readiness && (
+                  <span className="mt-0.5 flex">
+                    <ReadinessGlyph readiness={choice.readiness} />
+                  </span>
+                )}
                 <span className="min-w-0">
-                  <span className="block text-[13px]">{choice.label}</span>
+                  <span className="block text-[13px]">
+                    {choice.label}
+                    {choice.tag && <ChoiceTag tag={choice.tag} />}
+                  </span>
                   {choice.line && (
                     <span
                       id={`${id}-${index}`}

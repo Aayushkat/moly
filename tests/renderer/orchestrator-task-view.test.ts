@@ -99,6 +99,41 @@ describe('panelSections', () => {
     expect(ids(sections.putAside)).toEqual(['aside'])
   })
 
+  it('moves a held goal and its unfinished tasks to On hold, and a resumed one waiting for a slot to Working', () => {
+    const board = state({
+      goals: [
+        goal({ id: 'held', heldAt: hoursAgo(1) }),
+        goal({ id: 'resumed' }),
+        goal({
+          id: 'planning',
+          heldAt: hoursAgo(2),
+          plan: { state: 'planning', plannerSessionId: null }
+        })
+      ],
+      tasks: [
+        task({
+          id: 'landed',
+          goalId: 'held',
+          step: 'merged',
+          status: 'idle',
+          mergedAt: hoursAgo(3)
+        }),
+        task({ id: 'stopped', goalId: 'held', status: 'put-aside', putAside: 'held' }),
+        task({ id: 'stuck', goalId: 'held', status: 'stuck' }),
+        task({ id: 'next', goalId: 'held', step: 'planning', status: 'queued' }),
+        task({ id: 'slot', goalId: 'resumed', status: 'put-aside', putAside: 'held' })
+      ]
+    })
+    const sections = panelSections(board, now)
+    expect(sections.onHold.map(({ id }) => id)).toEqual(['held', 'planning'])
+    expect(sections.needsYou.goals).toEqual([])
+    expect(sections.working.plans).toEqual([])
+    expect(working(sections)).toEqual(['slot'])
+    expect(ids(sections.putAside)).toEqual([])
+    expect(sections.done.map(({ task }) => task.id)).toEqual(['landed'])
+    expect(workLine(board.tasks[4], board)).toBe('Waits for a free slot')
+  })
+
   it('asks to close or send back a ready task with no code changes, even one decided by the timer', () => {
     const noChangeFound = { reason: 'It was already there', at: hoursAgo(1) }
     const sections = panelSections(
@@ -310,8 +345,7 @@ describe('row lines', () => {
 
   it('says what a task at work is doing now', () => {
     const orchestrator = state()
-    const line = (patch: Partial<OrchestratorTask>): string =>
-      workLine(task(patch), orchestrator, now)
+    const line = (patch: Partial<OrchestratorTask>): string => workLine(task(patch), orchestrator)
     expect(line({})).toBe('Building')
     expect(
       line({ step: 'checking', check: { phase: 'tests', failedRounds: 1, extraRounds: 0 } })
@@ -323,59 +357,65 @@ describe('row lines', () => {
     expect(line({ step: 'ready', status: 'idle' })).toBe('Ready · merges on its own')
   })
 
-  describe('merges next', () => {
+  it('adds the last automatic try while the task is checking, not once it is ready', () => {
+    const orchestrator = state()
+    const tried: Partial<OrchestratorTask> = {
+      autoTries: 1,
+      lastAutoTry: { cause: 'main-moved', at: '2026-11-18T11:00:00Z' }
+    }
+    expect(workLine(task({ step: 'checking', ...tried }), orchestrator)).toBe(
+      'Checking · Tried again by itself after main moved on (1 of 2)'
+    )
+    expect(workLine(task({ step: 'ready', status: 'idle', ...tried }), orchestrator)).toBe(
+      'Ready · merges on its own'
+    )
+  })
+
+  describe('merge queue', () => {
     const settings = { ...state().settings, mergeOnItsOwn: true }
-    const since = '2026-11-18T11:30:00'
     const ready = { step: 'ready', status: 'idle' } as const
-    const held = task({ id: 'b', title: 'Show notes', ...ready })
 
-    it('says which task merges next and which ready tasks wait for it to merge', () => {
-      const holder = task({ id: 'a', title: 'Store notes', ...ready, mergesNextSince: since })
+    it('says which task merges now and which ready tasks wait in line behind it', () => {
+      const head = task({ id: 'a', title: 'Store notes', ...ready, readyAt: '2026-11-18T11:00:00' })
+      const behind = task({ id: 'b', ...ready, readyAt: '2026-11-18T11:30:00' })
       const untested = task({ id: 'c', ...ready, untested: true })
-      const orchestrator = state({ settings, tasks: [holder, held, untested] })
-      expect(workLine(holder, orchestrator, now)).toBe('Merges next · others wait')
-      expect(workLine(held, orchestrator, now)).toBe('Waits for Store notes to merge')
-      expect(waitsFor(held, orchestrator, null, now)).toBe('Store notes to merge')
-      expect(waitsFor(untested, orchestrator, null, now)).toBe('Your Accept')
-      const lapsed = new Date('2026-11-18T12:15:00')
-      expect(workLine(holder, orchestrator, lapsed)).toBe('Ready · merges on its own')
-      expect(workLine(held, orchestrator, lapsed)).toBe('Ready · merges on its own')
+      const orchestrator = state({ settings, tasks: [behind, head, untested] })
+      expect(workLine(head, orchestrator)).toBe('Merges next · others wait')
+      expect(workLine(behind, orchestrator)).toBe('Waits for Store notes to merge')
+      expect(waitsFor(behind, orchestrator, null)).toBe('Store notes to merge')
+      expect(waitsFor(untested, orchestrator, null)).toBe('Your Accept')
     })
 
-    it('keeps what a holder at work is doing', () => {
-      const line = (patch: Partial<OrchestratorTask>): string => {
-        const holder = task({ id: 'a', title: 'Store notes', mergesNextSince: since, ...patch })
-        return workLine(holder, state({ settings, tasks: [holder, held] }), now)
-      }
-      expect(
-        line({ step: 'checking', check: { phase: 'tests', failedRounds: 1, extraRounds: 0 } })
-      ).toBe('Running the tests · round 2 · merges next · others wait')
-      expect(line({ status: 'waits-until', waitsUntil: '2026-11-18T14:00:00' })).toBe(
-        'Waits · continues at 14:00 · merges next · others wait'
+    it('puts a task testing again after taking main in at the head, and one resolving a conflict says so', () => {
+      const check = { phase: 'tests' as const, failedRounds: 0, extraRounds: 0 }
+      const head = task({
+        id: 'a',
+        title: 'Store notes',
+        step: 'checking',
+        status: 'running',
+        check: { ...check, mergeRetest: { target: 'main' } }
+      })
+      const behind = task({ id: 'b', ...ready })
+      const orchestrator = state({ settings, tasks: [head, behind] })
+      expect(workLine(head, orchestrator)).toBe(
+        'Took in main · running its tests again before it merges'
       )
+      expect(workLine(behind, orchestrator)).toBe('Waits for Store notes to merge')
+      const resolving = task({
+        id: 'c',
+        step: 'checking',
+        status: 'running',
+        check: { ...check, phase: 'fixing', resolving: { target: 'main', commit: 'abc' } }
+      })
+      expect(workLine(resolving, orchestrator)).toBe('Resolving a conflict with main')
     })
 
-    it('lets the tasks the holder depends on merge', () => {
-      const dependency = task({ id: 'd', ...ready })
-      const holder = task({ id: 'a', dependsOn: ['d'], mergesNextSince: since })
-      const orchestrator = state({ settings, tasks: [dependency, holder, held] })
-      expect(workLine(dependency, orchestrator, now)).toBe('Ready · merges on its own')
-    })
-
-    it('claims no hold when nobody waits on the holder', () => {
-      const holder = task({ id: 'a', mergesNextSince: since })
-      expect(workLine(holder, state({ settings, tasks: [holder] }), now)).toBe('Building')
-      const manual = state({ tasks: [holder, held] })
-      expect(workLine(holder, manual, now)).toBe('Building')
-      expect(waitsFor(held, manual, null, now)).toBe('Your Accept')
-    })
-
-    it('claims no hold for a merges-next task that waits for Accept', () => {
-      const holder = task({ id: 'a', ...ready, untested: true, mergesNextSince: since })
-      const orchestrator = state({ settings, tasks: [holder, held] })
-      expect(waitsFor(holder, orchestrator, null, now)).toBe('Your Accept')
-      expect(workLine(held, orchestrator, now)).toBe('Ready · merges on its own')
-      expect(waitsFor(held, orchestrator, null, now)).toBe('Nothing')
+    it('claims no queue when one task merges or the autopilot does not merge', () => {
+      const one = task({ id: 'a', ...ready })
+      expect(workLine(one, state({ settings, tasks: [one] }))).toBe('Ready · merges on its own')
+      const other = task({ id: 'b', ...ready })
+      const manual = state({ tasks: [one, other] })
+      expect(waitsFor(other, manual, null)).toBe('Your Accept')
     })
   })
 
@@ -446,7 +486,8 @@ describe('taskSteps', () => {
   it('says what the current step does and marks the steps before it done', () => {
     expect(
       taskSteps(
-        task({ step: 'checking', check: { phase: 'fixing', failedRounds: 1, extraRounds: 0 } })
+        task({ step: 'checking', check: { phase: 'fixing', failedRounds: 1, extraRounds: 0 } }),
+        state()
       )
     ).toEqual([
       { step: 'planning', name: 'Planning', glyph: 'done', text: 'Done' },
@@ -457,7 +498,7 @@ describe('taskSteps', () => {
   })
 
   it('names the state of a task that is not at work', () => {
-    expect(taskSteps(task({ step: 'building', status: 'put-aside' }))[1]).toEqual({
+    expect(taskSteps(task({ step: 'building', status: 'put-aside' }), state())[1]).toEqual({
       step: 'building',
       name: 'Building',
       glyph: 'idle',
@@ -466,16 +507,17 @@ describe('taskSteps', () => {
   })
 
   it('does not repeat the step name as its result', () => {
-    expect(taskSteps(task({ step: 'ready', status: 'idle' }))[3]).toEqual({
+    expect(taskSteps(task({ step: 'ready', status: 'idle' }), state())[3]).toEqual({
       step: 'ready',
       name: 'Ready',
       glyph: 'done',
       text: null
     })
-    expect(taskSteps(task())[1].text).toBeNull()
+    expect(taskSteps(task(), state())[1].text).toBeNull()
     expect(
       taskSteps(
-        task({ step: 'checking', check: { phase: 'checks', failedRounds: 0, extraRounds: 0 } })
+        task({ step: 'checking', check: { phase: 'checks', failedRounds: 0, extraRounds: 0 } }),
+        state()
       )[2].text
     ).toBeNull()
   })
@@ -498,59 +540,29 @@ describe('waitsFor', () => {
       })
     ]
     const orchestrator = state({ tasks })
-    expect(waitsFor(tasks[2], orchestrator, false, now)).toBe(
-      'Show notes to be added to the project'
-    )
-    expect(waitsFor(tasks[2], orchestrator, true, now)).toBe(
-      'Show notes to be ready to send to GitHub'
-    )
-    expect(waitsFor(tasks[2], orchestrator, null, now)).toBe('Show notes to finish first')
-    expect(waitsFor({ ...tasks[2], dependsOn: ['a'] }, orchestrator, null, now)).toBe(
-      'Room for another task · Auto follows what the Mac can take now'
+    expect(waitsFor(tasks[2], orchestrator, false)).toBe('Show notes to be added to the project')
+    expect(waitsFor(tasks[2], orchestrator, true)).toBe('Show notes to be ready to send to GitHub')
+    expect(waitsFor(tasks[2], orchestrator, null)).toBe('Show notes to finish first')
+    expect(waitsFor({ ...tasks[2], dependsOn: ['a'] }, orchestrator, null)).toBe(
+      'Room for another task · Auto runs one task per core, up to 90% of this machine’s cores'
     )
     const unlimited = state({ settings: { ...state().settings, tasksAtOnce: null } })
-    expect(waitsFor({ ...tasks[2], dependsOn: ['a'] }, unlimited, null, now)).toBe(
+    expect(waitsFor({ ...tasks[2], dependsOn: ['a'] }, unlimited, null)).toBe(
       'Starts as soon as the Mac has room'
-    )
-  })
-
-  it('names the task whose files a queued task shares', () => {
-    const tasks = [
-      task({ id: 'a', title: 'Store notes', files: ['src/a.ts'] }),
-      task({
-        id: 'b',
-        title: 'Show notes',
-        step: 'planning',
-        status: 'queued',
-        files: ['./src/a.ts']
-      })
-    ]
-    expect(waitsFor(tasks[1], state({ tasks }), null, now)).toBe('«Store notes»: src/a.ts')
-  })
-
-  it('names three of the files a queued task shares and counts the rest', () => {
-    const files = ['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/d.ts', 'src/e.ts']
-    const tasks = [
-      task({ id: 'a', title: 'Store notes', files }),
-      task({ id: 'b', title: 'Show notes', step: 'planning', status: 'queued', files })
-    ]
-    expect(waitsFor(tasks[1], state({ tasks }), null, now)).toBe(
-      '«Store notes»: src/a.ts, src/b.ts, src/c.ts and 2 more'
     )
   })
 
   it('names what the author owes it', () => {
     const orchestrator = state()
-    expect(waitsFor(task({ status: 'needs-you' }), orchestrator, null, now)).toBe('Your answer')
-    expect(waitsFor(task({ step: 'ready', status: 'idle' }), orchestrator, null, now)).toBe(
+    expect(waitsFor(task({ status: 'needs-you' }), orchestrator, null)).toBe('Your answer')
+    expect(waitsFor(task({ step: 'ready', status: 'idle' }), orchestrator, null)).toBe(
       'Your Accept'
     )
     expect(
       waitsFor(
         task({ step: 'ready', status: 'idle' }),
         state({ settings: { ...settings, mergeOnItsOwn: true } }),
-        null,
-        now
+        null
       )
     ).toBe('Nothing')
     expect(
@@ -561,11 +573,10 @@ describe('waitsFor', () => {
           noChangeFound: { reason: 'It was already there', at: now.toISOString() }
         }),
         orchestrator,
-        null,
-        now
+        null
       )
     ).toBe('You: close it as done, or send it back')
-    expect(waitsFor(task(), orchestrator, null, now)).toBe('Nothing')
+    expect(waitsFor(task(), orchestrator, null)).toBe('Nothing')
   })
 })
 

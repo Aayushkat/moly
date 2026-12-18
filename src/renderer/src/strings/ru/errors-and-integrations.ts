@@ -25,6 +25,11 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
     unreachableError: 'Higgsfield недоступен. Попробуйте ещё раз.'
   },
   tickets: {
+    jira: 'Jira',
+    jiraRejected:
+      'Jira отклонил почту или API-токен сайта {site}. Подключите сайт заново в «Аккаунтах».',
+    jiraRefused: 'Jira не принял фильтр: {message}',
+    jiraFailed: 'Не удалось загрузить тикеты Jira. Проверьте сайт Jira и подключение.',
     fromTicket: 'Из тикета',
     filter: 'Поиск по id или названию',
     all: 'Все открытые тикеты',
@@ -104,6 +109,8 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
     }
   },
   comms: {
+    statsLoadFailed:
+      'Не удалось прочитать счётчики команд ({code}). Новые счётчики будут храниться только до перезапуска Moly. Сохранённый файл останется без изменений.',
     finishWakeLimit:
       'Достигнут предел пробуждений по завершению помощников ({limit}) с вашего последнего сообщения; следующие результаты ждут в очереди.',
     finishWakeFailed:
@@ -166,7 +173,10 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
       listAgentsDenied: 'Список других сессий',
       configOptions: 'Параметры модели и усилия',
       identityEnv: 'Данные пространства в сессиях',
-      limitEvent: 'События лимитов в реальном времени'
+      limitEvent: 'События лимитов в реальном времени',
+      molyClaude: 'Команда moly в Claude',
+      molyGrok: 'Команда moly в Grok',
+      molyCodex: 'Команда moly в Codex'
     },
     notInstalled: '{bin} не установлен',
     timeout: 'Проверка не завершилась за {minutes} мин',
@@ -197,9 +207,64 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
     optionsPresent: '{bin} сообщает параметры модели и усилия',
     optionsMissing: '{bin} не сообщает параметр {option}',
     limitEventDefaultNotChecked:
-      'Вход по умолчанию не проверен: нет общего пространства без аккаунтов Claude, где он мог бы запуститься'
+      'Вход по умолчанию не проверен: нет общего пространства без аккаунтов Claude, где он мог бы запуститься',
+    molyAnswered: '{bin}: moly overview --json ответила пространством {space}',
+    molyNoSpace: '{bin}: moly overview --json не ответила пространством {space}',
+    molyNoServer: '{bin}: сервер инструментов Moly Lab не запущен, moly не проверена',
+    molyNoAccount: '{bin}: ни одно пространство не может его запустить, moly не проверена'
   },
   jira: {
+    title: 'Jira',
+    none: 'Нет',
+    scopeTitle: '{name} · Jira',
+    lead: 'Позволяет брать тикеты Jira в новые рабочие копии. Moly Lab читает Jira с API-токеном пространства и не отдаёт его агентам.',
+    key: {
+      title: '1. Подключение Jira',
+      detail: 'Выберите сайт Jira в разделе «Аккаунты» настроек пространства.',
+      none: 'Jira не подключён',
+      missing: 'Для {site} не сохранён API-токен',
+      stored: 'Сохранён для {site}',
+      accepted: 'Jira принимает API-токен сайта {site}'
+    },
+    source: {
+      title: '2. Тикеты в «Новой рабочей копии»',
+      detail:
+        '«Новая рабочая копия» › «Из тикета» показывает первые 50 задач, которые находит фильтр.',
+      countNone: 'Фильтр не находит тикетов',
+      count: {
+        one: 'Фильтр находит {count} тикет',
+        few: 'Фильтр находит {count} тикета',
+        many: 'Фильтр находит {count} тикетов'
+      },
+      countMax: 'Фильтр находит 50 или больше тикетов',
+      waiting: 'Ждёт подключения Jira',
+      tooLong: 'Фильтр должен быть короче {max} символов.'
+    },
+    filter: {
+      title: 'Фильтр',
+      lead: 'JQL-запрос для тикетов этого пространства. Оставьте пустым, чтобы видеть свои открытые задачи.',
+      label: 'JQL-фильтр',
+      save: 'Сохранить фильтр'
+    },
+    accounts: {
+      site: 'Адрес сайта',
+      email: 'Почта',
+      token: 'API-токен',
+      tokenEmpty: 'Вставьте API-токен Jira.',
+      tokenMalformed: 'Это не похоже на API-токен Jira. Вставьте его ещё раз.',
+      badEmail: 'Укажите почту аккаунта Atlassian, которому принадлежит токен.',
+      rejected: 'Jira отклонил эту почту или API-токен. Проверьте их и попробуйте ещё раз.',
+      refused: 'Jira отказал в доступе к этому сайту. Проверьте права аккаунта.',
+      notJira: 'По этому адресу Jira не найден. Проверьте адрес сайта.',
+      failed: 'Не удалось проверить сайт Jira. Попробуйте ещё раз.',
+      saveFailed: 'Не удалось сохранить сайт Jira. Попробуйте ещё раз.',
+      cleanupFailed: 'Не удалось удалить API-токен Jira. Попробуйте ещё раз.',
+      removeConfirm: 'Удалить этот сайт Jira и отключить его во всех пространствах?'
+    },
+    tools: {
+      noKey: 'Jira не подключён в этом пространстве. Подключите его в настройках пространства.',
+      keyUnreadable: 'Moly Lab не удалось прочитать API-токен Jira этого пространства.'
+    },
     api: {
       badSite: 'Укажите адрес сайта Jira Cloud, например https://team.atlassian.net.',
       badPath: 'Укажите путь к ресурсу Jira REST v2.',
@@ -212,8 +277,16 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
         'Не удалось получить корректный ответ от Jira. Проверьте Jira, прежде чем повторять изменение.'
     }
   },
-  linear: {
+  ticketSource: {
+    setup: 'Настройка',
+    setupLead: 'Оба шага относятся к этому пространству.',
+    ready: 'Готово',
+    checking: 'Проверка…',
     identity: 'Выбирается в разделе «Аккаунты» настроек пространства',
+    open: 'Новая рабочая копия из тикета',
+    noProject: 'Сначала добавьте проект в это пространство'
+  },
+  linear: {
     none: 'Нет',
     accounts: {
       migrationFailed:
@@ -237,10 +310,6 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
       noKey: 'Linear не подключён в этом пространстве. Подключите его в настройках пространства.',
       keyUnreadable: 'Moly Lab не удалось прочитать ключ Linear этого пространства из Keychain.'
     },
-    setup: 'Настройка',
-    setupLead: 'Оба шага относятся к этому пространству.',
-    ready: 'Готово',
-    checking: 'Проверка…',
     key: {
       title: '1. Подключение Linear',
       detail:
@@ -262,9 +331,7 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
         many: 'В Linear {count} открытых тикетов для вас'
       },
       countMax: 'В Linear 50 или больше открытых тикетов для вас',
-      waiting: 'Ждёт ключ Linear',
-      open: 'Новая рабочая копия из тикета',
-      noProject: 'Сначала добавьте проект в это пространство'
+      waiting: 'Ждёт ключ Linear'
     },
     prompts: {
       title: 'Промпты для копирования',
@@ -294,6 +361,11 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
     transcriptRemoveFailed: 'Не удалось удалить сохранённый чат.',
     transcriptReadFailed: 'Не удалось прочитать сохранённый чат.',
     transcriptSaveFailed: 'Не удалось сохранить чат.',
+    conversationCursorInvalid:
+      'Этот курсор поиска относится к другому поиску. Повторите поиск без него.',
+    conversationSearchUnavailable:
+      'Поиск по перепискам недоступен. Перезапустите Moly и попробуйте снова.',
+    conversationLimitInvalid: 'Число результатов поиска должно быть целым и не меньше 1.',
     startLogFailed: 'Не удалось записать журнал запуска.',
     workInterrupted: 'Сессия прервана.',
     grok: {
@@ -430,6 +502,8 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
     identity: {
       linearAccountUnknown:
         'Неизвестный аккаунт Linear. Выберите его в разделе «Аккаунты» настроек пространства.',
+      jiraAccountUnknown:
+        'Неизвестный сайт Jira. Выберите его в разделе «Аккаунты» настроек пространства.',
       higgsfieldAccountUnknown:
         'Неизвестное подключение Higgsfield. Выберите его в разделе «Аккаунты» настроек пространства.',
       claudeAccountUnknown: 'Неизвестный аккаунт Claude: {id}',
@@ -679,6 +753,9 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
       goalStarted: 'У цели {id} есть начатые задачи, поэтому её нельзя удалить',
       alreadyDecided: 'Этот урок уже сохранён или пропущен',
       notPutAside: 'Задача {title} не отложена, поэтому её нельзя удалить',
+      onHold: 'Задача {title} на паузе вместе с целью; сначала снимите цель с паузы',
+      alreadyHeld: 'Цель {id} уже на паузе',
+      notHeld: 'Цель {id} не на паузе',
       duplicate: {
         goal: 'У оркестратора уже есть цель {id}',
         orchestratorTask: 'У оркестратора уже есть задача {id}',
@@ -698,6 +775,11 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
       notSent: 'Задачи {id} нет в pull request #{number}',
       notReadyToSend: 'Задача {title} не ждёт в ветке готовых к отправке',
       notStuck: 'Задача {title} не застряла, поэтому повторять нечего',
+      autoTriesUsed: 'Задача {title} исчерпала автоматические попытки, поэтому ждёт автора',
+      noCheckForConflict:
+        'У задачи {title} нет проверок, чтобы отдать её исполнителю конфликт с main',
+      noStopToNote:
+        'Задача {title} не застряла на записанной остановке, поэтому main к ней не привязать',
       noChangeNotReady: 'Задача {title} не готова, поэтому не может ждать без изменений в коде',
       noChangeNotWaiting: 'Задача {title} не ждёт вашего решения без изменений в коде',
       notMerged: 'Задача {title} не слита, поэтому отменять нечего',
@@ -739,7 +821,8 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
     stateRecovered:
       'Сохранённое состояние не удалось прочитать, и оно перемещено в {path}. Moly Lab начала с чистого листа.',
     startupFailed: 'Moly Lab не удалось запуститься',
-    quitStateNotSaved: 'Moly Lab не удалось сохранить состояние сессий при закрытии'
+    quitStateNotSaved: 'Moly Lab не удалось сохранить состояние сессий при закрытии',
+    windowPlaceNotSaved: 'Moly Lab не удалось сохранить размер и место своего окна: {detail}'
   },
   pullRequests: {
     label: 'Pull request {number}',
@@ -816,7 +899,6 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
     },
     adviceFailed: 'Не удалось проверить, что можно освободить.',
     cleanupFailed: 'Автоматическая очистка не завершилась.',
-    cleanupSkipped: 'Автоматическая очистка оставила один элемент.',
     advice: {
       worktrees: {
         one: '{count} слитая рабочая копия',
@@ -851,7 +933,7 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
       title: 'Автоматическая очистка',
       label: 'Освобождать место самостоятельно',
       off: 'Выключено. Ничего не удаляется, пока вы не нажмёте «Освободить».',
-      on: 'Раз в день Moly освобождает отмеченные ниже типы, когда они становятся старше заданного срока. Работающие сессии не затрагиваются.',
+      on: 'Раз в день, когда Mac не используется хотя бы 10 минут, Moly освобождает отмеченные ниже типы старше заданного срока. Работающие сессии не затрагиваются.',
       age: 'Старше',
       days: '{days} дн.',
       kind: {
@@ -860,10 +942,52 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
         chats: 'Старые журналы чатов',
         checkpoints: 'Точки отката удалённых чатов'
       },
-      lastFreed: 'Последняя очистка: {day}, освобождено {size}',
-      lastNothing: 'Последняя очистка: {day}, освобождать было нечего',
-      show: 'Показать',
-      hide: 'Скрыть',
+      nothingFreed: 'Место не освобождено',
+      freed: 'Освобождено {size}',
+      removed: {
+        one: 'Удалён {count} объект',
+        few: 'Удалено {count} объекта',
+        many: 'Удалено {count} объектов'
+      },
+      kept: {
+        one: 'Сохранён {count} объект',
+        few: 'Сохранено {count} объекта',
+        many: 'Сохранено {count} объектов'
+      },
+      keptGroup: 'Сохранено: {items} — {reason}',
+      items: {
+        worktrees: {
+          one: '{count} рабочее дерево',
+          few: '{count} рабочих дерева',
+          many: '{count} рабочих деревьев'
+        },
+        packages: {
+          one: '{count} папка пакетов',
+          few: '{count} папки пакетов',
+          many: '{count} папок пакетов'
+        },
+        chats: {
+          one: '{count} журнал чата',
+          few: '{count} журнала чата',
+          many: '{count} журналов чата'
+        },
+        checkpoints: {
+          one: '{count} точка возврата',
+          few: '{count} точки возврата',
+          many: '{count} точек возврата'
+        }
+      },
+      reason: {
+        openSession: 'открытая сессия',
+        recent: 'моложе {days} дней',
+        noPrPolicy: 'нет правила для pull request',
+        noGithub: 'GitHub недоступен',
+        notMerged: 'не слито',
+        unpushed: 'неотправленные коммиты',
+        uncommitted: 'незакоммиченные файлы',
+        onBoard: 'ещё на доске',
+        refused: 'отказ в очистке'
+      },
       more: { one: 'и ещё {count}', few: 'и ещё {count}', many: 'и ещё {count}' }
     },
     kind: {

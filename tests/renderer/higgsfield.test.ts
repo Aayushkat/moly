@@ -33,7 +33,7 @@ it('lists Higgsfield in Settings → Accounts after Linear, each connection with
   const groups = [...container.querySelectorAll('section[aria-label]')].map((section) =>
     section.getAttribute('aria-label')
   )
-  expect(groups.slice(-2)).toEqual([t('linear.title'), t('higgsfield.title')])
+  expect(groups.slice(-3)).toEqual([t('linear.title'), t('jira.title'), t('higgsfield.title')])
   const rows = [...container.querySelectorAll('section[aria-label="Higgsfield"] li')]
   expect(rows.map((row) => row.textContent)).toEqual([
     expect.stringContaining(`artist@example.test${t('higgsfield.connected')}`),

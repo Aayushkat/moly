@@ -853,3 +853,60 @@ it('acceptOrchestratorTask takes the task to set files aside for as an optional 
     refused('acceptOrchestratorTask', 'setAsideFor')
   )
 })
+
+it('accepts a reviewer run independently of the builder settings', () => {
+  const whoReviews = { agent: 'claude', model: 'opus', effort: 'high' }
+  expect(parsePayload('changeOrchestratorSettings', ['p', { whoReviews }])).toEqual([
+    'p',
+    { whoReviews }
+  ])
+})
+
+it.each([
+  { agent: 'unknown', model: null, effort: null },
+  { agent: 'claude', model: '', effort: null },
+  { agent: 'claude', model: null, effort: 3 },
+  { agent: 'claude', model: null },
+  { agent: 'claude', model: null, effort: null, extra: true },
+  null
+])('refuses a malformed reviewer run %j', (whoReviews) => {
+  expect(() => parsePayload('changeOrchestratorSettings', ['p', { whoReviews }])).toThrow()
+})
+
+it('validates the clipboard image identity before remembering it', () => {
+  expect(parsePayload('rememberClipboardImage', ['image-key'])).toEqual(['image-key'])
+  for (const key of ['', null, 42]) {
+    expect(() => parsePayload('rememberClipboardImage', [key])).toThrow(
+      refused('rememberClipboardImage', 'key')
+    )
+  }
+})
+
+it('validates conversation search space and query at the IPC boundary', () => {
+  expect(parsePayload('searchConversations', ['space', 'words'])).toEqual(['space', 'words'])
+  expect(() => parsePayload('searchConversations', ['', 'words'])).toThrow()
+  expect(() => parsePayload('searchConversations', ['space', 'a'.repeat(2001)])).toThrow()
+  expect(() => parsePayload('searchConversations', ['space', { html: 'words' }])).toThrow()
+})
+
+it('passes a well-formed schedule and refuses a malformed one by field', () => {
+  const input = { taskId: 't', agent: 'codex', prompt: 'Check PRs', days: [1, 5], time: '09:00' }
+  expect(parsePayload('saveSchedule', [input])).toEqual([input])
+  for (const [patch, name] of [
+    [{ prompt: '  ' }, 'input.prompt'],
+    [{ agent: 'gpt' }, 'input.agent'],
+    [{ days: [] }, 'input.days'],
+    [{ days: [1, 1] }, 'input.days'],
+    [{ days: [7] }, 'input.days'],
+    [{ days: [1.5] }, 'input.days'],
+    [{ time: '9:00' }, 'input.time'],
+    [{ time: '24:00' }, 'input.time'],
+    [{ paused: true }, 'input.paused']
+  ] as const) {
+    expect(() => parsePayload('saveSchedule', [{ ...input, ...patch }])).toThrow(
+      refused('saveSchedule', name)
+    )
+  }
+  for (const method of ['removeSchedule', 'resumeSchedule', 'runScheduleNow'] as const)
+    expect(() => parsePayload(method, [''])).toThrow(refused(method, 'taskId'))
+})

@@ -7,16 +7,18 @@ const MENU_WIDTH = 176
 export function RowMenu({
   label,
   className,
+  width = MENU_WIDTH,
   children,
   contextTarget
 }: {
   label: string
   className: string
+  width?: number
   children: ReactNode
   contextTarget?: RefObject<HTMLElement | null>
 }): React.JSX.Element {
   // Some rows hide the button and open the menu only on right-click; the row anchors it then.
-  const { open, setOpen, ref, trigger, menu, style } = useAnchoredMenu(MENU_WIDTH, contextTarget)
+  const { open, setOpen, ref, trigger, menu, style } = useAnchoredMenu(width, contextTarget)
   useEffect(() => {
     const target = contextTarget?.current
     if (!target) return
@@ -32,7 +34,7 @@ export function RowMenu({
       <button
         ref={trigger}
         type="button"
-        className={`icon-btn sm ${open ? '' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`}
+        className={`icon-btn sm ${open ? '' : 'opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 focus-visible:opacity-100'}`}
         aria-label={label}
         title={label}
         aria-expanded={open}

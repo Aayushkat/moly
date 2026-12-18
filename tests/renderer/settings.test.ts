@@ -379,23 +379,23 @@ it('shows live machine readings and the Auto choice only while Auto is selected'
   expect(html()).not.toContain('This Mac:')
   apply({
     type: 'machine-status',
-    status: { cores: 10, memoryGB: 32, busyPct: 80, autoCeiling: 6 }
+    status: { cores: 10, memoryGB: 32, busyPct: 80, autoCeiling: 9 }
   })
   expect(useMoly.getState().machineStatus?.busyPct).toBe(80)
   expect(html()).toContain('This Mac: 10 cores, 32 GB · now busy 80%')
-  expect(html()).toContain('Auto chose 6 tasks')
+  expect(html()).toContain('Auto: 9 tasks · one per core, up to 90% of this machine’s cores')
   apply({
     type: 'machine-status',
-    status: { cores: 10, memoryGB: 32, busyPct: 120, autoCeiling: 5 }
+    status: { cores: 10, memoryGB: 32, busyPct: 120, autoCeiling: 9 }
   })
   expect(html()).toContain('now busy 120%')
-  expect(html()).toContain('Auto chose 5 tasks')
+  expect(html()).toContain('Auto: 9 tasks · one per core, up to 90% of this machine’s cores')
   apply({ type: 'machine-status', status: { cores: 1, memoryGB: 4, busyPct: 120, autoCeiling: 1 } })
   expect(html()).toContain('This Mac: 1 core, 4 GB')
-  expect(html()).toContain('Auto chose 1 task')
-  expect(html()).not.toContain('Auto chose 1 tasks')
+  expect(html()).toContain('Auto: 1 task · one per core, up to 90% of this machine’s cores')
+  expect(html()).not.toContain('Auto: 1 tasks · one per core, up to 90% of this machine’s cores')
   state.settings.tasksOnThisMac = 3
   expect(html()).toContain('now busy 120%')
-  expect(html()).not.toContain('Auto chose')
+  expect(html()).not.toContain('Auto:')
   useMoly.setState({ machineStatus: null })
 })

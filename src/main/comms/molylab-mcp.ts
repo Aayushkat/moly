@@ -26,6 +26,7 @@ import {
   type DispatchOutcome
 } from './command-registry'
 
+// Claude gets a launch limit above 600 s; Codex and Grok cap at 50 s below their 60 s MCP defaults (tool_timeout_sec).
 export const MAX_TOOL_WAIT_SEC = { claude: 600, codex: 50, grok: 50 } satisfies Record<
   AgentKind,
   number
@@ -35,6 +36,31 @@ export interface MolylabContext {
   callerSessionId: string
   spaceId: string
   linear: boolean
+  jira: boolean
+}
+
+// An app on this computer connected in Settings: it reaches one space and has no session.
+export interface AppContext {
+  appId: string
+  spaceId: string
+}
+
+export type CallerContext = MolylabContext | AppContext
+
+export function isAppCaller(ctx: CallerContext): ctx is AppContext {
+  return 'appId' in ctx
+}
+
+export function isCallerSession(ctx: CallerContext, sessionId: string): boolean {
+  return !isAppCaller(ctx) && ctx.callerSessionId === sessionId
+}
+
+export function callerTask(
+  state: AppState,
+  ctx: MolylabContext
+): AppState['tasks'][number] | undefined {
+  const session = state.sessions.find(({ id }) => id === ctx.callerSessionId)
+  return state.tasks.find(({ id }) => id === session?.taskId)
 }
 
 function spaceOf(state: AppState, sessionId: string): string | undefined {
@@ -43,7 +69,26 @@ function spaceOf(state: AppState, sessionId: string): string | undefined {
   return state.projects.find(({ id }) => id === task?.projectId)?.spaceId
 }
 
-export function scopedSession(state: AppState, ctx: MolylabContext, id: string): Session {
+// A tool served only over MCP: never a command, so no script, search or CLI reaches it, and no
+// checker sees it. afterReply actions run once the reply has reached the agent. Apps on this
+// computer get every MCP-only tool.
+export interface McpOnlyTool<Shape extends z.ZodRawShape = z.ZodRawShape> {
+  name: string
+  description: string
+  shape: Shape
+  run: (
+    ctx: CallerContext,
+    input: z.output<z.ZodObject<Shape>>,
+    signal: AbortSignal
+  ) => Promise<{ result: CallToolResult; afterReply: Iterable<() => void> }>
+}
+
+interface RegisteredMcpOnlyTool extends Omit<McpOnlyTool, 'shape' | 'run'> {
+  schema: z.ZodObject
+  run: (ctx: CallerContext, input: unknown, signal: AbortSignal) => ReturnType<McpOnlyTool['run']>
+}
+
+export function scopedSession(state: AppState, ctx: CallerContext, id: string): Session {
   const session = state.sessions.find((session) => session.id === id)
   if (!session || session.removing || spaceOf(state, id) !== ctx.spaceId)
     throw new Error(tEnglish('comms.sessionNotFound'))
@@ -67,7 +112,7 @@ function itemText(item: ConversationItem): string {
 
 export function listSessions(
   state: AppState,
-  ctx: MolylabContext
+  ctx: CallerContext
 ): {
   id: string
   label: string
@@ -84,14 +129,14 @@ export function listSessions(
       agent: session.agent,
       status: session.status,
       spawnedBySessionId: session.spawnedBySessionId,
-      isYou: session.id === ctx.callerSessionId
+      isYou: isCallerSession(ctx, session.id)
     }))
 }
 
 export function readSession(
   state: AppState,
   items: ChatItem[],
-  ctx: MolylabContext,
+  ctx: CallerContext,
   input: { id: string; limit: number }
 ): {
   id: string
@@ -141,8 +186,11 @@ export class MolylabMcp {
   private readonly repeats = new RepeatMemory()
   private revoked?: (sessionId: string) => void
   private readonly tokens = new Map<string, string>()
-  private readonly linearSessions = new Set<string>()
+  private readonly trackers = new Map<string, { linear: boolean; jira: boolean }>()
+  // Sessions that exist only outside the stored state, such as the self-check's probes.
+  private readonly boundSpaces = new Map<string, string>()
   readonly commands = new CommandRegistry((ctx) => this.isChecker(ctx))
+  private readonly mcpOnly = new Map<string, RegisteredMcpOnlyTool>()
   private remoteTools?: {
     accepts: (name: string) => boolean
     list: (ctx: MolylabContext) => Promise<Tool[]>
@@ -169,30 +217,37 @@ export class MolylabMcp {
         else res.end()
       })
     })
-    this.registerTool(
-      'list_sessions',
-      {},
-      async (ctx) => listSessions(deps.store.get(), ctx),
-      tEnglish('comms.listDescription'),
-      { access: 'read', area: 'sessions' }
-    )
-    this.registerTool(
-      'read_session',
-      { id: z.string(), limit: z.number().int().min(1).max(100).default(20) },
-      async (ctx, input) =>
+    this.commands.add({
+      name: 'list_sessions',
+      shape: {},
+      run: async (ctx) => listSessions(deps.store.get(), ctx),
+      description: tEnglish('comms.listDescription'),
+      access: 'read',
+      area: 'sessions',
+      forApps: true
+    })
+    this.commands.add({
+      name: 'read_session',
+      shape: { id: z.string(), limit: z.number().int().min(1).max(100).default(20) },
+      run: async (ctx, input) =>
         readSession(deps.store.get(), deps.sessions.transcriptSnapshot(input.id), ctx, input),
-      tEnglish('comms.readDescription'),
-      { access: 'read', area: 'sessions' }
-    )
+      description: tEnglish('comms.readDescription'),
+      access: 'read',
+      area: 'sessions',
+      forApps: true
+    })
   }
 
-  issueToken(sessionId: string, o: { linear?: boolean } = {}): { url: string; token: string } {
+  issueToken(
+    sessionId: string,
+    o: { linear?: boolean; jira?: boolean; spaceId?: string } = {}
+  ): { url: string; token: string } {
     const url = `http://127.0.0.1:${this.deps.server.port}/mcp/${encodeURIComponent(sessionId)}`
     const token = randomBytes(32).toString('base64url')
     if (this.tokens.has(sessionId)) this.revoke(sessionId)
     this.tokens.set(sessionId, token)
-    if (o.linear) this.linearSessions.add(sessionId)
-    else this.linearSessions.delete(sessionId)
+    this.trackers.set(sessionId, { linear: o.linear ?? false, jira: o.jira ?? false })
+    if (o.spaceId !== undefined) this.boundSpaces.set(sessionId, o.spaceId)
     return { url, token }
   }
 
@@ -200,7 +255,8 @@ export class MolylabMcp {
     this.repeats.revoke(sessionId)
     this.revoked?.(sessionId)
     this.tokens.delete(sessionId)
-    this.linearSessions.delete(sessionId)
+    this.trackers.delete(sessionId)
+    this.boundSpaces.delete(sessionId)
   }
 
   onRevoke(listener: (sessionId: string) => void): void {
@@ -223,6 +279,7 @@ export class MolylabMcp {
     } = {}
   ): void {
     const { repeat, access = 'write', ...rest } = options
+    if (this.mcpOnly.has(name)) throw new Error(`${name} is already an MCP-only tool`)
     this.commands.add({
       name,
       shape,
@@ -236,11 +293,26 @@ export class MolylabMcp {
     })
   }
 
+  registerMcpOnlyTool<Shape extends z.ZodRawShape>({
+    shape,
+    run,
+    ...meta
+  }: McpOnlyTool<Shape>): void {
+    if (this.commands.has(meta.name)) throw new Error(`${meta.name} is already a command`)
+    const schema = z.object(shape)
+    this.mcpOnly.set(meta.name, {
+      ...meta,
+      schema,
+      run: (ctx, input, signal) => run(ctx, schema.parse(input), signal)
+    })
+  }
+
   registerRemoteTools(provider: NonNullable<MolylabMcp['remoteTools']>): void {
     this.remoteTools = provider
   }
 
-  private isChecker(ctx: MolylabContext): boolean {
+  private isChecker(ctx: CallerContext): boolean {
+    if (isAppCaller(ctx)) return false
     const caller = this.deps.store.get().sessions.find(({ id }) => id === ctx.callerSessionId)
     return Boolean(caller?.checker)
   }
@@ -252,15 +324,21 @@ export class MolylabMcp {
     )
     server.setRequestHandler(ListToolsRequestSchema, async () => ({
       tools: [
-        ...this.commands.visible(ctx).map(({ name, description, schema }) => ({
-          name,
-          description,
-          inputSchema: z.toJSONSchema(schema, { io: 'input' }) as Tool['inputSchema']
-        })),
-        ...(this.isChecker(ctx) ? [] : ((await this.remoteTools?.list(ctx)) ?? []))
+        ...this.commands.visible(ctx).map(listedTool),
+        ...(this.isChecker(ctx)
+          ? []
+          : [
+              ...[...this.mcpOnly.values()].map(listedTool),
+              ...((await this.remoteTools?.list(ctx)) ?? [])
+            ])
       ]
     }))
     server.setRequestHandler(CallToolRequestSchema, async ({ params }, extra) => {
+      const only = this.mcpOnly.get(params.name)
+      if (only) {
+        if (this.isChecker(ctx)) return toolResult({ kind: 'unavailable' })
+        return runMcpOnly(only, ctx, params.arguments ?? {}, extra.signal, afterReply)
+      }
       const remote = this.remoteTools
       if (this.commands.has(params.name) || !remote?.accepts(params.name)) {
         const outcome = await this.commands.dispatch(ctx, params.name, params.arguments ?? {})
@@ -285,9 +363,36 @@ export class MolylabMcp {
     return server
   }
 
+  // No commands by name and no remote tools: apps reach commands through the script tools.
+  private createAppServer(ctx: AppContext, afterReply: (action: () => void) => void): Server {
+    const server = new Server(
+      { name: MOLYLAB_MCP_NAME, version: '1.0.0' },
+      { capabilities: { tools: {} }, instructions: tEnglish('outsideApps.instructions') }
+    )
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({
+      tools: [...this.mcpOnly.values()].map(listedTool)
+    }))
+    server.setRequestHandler(CallToolRequestSchema, async ({ params }, extra) => {
+      const tool = this.mcpOnly.get(params.name)
+      if (!tool) return toolResult({ kind: 'unavailable' })
+      return runMcpOnly(tool, ctx, params.arguments ?? {}, extra.signal, afterReply)
+    })
+    return server
+  }
+
+  // The caller has already checked the app's token and that the request is a POST.
+  serveApp(req: IncomingMessage, res: ServerResponse, ctx: AppContext): Promise<void> {
+    return this.serve(
+      this.createAppServer(ctx, (action) => res.once('finish', action)),
+      req,
+      res
+    )
+  }
+
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const id = authorize(this.tokens, req.url, req.headers.authorization)
-    const spaceId = id === null ? undefined : spaceOf(this.deps.store.get(), id)
+    const spaceId =
+      id === null ? undefined : (this.boundSpaces.get(id) ?? spaceOf(this.deps.store.get(), id))
     if (id === null || !spaceId) {
       res.writeHead(401).end(tEnglish('comms.unauthorized'))
       return
@@ -296,8 +401,19 @@ export class MolylabMcp {
       res.writeHead(405, { Allow: 'POST' }).end(tEnglish('comms.methodNotAllowed'))
       return
     }
-    const ctx = { callerSessionId: id, spaceId, linear: this.linearSessions.has(id) }
-    const server = this.createServer(ctx, (action) => res.once('finish', action))
+    const ctx = {
+      callerSessionId: id,
+      spaceId,
+      ...(this.trackers.get(id) ?? { linear: false, jira: false })
+    }
+    await this.serve(
+      this.createServer(ctx, (action) => res.once('finish', action)),
+      req,
+      res
+    )
+  }
+
+  private async serve(server: Server, req: IncomingMessage, res: ServerResponse): Promise<void> {
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true
@@ -310,6 +426,38 @@ export class MolylabMcp {
     res.once('close', closed)
     await server.connect(transport)
     await transport.handleRequest(req, res)
+  }
+}
+
+async function runMcpOnly(
+  tool: RegisteredMcpOnlyTool,
+  ctx: CallerContext,
+  input: unknown,
+  signal: AbortSignal,
+  afterReply: ((action: () => void) => void) | undefined
+): Promise<CallToolResult> {
+  try {
+    const reply = await tool.run(ctx, input, signal)
+    for (const action of reply.afterReply) afterReply?.(action)
+    return reply.result
+  } catch (error) {
+    return toolResult({ kind: 'failed', text: failureText(error) })
+  }
+}
+
+function listedTool({
+  name,
+  description,
+  schema
+}: {
+  name: string
+  description?: string
+  schema: z.ZodObject
+}): Tool {
+  return {
+    name,
+    description,
+    inputSchema: z.toJSONSchema(schema, { io: 'input' }) as Tool['inputSchema']
   }
 }
 

@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { createElement } from 'react'
+import { act, createElement } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { defaultState } from '../../src/main/store'
 import { BoardMenu } from '../../src/renderer/src/components/BoardMenu'
 import { BoardStorage } from '../../src/renderer/src/components/BoardStorage'
 import { sizeLabel } from '../../src/renderer/src/format'
 import { useMoly } from '../../src/renderer/src/store'
-import { t } from '../../src/renderer/src/strings/t'
+import { plural, t } from '../../src/renderer/src/strings/t'
 import type { StorageAdvice, StorageReport } from '../../src/shared/storage'
 import type { AppState } from '../../src/shared/types'
 import { button, change, click, get, mockMoly, render } from '../fixtures/dom'
@@ -223,37 +223,55 @@ it('keeps automatic cleanup off by default and turns it on with its age and kind
   })
 })
 
-it('shows the last cleanup and what went even after it was turned off', async () => {
+it('lists recent cleanups collapsed and opens each independently even when cleanup is off', async () => {
   const state = defaultState()
-  state.lastCleanup = {
-    at: '2026-11-14T09:00:00.000Z',
-    bytes: 0.5 * GB,
-    items: ['Worktree · Fix login redirect'],
-    more: 0
-  }
+  state.cleanupRuns = [
+    {
+      ageDays: 14,
+      kept: [],
+      at: '2026-11-14T09:00:00.000Z',
+      bytes: 0.5 * GB,
+      items: ['Worktree · Fix login redirect'],
+      more: 0
+    }
+  ]
+  state.cleanupRuns.push({
+    ...state.cleanupRuns[0],
+    at: '2026-11-13T09:00:00.000Z',
+    items: ['Older cleanup item']
+  })
   const { container } = setup(report(), { advice: advice(), state })
   expect(container.textContent).toContain(t('storage.auto.off'))
-  expect(container.textContent).toContain(
-    t('storage.auto.lastFreed', { day: '14 Nov 2026', size: sizeLabel(0.5 * GB) })
-  )
-  await click(button(container, t('storage.auto.show')))
+  expect(container.textContent).toContain(t('storage.auto.freed', { size: sizeLabel(0.5 * GB) }))
+  await click(get(container, 'button[aria-expanded]'))
   expect(container.textContent).toContain('Worktree · Fix login redirect')
+  expect(get(container, 'div[hidden]').hidden).toBe(true)
+  const rows = [...container.querySelectorAll<HTMLButtonElement>('button[aria-expanded]')]
+  expect(rows).toHaveLength(2)
+  expect(rows[0].getAttribute('aria-expanded')).toBe('true')
+  expect(rows[1].textContent).toContain('13 Nov 2026')
+  await click(rows[1])
+  expect(container.textContent).toContain('Older cleanup item')
+  await click(rows[0])
+  expect(get(container, 'div[hidden]').hidden).toBe(true)
 })
 
-it('shows the age, the kinds and the last cleanup with what went', async () => {
+it('shows cleanup settings and includes overflow in a run’s removed count', async () => {
   const state = defaultState()
   state.settings.autoCleanup = { on: true, ageDays: 30, kinds: ['chats'] }
-  state.lastCleanup = {
-    at: '2026-11-14T09:00:00.000Z',
-    bytes: 1.2 * GB,
-    items: ['~/molylab/accounts/codex/a/sessions/old.jsonl'],
-    more: 2
-  }
+  state.cleanupRuns = [
+    {
+      ageDays: 14,
+      kept: [],
+      at: '2026-11-14T09:00:00.000Z',
+      bytes: 1.2 * GB,
+      items: ['~/molylab/accounts/codex/a/sessions/old.jsonl'],
+      more: 2
+    }
+  ]
   const { container, updateSettings } = setup(report(), { advice: advice(), state })
-  expect(container.textContent).toContain(
-    t('storage.auto.lastFreed', { day: '14 Nov 2026', size: sizeLabel(1.2 * GB) })
-  )
-  await click(button(container, t('storage.auto.show')))
+  expect(container.textContent).toContain(t('storage.auto.freed', { size: sizeLabel(1.2 * GB) }))
+  await click(get(container, 'button[aria-expanded]'))
   expect(container.textContent).toContain('~/molylab/accounts/codex/a/sessions/old.jsonl')
   expect(container.textContent).toContain(t('storage.auto.more.many', { count: 2 }))
   await change(get(container, 'select'), '60')
@@ -287,4 +305,127 @@ it('names the deleted items Windows would not recycle, and says nothing when the
   const { container } = setup(report({ stuckDeletes: [held] }))
   expect(container.textContent).toContain(t('storage.stuckDeletes'))
   expect(container.textContent).toContain(held)
+})
+
+it('groups kept items by reason, uses the run age, reports omitted labels and shows refusals', async () => {
+  const state = defaultState()
+  state.settings.autoCleanup.ageDays = 60
+  state.cleanupRuns = [
+    {
+      at: '2026-11-14T09:00:00.000Z',
+      ageDays: 30,
+      bytes: 0,
+      items: [],
+      more: 0,
+      kept: [
+        { kind: 'worktrees', reason: 'unpushed', count: 2, labels: ['Login fix', 'Settings fix'] },
+        {
+          kind: 'chats',
+          reason: 'recent',
+          count: 8,
+          labels: ['Chat 1', 'Chat 2', 'Chat 3', 'Chat 4', 'Chat 5']
+        },
+        {
+          kind: 'packages',
+          reason: 'refused',
+          count: 1,
+          labels: ['Build tools · Permission denied']
+        },
+        ...(
+          ['openSession', 'noPrPolicy', 'noGithub', 'notMerged', 'uncommitted', 'onBoard'] as const
+        ).map((reason) => ({ kind: 'worktrees' as const, reason, count: 1, labels: [reason] }))
+      ]
+    }
+  ]
+  const { container } = setup(report(), { state })
+  const row = get(container, 'button[aria-expanded]')
+  expect(row.getAttribute('aria-expanded')).toBe('false')
+  expect(row.textContent).toContain(plural('storage.auto.removed', 0))
+  expect(row.textContent).toContain(plural('storage.auto.kept', 17))
+  expect(get(container, 'div[hidden]').hidden).toBe(true)
+  await click(row)
+  expect(container.textContent).toContain(
+    t('storage.auto.keptGroup', {
+      items: plural('storage.auto.items.worktrees', 2),
+      reason: t('storage.auto.reason.unpushed')
+    })
+  )
+  expect(container.textContent).toContain('Login fix')
+  expect(container.textContent).toContain('Settings fix')
+  expect(container.textContent).toContain(t('storage.auto.reason.recent', { days: 30 }))
+  expect(container.textContent).not.toContain(t('storage.auto.reason.recent', { days: 60 }))
+  expect(container.textContent).toContain('Chat 5')
+  expect(container.textContent).not.toContain('Chat 6')
+  expect(container.textContent).toContain(plural('storage.auto.more', 3))
+  expect(container.textContent).toContain('Build tools · Permission denied')
+  expect(get(container, 'li[title="Build tools · Permission denied"]').className).toContain(
+    'truncate'
+  )
+  for (const reason of [
+    'openSession',
+    'noPrPolicy',
+    'noGithub',
+    'notMerged',
+    'uncommitted',
+    'onBoard',
+    'refused'
+  ] as const) {
+    expect(container.textContent).toContain(t(`storage.auto.reason.${reason}`))
+  }
+})
+
+it('keeps an opened run open when a newer run arrives', () => {
+  const state = defaultState()
+  const older = {
+    at: '2026-11-14T09:00:00.000Z',
+    ageDays: 14 as const,
+    bytes: GB,
+    items: ['Old worktree'],
+    more: 0,
+    kept: []
+  }
+  state.cleanupRuns = [older]
+  const { container } = setup(report(), { state })
+  act(() => get(container, 'button[aria-expanded]').click())
+  act(() =>
+    useMoly.setState({
+      state: { ...state, cleanupRuns: [{ ...older, at: '2026-11-15T09:00:00.000Z' }, older] }
+    })
+  )
+  const rows = [...container.querySelectorAll('button[aria-expanded]')]
+  expect(rows[0].getAttribute('aria-expanded')).toBe('false')
+  expect(rows[1].getAttribute('aria-expanded')).toBe('true')
+})
+
+it('shows an empty cleanup result when nothing went or stayed', async () => {
+  const state = defaultState()
+  state.cleanupRuns = [
+    { at: '2026-11-14T09:00:00.000Z', ageDays: 14, bytes: 0, items: [], more: 0, kept: [] }
+  ]
+  const { container } = setup(report(), { state })
+  const row = get(container, 'button[aria-expanded]')
+  expect(row.textContent).toContain(t('storage.auto.nothingFreed'))
+  await click(row)
+  expect(get(container, `div[id="${row.getAttribute('aria-controls')}"]`).textContent).toContain(
+    t('storage.auto.nothingFreed')
+  )
+})
+
+it('reports zero bytes freed when zero-byte items were removed', () => {
+  const state = defaultState()
+  state.cleanupRuns = [
+    {
+      at: '2026-11-14T09:00:00.000Z',
+      ageDays: 14,
+      bytes: 0,
+      items: ['Empty chat'],
+      more: 0,
+      kept: []
+    }
+  ]
+  const { container } = setup(report(), { state })
+  const row = get(container, 'button[aria-expanded]')
+  expect(row.textContent).toContain(t('storage.auto.freed', { size: sizeLabel(0) }))
+  expect(row.textContent).toContain(plural('storage.auto.removed', 1))
+  expect(row.textContent).not.toContain(t('storage.auto.nothingFreed'))
 })

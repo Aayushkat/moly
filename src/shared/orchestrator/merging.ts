@@ -1,8 +1,7 @@
 import { t } from '../../renderer/src/strings/t'
 import { byId } from '../by-id'
 import { READY_BRANCH } from './landing'
-import { decidedByTimer } from './questions'
-import { byGoal, doneForDependents } from './queue'
+import { doneForDependents } from './queue'
 import type {
   GoalSource,
   OrchestratorSettings,
@@ -96,69 +95,33 @@ export function unchangedMode(
 }
 
 // A ready task merges only with the author's Accept when autopilot does not merge on its own, no
-// tests checked it, the clock decided one of its questions while nobody answered, or it has
-// nothing to merge and waits for the author to close it.
+// tests checked it, or it has nothing to merge and waits for the author to close it.
 export function waitsForAccept(state: OrchestratorState, task: OrchestratorTask): boolean {
-  return (
-    task.step === 'ready' &&
-    (!mergesOnItsOwn(state.settings) ||
-      task.untested === true ||
-      task.noChangeFound !== undefined ||
-      decidedByTimer(state, task.id))
-  )
+  return acceptReason(state, task) !== null
 }
 
-// Ready tasks free to merge whose dependencies are all done for them, best first, whether or not
+export type AcceptReason = 'noChange' | 'untested' | 'mergeOff'
+
+export function acceptReason(
+  state: OrchestratorState,
+  task: OrchestratorTask
+): AcceptReason | null {
+  if (task.step !== 'ready') return null
+  if (task.noChangeFound !== undefined) return 'noChange'
+  if (task.untested === true) return 'untested'
+  return mergesOnItsOwn(state.settings) ? null : 'mergeOff'
+}
+
+// Ready tasks free to merge whose dependencies are all done for them, whether or not
 // they wait for the author's Accept. One found with nothing to merge is left for the author to close.
 export function unblockedReady(state: OrchestratorState): OrchestratorTask[] {
   const done = doneForDependents(state)
-  return state.tasks
-    .filter(
-      (task) =>
-        mergeable(task) &&
-        task.noChangeFound === undefined &&
-        task.dependsOn.every((id) => done.has(id))
-    )
-    .sort(byGoal(state))
-}
-
-const MERGE_HOLD_MS = 45 * 60_000
-
-// The task whose merge conflicted and so merges next, while its mark lasts and it can still merge
-// on its own.
-export function mergeHold(state: OrchestratorState, now: string): OrchestratorTask | null {
-  const holder = state.tasks.find(({ mergesNextSince }) => mergesNextSince !== undefined)
-  if (holder?.mergesNextSince === undefined || waitsForAccept(state, holder)) return null
-  return Date.parse(now) < holdEnd(holder.mergesNextSince) ? holder : null
-}
-
-// When the hold standing now lapses, so the waiting tasks merge then; null without one.
-export function mergeHoldEnd(state: OrchestratorState, now: string): number | null {
-  const since = mergeHold(state, now)?.mergesNextSince
-  return since === undefined ? null : holdEnd(since)
-}
-
-function holdEnd(since: string): number {
-  return Date.parse(since) + MERGE_HOLD_MS
-}
-
-export interface MergesNow {
-  // Best first.
-  merge: OrchestratorTask[]
-  // The tasks that would merge but wait for the task that merges next.
-  held: { holder: OrchestratorTask; tasks: OrchestratorTask[] } | null
-}
-
-// What merges on its own now; while a task merges next, only it and the tasks it depends on.
-export function readyToMerge(state: OrchestratorState, now: string): MergesNow {
-  const free = unblockedReady(state).filter((task) => !waitsForAccept(state, task))
-  const holder = mergeHold(state, now)
-  if (holder === null) return { merge: free, held: null }
-  const first = withDependencies(state, holder.id)
-  return {
-    merge: free.filter(({ id }) => first.has(id)),
-    held: { holder, tasks: free.filter(({ id }) => !first.has(id)) }
-  }
+  return state.tasks.filter(
+    (task) =>
+      mergeable(task) &&
+      task.noChangeFound === undefined &&
+      task.dependsOn.every((id) => done.has(id))
+  )
 }
 
 export interface UndoFacts {

@@ -35,7 +35,14 @@ import { readLibraryIndex, recordSkillPlacement } from './library-index'
 import { runGit } from './sources/git'
 import { libraryBackup } from './backup'
 import { skillUpdates } from './updates'
-import { siblingTargets, skillTargets, skillTargetId, skillTargetPlace, targetsIn } from './targets'
+import {
+  siblingTargets,
+  skillTargets,
+  skillTargetId,
+  skillTargetPlace,
+  targetsIn,
+  targetsReadIn
+} from './targets'
 import { placeSkill, removeSkill, refreshSkill, cleanSkillStaging } from './placement'
 import { moveLegacyCodexCopies } from './codex-legacy'
 import { addSkills, inspectSkillSource, skillImportFailure } from './import-skills'
@@ -417,9 +424,9 @@ export function placementService(
         )
         return { ...result, skipped: result.skipped + names.length - managed.length }
       }),
-    // Every target of the space, Grok's included.
+    // Every folder the space's agents read skills from, Grok's included.
     placeInSpace: (spaceId, names) =>
-      api.placeSkills(names, targetsIn(targets(), { kind: 'space', spaceId }).map(skillTargetId)),
+      api.placeSkills(names, targetsReadIn(targets(), spaceId).map(skillTargetId)),
     drain: async (): Promise<void> => {
       await pending
     }

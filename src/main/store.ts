@@ -42,6 +42,8 @@ import {
   LID_CLOSED_CHOICES,
   NOTIFICATION_KINDS,
   PERMISSION_POLICIES,
+  SCHEDULE_OUTCOMES,
+  TICKET_PROVIDERS,
   EMPTY_IDENTITY,
   WORK_FIXES,
   WORK_STATES,
@@ -53,20 +55,31 @@ import {
 } from '../shared/types'
 import { t, tEnglish } from '../renderer/src/strings/t'
 import { isRecord } from '../shared/record'
+import { SCHEDULE_TIME, validDays } from '../shared/schedule-time'
 import { byId } from '../shared/by-id'
 import { renameHeld, renameHeldSync } from './busy-file'
 import { codeOf, isHeld } from './errno'
 import { stamped, writtenByNewer } from './written-by'
 import { DEFAULT_STRICT_LINKS } from './strict/strict-lists'
-import { CLEANUP_AGES, FREE_KINDS } from '../shared/storage'
+import {
+  CLEANUP_AGES,
+  FREE_KINDS,
+  KEEP_REASONS,
+  KEPT_LABEL_LIMIT,
+  CLEANUP_RUN_LIMIT,
+  CLEANUP_ITEM_LIMIT,
+  type CleanupRun
+} from '../shared/storage'
 import { APP_LANGUAGE_SETTINGS } from '../shared/app-language'
 import { SUMMARY_LANGUAGES } from '../shared/summary-language'
+import { STOP_KINDS } from '../shared/orchestrator/state'
 
 export const STATE_VERSION = 2
 
 export function defaultState(): AppState {
   return {
     version: STATE_VERSION,
+    offeredClipboardImages: [],
     agentProcesses: [],
     mcpServers: [],
     outsideApps: { enabled: false, connections: [] },
@@ -84,7 +97,8 @@ export function defaultState(): AppState {
         plugins: { disabled: [], enabled: [] },
         strictMode: false,
         configMode: 'shared',
-        ownConfigDir: null
+        ownConfigDir: null,
+        jiraFilter: null
       }
     ],
     projects: [],
@@ -92,6 +106,7 @@ export function defaultState(): AppState {
     sessions: [],
     pendingPrompts: [],
     linearAccounts: [],
+    jiraAccounts: [],
     higgsfieldAccounts: [],
     aiAccounts: [],
     githubAccounts: [],
@@ -110,7 +125,13 @@ export function defaultState(): AppState {
       idleReaperMinutes: 15,
       tasksOnThisMac: 'auto',
       tasksOnThisMacMigrated: true,
-      notifications: { waiting: true, finished: true, limits: true, spawned: true },
+      notifications: {
+        waiting: true,
+        finished: true,
+        limits: true,
+        spawned: true,
+        scheduled: true
+      },
       appearance: 'system',
       expandedPreviousSessions: [],
       sidebarCollapsed: false,
@@ -127,8 +148,9 @@ export function defaultState(): AppState {
     cliVerified: { claude: null, codex: null },
     frontendTurns: [],
     grokUsage: [],
-    lastCleanup: null,
-    agentOffers: {}
+    cleanupRuns: [],
+    agentOffers: {},
+    schedules: []
   }
 }
 
@@ -136,6 +158,7 @@ const LEGACY_SPACE_COLORS = [0, 7, 8, 6, 3, 9] as const
 
 export function normalizeState(raw: unknown): AppState {
   const state = structuredClone(raw) as AppState
+  state.offeredClipboardImages ??= []
   state.outsideApps ??= { enabled: false, connections: [] }
   dropRetiredIntegration(state)
   dropRetiredRoles(state)
@@ -161,6 +184,7 @@ export function normalizeState(raw: unknown): AppState {
     space.strictMode ??= false
     space.configMode ??= 'shared'
     space.ownConfigDir ??= null
+    space.jiraFilter ??= null
     Reflect.deleteProperty(space, 'maxConcurrentAgents')
     Reflect.deleteProperty(space, 'higgsfieldConnected')
     Reflect.deleteProperty(space, 'higgsfieldSignedOut')
@@ -246,6 +270,7 @@ export function normalizeState(raw: unknown): AppState {
   Reflect.deleteProperty(state.settings, 'memoryGuardGb')
   Reflect.deleteProperty(state.settings, 'boardSpaceFilter')
   state.linearAccounts ??= []
+  state.jiraAccounts ??= []
   state.higgsfieldAccounts ??= []
   state.aiAccounts ??= []
   migrateAccountNames(state.aiAccounts)
@@ -265,8 +290,21 @@ export function normalizeState(raw: unknown): AppState {
     if (state.settings.tasksOnThisMac === 6) state.settings.tasksOnThisMac = 'auto'
     state.settings.tasksOnThisMacMigrated = true
   }
-  state.lastCleanup ??= null
+  const lastCleanup: unknown = Reflect.get(state, 'lastCleanup')
+  // Older runs did not record their age; use the saved setting.
+  state.cleanupRuns ??= validLegacyCleanupRun(lastCleanup)
+    ? [{ ...lastCleanup, ageDays: state.settings.autoCleanup.ageDays, kept: [] }]
+    : []
+  Reflect.deleteProperty(state, 'lastCleanup')
+  state.cleanupRuns = state.cleanupRuns.slice(0, CLEANUP_RUN_LIMIT).map((run) => ({
+    ...run,
+    items: run.items.slice(0, CLEANUP_ITEM_LIMIT),
+    more: run.more + Math.max(0, run.items.length - CLEANUP_ITEM_LIMIT),
+    kept: run.kept.map((group) => ({ ...group, labels: group.labels.slice(0, KEPT_LABEL_LIMIT) }))
+  }))
   state.agentOffers ??= {}
+  state.schedules ??= []
+  state.settings.notifications.scheduled ??= true
   state.cliVerified ??= { claude: null, codex: null }
   for (const prompt of state.pendingPrompts) {
     prompt.images ??= []
@@ -362,6 +400,12 @@ export class StateStore {
     const { settings } = this.state
     settings.boardSelected = true
     settings.openedSessions = settings.openedSessions.filter((id) => id !== sessionId)
+    this.queueWrite()
+  }
+
+  // The next load opens the board; the chats stay in openedSessions.
+  selectBoard(): void {
+    this.state.settings.boardSelected = true
     this.queueWrite()
   }
 
@@ -532,6 +576,8 @@ function validWork(work: unknown): boolean {
         isNonNegativeInteger(item['nudges']) &&
         optional(item['importantDeclined'], isNonNegativeInteger) &&
         optional(item['dismissed'], (dismissed) => dismissed === true) &&
+        optional(item['stuckReason'], (reason) => typeof reason === 'string') &&
+        optional(item['stuckKind'], (kind) => oneOf(kind, STOP_KINDS)) &&
         optional(item['forTicket'], (forTicket) => forTicket === true) &&
         rows(item['steps'], ['skill']) &&
         item['steps'].every(
@@ -570,7 +616,7 @@ function validIdentity(value: unknown, overrides = false): boolean {
   return (
     isRecord(value) &&
     (overrides ||
-      ['linearAccountId', 'higgsfieldAccountId'].every((key) =>
+      ['linearAccountId', 'jiraAccountId', 'higgsfieldAccountId'].every((key) =>
         optional(value[key], nullableString)
       )) &&
     ['claudeAccountIds', 'codexAccountIds'].every((key) =>
@@ -634,7 +680,9 @@ function validLocalMergeRecord(value: unknown): boolean {
       value['merge'],
       (merge) =>
         isRecord(merge) &&
-        ['before', 'commit', 'tip'].every((key) => typeof merge[key] === 'string')
+        ['before', 'commit', 'tip'].every((key) => typeof merge[key] === 'string') &&
+        optional(merge['sessionId'], (id) => typeof id === 'string') &&
+        optional(merge['hidden'], (hidden) => typeof hidden === 'boolean')
     ) &&
     optional(value['notNowAt'], (tip) => typeof tip === 'string') &&
     optional(value['triedAt'], (tip) => typeof tip === 'string') &&
@@ -678,13 +726,32 @@ function validAutoCleanup(value: unknown): boolean {
   )
 }
 
-function validCleanupRun(value: unknown): boolean {
+function validLegacyCleanupRun(
+  value: unknown
+): value is Pick<CleanupRun, 'at' | 'bytes' | 'items' | 'more'> {
   return (
     isRecord(value) &&
     typeof value['at'] === 'string' &&
     nonNegativeNumber(value['bytes']) &&
     stringList(value['items']) &&
     nonNegativeNumber(value['more'])
+  )
+}
+
+function validCleanupRun(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    CLEANUP_AGES.some((age) => age === value['ageDays']) &&
+    Array.isArray(value['kept']) &&
+    value['kept'].every(
+      (group: unknown) =>
+        isRecord(group) &&
+        oneOf(group['kind'], FREE_KINDS) &&
+        oneOf(group['reason'], KEEP_REASONS) &&
+        isPositiveInteger(group['count']) &&
+        stringList(group['labels'])
+    ) &&
+    validLegacyCleanupRun(value)
   )
 }
 
@@ -717,7 +784,8 @@ function validSpaceFields(space: Record<string, unknown>): boolean {
     ) &&
     optional(space['strictMode'], (value) => typeof value === 'boolean') &&
     optional(space['configMode'], (value) => oneOf(value, CONFIG_MODES)) &&
-    optional(space['ownConfigDir'], nullableString)
+    optional(space['ownConfigDir'], nullableString) &&
+    optional(space['jiraFilter'], nullableString)
   )
 }
 
@@ -786,6 +854,9 @@ function validAccounts(state: Record<string, unknown>): boolean {
         rows(accounts, ['id', 'label', 'secretRef', 'createdAt']) &&
         accounts.every((account) => nullableString(account['email']))
     ) &&
+    optional(state['jiraAccounts'], (accounts) =>
+      rows(accounts, ['id', 'label', 'site', 'email', 'secretRef', 'createdAt'])
+    ) &&
     optional(
       state['higgsfieldAccounts'],
       (accounts) =>
@@ -846,6 +917,30 @@ function validOutsideApps(value: unknown): boolean {
   )
 }
 
+function validSchedules(value: unknown): boolean {
+  const date = (value: unknown): boolean =>
+    typeof value === 'string' && Number.isFinite(Date.parse(value))
+  return (
+    rows(value, ['taskId', 'agent', 'prompt', 'time']) &&
+    value.every(
+      (schedule) =>
+        oneOf(schedule['agent'], AGENT_KINDS) &&
+        Array.isArray(schedule['days']) &&
+        validDays(schedule['days']) &&
+        SCHEDULE_TIME.test(String(schedule['time'])) &&
+        (schedule['pausedAt'] === null || date(schedule['pausedAt'])) &&
+        (schedule['resumedAt'] === null || date(schedule['resumedAt'])) &&
+        rows(schedule['runs'], ['at', 'outcome']) &&
+        schedule['runs'].every(
+          (run) =>
+            date(run['at']) &&
+            oneOf(run['outcome'], SCHEDULE_OUTCOMES) &&
+            nullableString(run['sessionId'])
+        )
+    )
+  )
+}
+
 export function validStateShape(value: unknown): value is Record<string, unknown> {
   if (!isRecord(value)) return false
   const { spaces, projects, tasks, sessions, pendingPrompts, settings, cliVerified } = value
@@ -884,7 +979,7 @@ export function validStateShape(value: unknown): value is Record<string, unknown
           (ticket) =>
             ticket === null ||
             (isRecord(ticket) &&
-              oneOf(ticket['provider'], ['linear', 'github']) &&
+              oneOf(ticket['provider'], TICKET_PROVIDERS) &&
               ['id', 'title', 'url'].every((key) => typeof ticket[key] === 'string'))
         )
     ) &&
@@ -896,7 +991,9 @@ export function validStateShape(value: unknown): value is Record<string, unknown
     ) &&
     projects.every((project) => optional(project['overrides'], validOverrides)) &&
     validMcpSettings(value) &&
+    optional(value['offeredClipboardImages'], stringList) &&
     optional(value['outsideApps'], validOutsideApps) &&
+    optional(value['schedules'], validSchedules) &&
     optional(
       value['agentProcesses'],
       (processes) =>
@@ -1040,14 +1137,20 @@ export function validStateShape(value: unknown): value is Record<string, unknown
     optional(settings['mergePolicy'], validMergePolicy) &&
     optional(settings['newSessionSkillFlowId'], nullableString) &&
     optional(settings['lidClosed'], (value) => oneOf(value, LID_CLOSED_CHOICES)) &&
-    optional(value['lastCleanup'], (run) => run === null || validCleanupRun(run)) &&
+    optional(value['lastCleanup'], (run) => run === null || validLegacyCleanupRun(run)) &&
+    optional(value['cleanupRuns'], (runs) => Array.isArray(runs) && runs.every(validCleanupRun)) &&
     optional(value['agentOffers'], validAgentOffers) &&
     isPositiveInteger(settings['idleReaperMinutes']) &&
     typeof settings['sidebarCollapsed'] === 'boolean' &&
     oneOf(settings['appearance'], APPEARANCES) &&
     oneOf(settings['keepAwake'], KEEP_AWAKE_MODES) &&
     isRecord(notifications) &&
-    NOTIFICATION_KINDS.every((key) => typeof notifications[key] === 'boolean') &&
+    NOTIFICATION_KINDS.every((key) =>
+      // Files from before scheduled runs lack the key; normalizeState fills it in.
+      key === 'scheduled'
+        ? optional(notifications[key], (value) => typeof value === 'boolean')
+        : typeof notifications[key] === 'boolean'
+    ) &&
     (cliVerified == null || validCliVersions(cliVerified))
   )
 }

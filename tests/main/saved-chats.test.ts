@@ -79,7 +79,9 @@ it.each([
   [{ ...tool, output: 7 }],
   [{ ...tool, media: [{ kind: 'video', url: 'https://foreign.test/a.mp4' }] }],
   [{ kind: 'agent', id: 'a', turnId: 'turn', content: [{ type: 'text' }] }],
-  [{ kind: 'agent', id: 'a', turnId: 'turn', content: [{ type: 'resource', resource: {} }] }]
+  [{ kind: 'agent', id: 'a', turnId: 'turn', content: [{ type: 'resource', resource: {} }] }],
+  [{ ...items[0], folderAccess: { service: 'Camera' } }],
+  [{ ...items[0], folderAccess: { service: 'SystemPolicyDownloadsFolder', stage: 'allowed' } }]
 ])('drops a saved chat whose items the renderer could not read: %j', async (item) => {
   const chats = new SavedChats(directory)
   await chats.save('s', items)
@@ -88,6 +90,28 @@ it.each([
   const log = vi.spyOn(console, 'error').mockImplementation(() => {})
   expect(await chats.load('s')).toEqual([])
   log.mockRestore()
+})
+
+it('keeps folder refusal notices at every stage', async () => {
+  const chats = new SavedChats(directory)
+  const saved: ChatItem[] = [
+    {
+      kind: 'notice',
+      id: 'n',
+      turnId: null,
+      text: 'Saved',
+      folderAccess: { service: 'SystemPolicyDownloadsFolder' }
+    },
+    {
+      kind: 'notice',
+      id: 'm',
+      turnId: null,
+      text: 'Asked again',
+      folderAccess: { service: 'SystemPolicyDesktopFolder', stage: 'askedAgain' }
+    }
+  ]
+  await chats.save('s', saved)
+  expect(await chats.load('s')).toEqual(saved)
 })
 
 it('keeps a well-formed tool item', async () => {
@@ -102,6 +126,22 @@ it('keeps a well-formed tool item', async () => {
   ]
   await chats.save('s', saved as unknown as ChatItem[])
   expect(await chats.load('s')).toEqual(saved)
+})
+
+it.each([
+  undefined,
+  null,
+  'command',
+  [1, false],
+  {
+    server: 'molylab',
+    tool: 'read_session',
+    arguments: { session: 'worker', count: 3 }
+  }
+])('keeps tool input across restart, including legacy rows without input: %j', async (input) => {
+  const saved = [{ ...tool, ...(input === undefined ? {} : { input }) }]
+  await new SavedChats(directory).save('s', saved as ChatItem[])
+  expect(await new SavedChats(directory).load('s')).toEqual(saved)
 })
 
 it('keeps reply timing in the session chat across restart and removes it with that chat', async () => {
@@ -123,4 +163,31 @@ it('keeps reply timing in the session chat across restart and removes it with th
   await reopened.remove('session')
   expect(await reopened.load('session')).toEqual([])
   expect(await readdir(directory)).toEqual([])
+})
+
+it('follows saves and removals in the conversation index without failing on its errors', async () => {
+  const replace = vi.fn<(id: string, saved: readonly ChatItem[]) => void>(() => {
+    throw new Error('disk full')
+  })
+  const remove = vi.fn<(id: string) => void>()
+  const chats = new SavedChats(directory, { replace, remove })
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  expect(await chats.savedAt('s')).toBeNull()
+  await chats.save('s', items)
+  expect(replace).toHaveBeenCalledWith('s', items)
+  expect(log).toHaveBeenCalledWith('Updating the conversation index failed', 'disk full')
+  expect(await chats.savedAt('s')).toBeGreaterThan(0)
+  await chats.remove('s')
+  expect(remove).toHaveBeenCalledWith('s')
+  log.mockRestore()
+})
+
+it('reads a corrupt chat as null and leaves the file in place', async () => {
+  const chats = new SavedChats(directory)
+  await chats.save('s', items)
+  const file = join(directory, (await readdir(directory))[0])
+  await writeFile(file, 'broken')
+  expect(await chats.read('s')).toBeNull()
+  expect(await readFile(file, 'utf8')).toBe('broken')
+  expect(await chats.read('missing')).toEqual([])
 })

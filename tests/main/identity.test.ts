@@ -28,6 +28,7 @@ function fixtures(overrides: Project['overrides'] = {}): { space: Space; project
     codexAccountIds: ['x2', 'x1'],
     grokAccountId: null,
     linearAccountId: null,
+    jiraAccountId: null,
     higgsfieldAccountId: null,
     githubAccountId: 'g1',
     commitName: 'Space',
@@ -66,6 +67,7 @@ describe('identity', () => {
     expect(resolveIdentity(space, project)).toEqual({
       ...project.overrides,
       linearAccountId: null,
+      jiraAccountId: null,
       higgsfieldAccountId: null
     })
     project.overrides = {

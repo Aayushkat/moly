@@ -3,6 +3,7 @@ import type { LaunchPhase } from '../launch'
 
 export type StartPhase =
   | 'chat'
+  | 'launchers'
   | 'env'
   | LaunchPhase
   | 'guard'

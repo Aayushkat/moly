@@ -36,8 +36,7 @@ import {
   turn,
   withWorkHarness,
   withHome,
-  work,
-  worktree
+  work
 } from './work-harness'
 
 withWorkHarness()
@@ -76,16 +75,18 @@ describe('the ready-to-send branch where the project is on GitHub', () => {
     return commit
   }
 
-  it('Accept merges the task into a ready-to-send branch made from GitHub main, and main stays as it was', async () => {
+  it('Accept takes GitHub main into the task and tests it again, then merges it into a ready-to-send branch made from GitHub main; main stays as it was', async () => {
     await readyTask()
     const main = await runGit(env, repo, 'rev-parse', 'HEAD')
     const onGithub = await githubMoves()
     // The project folder has no say in the ready-to-send branch.
     await writeFile(join(repo, 'README.md'), 'edited\n')
-    const tip = await runGit(env, worktree(), 'rev-parse', 'HEAD')
 
     await work.accept('p', task().id)
-    expect(task()).toMatchObject({ step: 'merged' })
+    expect(task().check?.mergeRetest).toEqual({ target: 'origin/main' })
+    await vi.waitFor(() => expect(task().step).toBe('merged'), GIT_STEP)
+    const tip = task().merge?.tip ?? ''
+    expect(await runGit(env, repo, 'rev-parse', `${tip}^2`)).toBe(onGithub)
     expect(task().merge).toEqual({
       branch: 'add-hello',
       target: READY_BRANCH,

@@ -1,26 +1,28 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Menu, MenuItemConstructorOptions } from 'electron'
-import { startTray, trayMenu, trayTooltip } from '../../src/main/tray'
+import { startTray, trayMenu, trayTooltip, type TrayActions } from '../../src/main/tray'
 import { setLanguage } from '../../src/renderer/src/strings/t'
 
 afterEach(() => setLanguage('en'))
 
-function actions(): { open: () => void; openSettings: () => void; quit: () => void } {
-  return { open: vi.fn(), openSettings: vi.fn(), quit: vi.fn() }
+function actions(): TrayActions {
+  return { open: vi.fn(), openSettings: vi.fn(), safeReload: vi.fn(), quit: vi.fn() }
 }
 
-it('the tray menu opens the window, opens Settings and quits', () => {
+it('the tray menu opens the window, opens Settings, reloads safely and quits', () => {
   const act = actions()
   const items = trayMenu(act)
   expect(items.map((item) => item.label ?? item.type)).toEqual([
     'Open Moly Lab',
     'Settings',
+    'Safe Reload',
     'separator',
     'Quit Moly Lab'
   ])
   for (const item of items) if (item.click) Reflect.apply(item.click, undefined, [])
   expect(act.open).toHaveBeenCalledOnce()
   expect(act.openSettings).toHaveBeenCalledOnce()
+  expect(act.safeReload).toHaveBeenCalledOnce()
   expect(act.quit).toHaveBeenCalledOnce()
 })
 
@@ -80,6 +82,7 @@ it('relabels the menu and tooltip in a new language', () => {
   expect(buildMenu.mock.lastCall?.[0].map((item) => item.label ?? item.type)).toEqual([
     'Открыть Moly Lab',
     'Настройки',
+    'Безопасная перезагрузка',
     'separator',
     'Выйти из Moly Lab'
   ])

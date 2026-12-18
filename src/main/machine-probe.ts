@@ -5,6 +5,7 @@ export const MACHINE_SAMPLE_MS = 5000
 
 export interface MachineReads {
   load: () => number
+  busyCores: () => number
   memoryUsedPct: () => Promise<number | null>
 }
 
@@ -51,7 +52,7 @@ export function busyCores(previous: CpuTimes, next: CpuTimes, cores: number): nu
 
 const CPU_READ_MS = 1000
 
-// Windows reports loadavg() as zeros, so its load is the busy cores since the previous reading.
+// Measures busy cores since the previous reading on every platform.
 // The probe and heavy work both read it; a read within a second of the last returns the same value.
 export function cpuLoad(read: () => os.CpuInfo[], now: () => number): () => number {
   let previous: { at: number; times: CpuTimes } | null = null
@@ -64,6 +65,7 @@ export function cpuLoad(read: () => os.CpuInfo[], now: () => number): () => numb
     const cpus = read()
     const times = cpuTimes(cpus)
     if (previous) last = busyCores(previous.times, times, cpus.length) ?? last
+    else last = cpus.length
     previous = { at, times }
     return last
   }
@@ -99,7 +101,11 @@ export class MachineProbe {
     try {
       const memoryUsedPct = await this.deps.memoryUsedPct()
       if (!this.timer) return
-      this.latest = { load: this.deps.load(), memoryUsedPct }
+      this.latest = {
+        load: this.deps.load(),
+        busyCores: this.deps.busyCores(),
+        memoryUsedPct
+      }
       this.deps.sampled(this.latest)
     } finally {
       this.sampling = false

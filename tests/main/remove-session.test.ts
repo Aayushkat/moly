@@ -247,7 +247,7 @@ it('a failure after a delete keeps every record and the mark, refuses opening, p
   expect(() =>
     scopedSession(
       store.get(),
-      { callerSessionId: 's', spaceId: store.get().spaces[0].id, linear: false },
+      { callerSessionId: 's', spaceId: store.get().spaces[0].id, linear: false, jira: false },
       's'
     )
   ).toThrow('Session not found')
@@ -516,7 +516,7 @@ it('a wait on a removed session ends with Session not found', async () => {
   })
   try {
     const waiting = messenger.waitFor(
-      { callerSessionId: 'caller', spaceId: store.get().spaces[0].id, linear: false },
+      { callerSessionId: 'caller', spaceId: store.get().spaces[0].id, linear: false, jira: false },
       { id: 's', timeoutSec: 10 }
     )
     const ended = expect(waiting).rejects.toThrow('Session not found')

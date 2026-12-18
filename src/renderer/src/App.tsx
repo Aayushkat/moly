@@ -16,6 +16,7 @@ import { ResumeNotice } from './components/ResumeNotice'
 import { LidNotice } from './components/LidNotice'
 import { QuitOfferBar } from './components/QuitOffer'
 import { Board } from './components/Board'
+import { ViewBoundary } from './components/ViewBoundary'
 import { NewTaskButton } from './components/NewTaskButton'
 import { PreviewPanel } from './components/PreviewPanel'
 import { SkillFlowPanel } from './components/SkillFlowPanel'
@@ -67,6 +68,7 @@ function AppView(): React.JSX.Element {
   const paletteOpen = useMoly((store) => store.paletteOpen)
   const newTask = useMoly((store) => store.newTask)
   const appError = useMoly((store) => store.appError)
+  const boardView = useMoly((store) => store.boardView)
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -186,7 +188,18 @@ function AppView(): React.JSX.Element {
         <SkillsScreen notices={notices} />
       ) : (
         <>
-          {settingsView ? <SettingsSidebar state={state} /> : <Sidebar state={state} />}
+          {settingsView ? (
+            <SettingsSidebar state={state} />
+          ) : (
+            <ViewBoundary
+              key={rail ? 'rail' : 'full'}
+              title={t('sidebar.failed.title')}
+              body={t('sidebar.failed.body')}
+              compact={rail}
+            >
+              <Sidebar state={state} />
+            </ViewBoundary>
+          )}
           <main className="working-card flex min-h-0 min-w-0 flex-col bg-bg">
             {notices}
             {settingsView ? (
@@ -226,7 +239,13 @@ function AppView(): React.JSX.Element {
                 )}
               </div>
             ) : (
-              <Board state={state} />
+              <ViewBoundary
+                key={`${boardView.page}:${boardView.spaceId}`}
+                title={t('board.failed.title')}
+                body={t('board.failed.body')}
+              >
+                <Board state={state} />
+              </ViewBoundary>
             )}
           </main>
         </>

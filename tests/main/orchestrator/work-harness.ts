@@ -27,7 +27,8 @@ import type {
   ChatItem,
   CreateSessionOptions,
   SessionSkillFlow,
-  TurnEnd
+  TurnEnd,
+  WorkRecheck
 } from '../../../src/shared/types'
 import { fixtureGitEnv, runGit } from '../../fixtures/git'
 import { sessionOf, taskOf } from '../../fixtures/session'
@@ -40,7 +41,13 @@ export let state: AppState
 export let orchestrators: Orchestrators
 export let reported: string[]
 // Runs in queue are given out first, then run for every command after them.
-export let tests: { run: TestRun | Error; queue: TestRun[]; commands: string[][] }
+export let tests: {
+  run: TestRun | Error
+  queue: TestRun[]
+  commands: string[][]
+  priorities: (boolean | undefined)[]
+  hold?: (command: string[], signal: AbortSignal) => Promise<TestRun>
+}
 // The full runs started, by commit, and what the next one gives back.
 export let fullRuns: {
   commits: string[]
@@ -82,7 +89,13 @@ export const archiveSession = vi.fn(async (sessionId: string) => {
 // Accounts at their limit, until the time each resets.
 export let exhausted: Map<string, number>
 // A 10-core Mac, idle until a test loads it.
-export const machine = { load: 0, memoryUsedPct: 0 }
+export const machine = {
+  cores: 10,
+  totalMemory: 32 * 1024 ** 3,
+  load: 0,
+  busyCores: 0,
+  memoryUsedPct: 0
+}
 export let heavyWork: HeavyWork
 export let machineHolds: { projectId: string; hold: MachineHold | null }[]
 export let created: { input: CreateTaskInput; options: CreateSessionOptions }[]
@@ -185,8 +198,10 @@ export function deps(): WorkDeps {
     gitEnv: async () => env,
     testEnv: async () => env,
     commandShell: async () => ({ platform: 'mac', bash: null }),
-    runTests: async (command, { onLine }) => {
+    runTests: async (command, { onLine, lowPriority, signal }) => {
       tests.commands.push(command)
+      tests.priorities.push(lowPriority)
+      if (tests.hold) return tests.hold(command, signal)
       const run = tests.queue.shift() ?? tests.run
       if (run instanceof Error) throw run
       // The output streams line by line, as a real run's does.
@@ -200,8 +215,11 @@ export function deps(): WorkDeps {
       return fullRuns.next(signal, watch)
     },
     report: (message) => reported.push(message),
-    skillFlows: async () => [{ id: 'flow', name: 'Build flow', skills: ['alpha', 'beta'] }],
-    checks: { built, round, testsFixed },
+    skillFlows: async () => [
+      { id: 'flow', name: 'Build flow', skills: ['alpha', 'beta'], kind: 'code' as const },
+      { id: 'plan-flow', name: 'Plan review', skills: ['alpha', 'beta'], kind: 'plan' as const }
+    ],
+    checks: { built, round, testsFixed, resolved },
     pullRequests: async () => null,
     readPulls: () => {},
     notify: () => {},
@@ -242,6 +260,12 @@ export const built = vi.fn(
 )
 
 export const testsFixed = vi.fn<(builderId: string) => void>()
+
+// Opens the check of a conflict resolution as the real checks do: one item, checked.
+export const resolved = vi.fn(
+  async (builderId: string, task: { title: string }, _from: WorkRecheck): Promise<void> =>
+    built(builderId, task)
+)
 
 export const turn = (patch: Partial<TurnEnd> = {}): TurnEnd => ({
   started: true,
@@ -380,12 +404,12 @@ export function withWorkHarness(): void {
   })
 
   beforeEach(async () => {
-    Object.assign(machine, { load: 0, memoryUsedPct: 0 })
-    heavyWork = new HeavyWork(
-      { cores: 10, totalMemory: 32 * 1024 ** 3 },
-      { load: () => machine.load, memoryUsedPct: async () => machine.memoryUsedPct },
-      () => {}
-    )
+    Object.assign(machine, { cores: 10, load: 0, busyCores: 0, memoryUsedPct: 0 })
+    heavyWork = new HeavyWork(machine, {
+      load: () => machine.load,
+      busyCores: () => machine.busyCores,
+      memoryUsedPct: async () => machine.memoryUsedPct
+    })
     machineHolds = []
     vi.clearAllMocks()
     transcriptSnapshot.mockReturnValue([])
@@ -408,7 +432,7 @@ export function withWorkHarness(): void {
     exhausted = new Map()
     created = []
     sessionsCreated = []
-    tests = { run: { passed: true, code: 0, output: '' }, queue: [], commands: [] }
+    tests = { run: { passed: true, code: 0, output: '' }, queue: [], commands: [], priorities: [] }
     fullRuns = { commits: [], setups: [], commands: [], next: async () => ({ kind: 'passed' }) }
     reopenOrchestrators()
     round.mockResolvedValue({ commit: undefined, remarks: [], canRecheck: true })

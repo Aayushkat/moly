@@ -7,6 +7,7 @@ import {
   type SkillsScope,
   type SkillsSnapshot
 } from '../../shared/types'
+import { withFlowKind } from '../../shared/skill-flows'
 import { paths } from '../paths'
 import { listConfigScopes } from '../config/readers'
 import { libraryFolder, readLibraryIndex } from './library-index'
@@ -123,7 +124,7 @@ export async function readSkills(state: AppState): Promise<SkillsSnapshot> {
     skills,
     scopes,
     presets: index.presets ?? [],
-    skillFlows: index.skillFlows ?? [],
+    skillFlows: (index.skillFlows ?? []).map(withFlowKind),
     packs,
     packErrors
   }

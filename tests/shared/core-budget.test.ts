@@ -3,8 +3,7 @@ import {
   admit,
   autoCeiling,
   coreShare,
-  startAuto,
-  stepAuto,
+  testPlaces,
   type Machine
 } from '../../src/shared/core-budget'
 
@@ -12,11 +11,22 @@ const GIB = 1024 ** 3
 const small: Machine = { cores: 4, totalMemory: 8 * GIB }
 const mid: Machine = { cores: 10, totalMemory: 32 * GIB }
 const large: Machine = { cores: 24, totalMemory: 64 * GIB }
-const idle = { load: 0, memoryUsedPct: 40 }
+const idle = { load: 0, busyCores: 0, memoryUsedPct: 40 }
 
-describe('shares and workers', () => {
-  it('scales with the cores and never drops below one', () => {
-    expect([small, mid, large].map((m) => coreShare('testRound', m.cores))).toEqual([2, 5, 12])
+describe('test places and workers', () => {
+  it.each([
+    [1, 1, 1],
+    [2, 1, 1],
+    [4, 1, 3],
+    [8, 2, 3],
+    [10, 3, 3],
+    [14, 4, 3]
+  ])('on %i cores gives %i places and %i workers', (cores, places, workers) => {
+    expect(testPlaces(cores)).toBe(places)
+    expect(coreShare('testRound', cores)).toBe(workers)
+  })
+
+  it('keeps builder and batch shares', () => {
     expect([small, mid, large].map((m) => coreShare('batchRun', m.cores))).toEqual([1, 2, 6])
     expect([small, mid, large].map((m) => coreShare('task', m.cores))).toEqual([1, 1, 1])
     expect(coreShare('batchRun', 2)).toBe(1)
@@ -24,77 +34,43 @@ describe('shares and workers', () => {
 })
 
 describe('admit', () => {
-  it('admits while the busy cores plus the share fit, on every machine', () => {
-    for (const m of [small, mid, large]) {
-      expect(admit('testRound', m, idle, 0)).toBe('admit')
-      expect(admit('testRound', m, { load: m.cores, memoryUsedPct: 40 }, 0)).toBe('load')
+  it.each(['batchRun', 'task'] as const)('admits %s by measured CPU', (kind) => {
+    expect(admit(kind, mid, { ...idle, load: 30 }, 0, 0, 0)).toBe('admit')
+    expect(admit(kind, mid, { ...idle, busyCores: 10 }, 0, 0, 0)).toBe('load')
+    expect(admit(kind, mid, idle, 10, 0, 0)).toBe('load')
+  })
+
+  it.each([1, 2, 4, 8, 10, 14])('admits task tests by places alone on %i cores', (cores) => {
+    const machine = { ...mid, cores }
+    for (const load of [0, 30]) {
+      const reading = { ...idle, load, busyCores: load }
+      expect(admit('testRound', machine, reading, 30, testPlaces(cores) - 1, 0)).toBe('admit')
+      expect(admit('testRound', machine, reading, 0, testPlaces(cores), 0)).toBe('load')
     }
   })
 
-  it('counts reserved shares while the load average still lags', () => {
-    expect(admit('testRound', mid, idle, 5)).toBe('admit')
-    expect(admit('testRound', mid, idle, 6)).toBe('load')
-    expect(admit('testRound', mid, { load: 4, memoryUsedPct: 40 }, 2)).toBe('load')
-    const burst = Array.from({ length: 4 }, () => 'testRound' as const)
-    let reserved = 0
-    const admitted = burst.filter((kind) => {
-      const ok = admit(kind, mid, idle, reserved) === 'admit'
-      if (ok) reserved += coreShare(kind, mid.cores)
-      return ok
-    })
-    expect(admitted).toHaveLength(2)
+  it('holds task tests behind a running full run', () => {
+    expect(admit('testRound', mid, idle, 0, 0, 1)).toBe('load')
   })
 
-  it('waits for memory first', () => {
-    expect(admit('task', large, { load: 0, memoryUsedPct: 95 }, 0)).toBe('memory')
-    expect(admit('task', large, { load: 0, memoryUsedPct: null }, 0)).toBe('admit')
+  it.each(['testRound', 'batchRun', 'task'] as const)('holds %s at full memory first', (kind) => {
+    expect(admit(kind, mid, { ...idle, memoryUsedPct: 95 }, 0, 0, 0)).toBe('memory')
+    expect(admit(kind, mid, { ...idle, memoryUsedPct: 94.9 }, 0, 0, 0)).toBe('admit')
+    expect(admit(kind, mid, { ...idle, memoryUsedPct: null }, 0, 0, 0)).toBe('admit')
   })
 })
 
 describe('auto ceiling', () => {
-  it('follows cores and memory', () => {
-    expect([small, mid, large].map(autoCeiling)).toEqual([2, 6, 14])
-    expect(autoCeiling({ cores: 24, totalMemory: 8 * GIB })).toBe(2)
-    expect(autoCeiling({ cores: 1, totalMemory: 1 * GIB })).toBe(1)
-  })
-
-  it('steps down while load stays over budget, then back up when it drops', () => {
-    let state = startAuto(mid)
-    for (let i = 0; i < 2; i++) state = stepAuto(state, mid, 30)
-    expect(state.ceiling).toBe(6)
-    state = stepAuto(state, mid, 30)
-    expect(state.ceiling).toBe(5)
-    state = { ...state, settling: 0 }
-    state = stepAuto(state, mid, 9)
-    state = stepAuto(state, mid, 30)
-    expect(state.over).toBe(1)
-    for (let i = 0; i < 6; i++) state = stepAuto(state, mid, 2)
-    expect(state.ceiling).toBe(6)
-    for (let i = 0; i < 12; i++) state = stepAuto(state, mid, 2)
-    expect(state.ceiling).toBe(6)
-  })
-
-  it('waits for the load average to show a step before stepping down again', () => {
-    let state = startAuto(large)
-    const ceilings: number[] = []
-    for (let i = 0; i < 40; i++) {
-      state = stepAuto(state, large, 60)
-      ceilings.push(state.ceiling)
+  it.each([
+    [10, 9],
+    [8, 7],
+    [14, 12],
+    [1, 1]
+  ])(
+    'uses 90%% of %i cores, at least one, giving %i tasks regardless of memory',
+    (cores, ceiling) => {
+      for (const memoryGB of [1, 8, 24, 64, 256])
+        expect(autoCeiling({ cores, totalMemory: memoryGB * GIB })).toBe(ceiling)
     }
-    expect(ceilings[2]).toBe(13)
-    expect(ceilings[14]).toBe(13)
-    expect(ceilings[17]).toBe(12)
-  })
-
-  it('never goes below one', () => {
-    let state = startAuto(small)
-    for (let i = 0; i < 200; i++) state = stepAuto(state, small, 40)
-    expect(state.ceiling).toBe(1)
-  })
-
-  it('holds in the dead band', () => {
-    let state = { ...startAuto(mid), ceiling: 4 }
-    for (let i = 0; i < 20; i++) state = stepAuto(state, mid, 9)
-    expect(state.ceiling).toBe(4)
-  })
+  )
 })

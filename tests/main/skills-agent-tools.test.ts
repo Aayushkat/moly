@@ -51,7 +51,12 @@ let tools: SkillAgentTools
 const events: MolyEvent[] = []
 const deliver = vi.fn<(id: string, text: string) => Promise<void>>(async () => {})
 const cardWaiters = new Set<(value: SkillRequest) => void>()
-const ctx: MolylabContext = { callerSessionId: 'session', spaceId: 'own', linear: false }
+const ctx: MolylabContext = {
+  callerSessionId: 'session',
+  spaceId: 'own',
+  linear: false,
+  jira: false
+}
 const env = async (): Promise<NodeJS.ProcessEnv> => ({})
 beforeEach(async () => {
   root = tempRoot('skill-agent')

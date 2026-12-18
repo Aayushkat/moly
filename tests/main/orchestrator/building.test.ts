@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, readlink, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { handOn } from '../../../src/main/agents/hand-on'
 import { builderPrompt } from '../../../src/main/orchestrator/flow'
 import type { TurnEnd } from '../../../src/shared/types'
 import { t } from '../../../src/renderer/src/strings/t'
@@ -169,7 +170,8 @@ it('puts the task aside as stuck when its builder cannot start', async () => {
   expect(task()).toMatchObject({
     step: 'planning',
     status: 'stuck',
-    stuckReason: t('errors.projectFolderMissing', { path: join(root, 'missing') })
+    stuckReason: t('errors.projectFolderMissing', { path: join(root, 'missing') }),
+    stop: { kind: 'other' }
   })
   expect(reported).toEqual([
     t('orchestrator.startFailed', {
@@ -319,7 +321,7 @@ describe("a task's dependencies", () => {
     await runGit(env, worktree(), 'commit', '-am', 'Change lockfile')
     work.onTurnEnd(turn())
     await vi.waitFor(() => expect(task().step).toBe('ready'))
-    expect(tests.commands).toEqual([INSTALL, INSTALL, ['npm', 'test', '--', '--maxWorkers=5']])
+    expect(tests.commands).toEqual([INSTALL, INSTALL, ['npm', 'test', '--', '--maxWorkers=3']])
     expect(notice).toHaveBeenCalledWith('builder', t('orchestrator.setupAgain.lockfile'))
   })
 
@@ -357,7 +359,7 @@ describe("a task's dependencies", () => {
     await runGit(env, worktree(), 'commit', '-am', 'Change lockfile')
     work.onTurnEnd(turn())
     await vi.waitFor(() => expect(task().step).toBe('ready'), GIT_STEP)
-    expect(tests.commands).toEqual([INSTALL, ['npm', 'test', '--', '--maxWorkers=5']])
+    expect(tests.commands).toEqual([INSTALL, ['npm', 'test', '--', '--maxWorkers=3']])
     expect(existsSync(join(worktree(), 'node_modules'))).toBe(false)
     expect(existsSync(join(modules, 'kept.js'))).toBe(true)
   })
@@ -449,6 +451,7 @@ describe("a task's dependencies", () => {
       'builder',
       t('orchestrator.commandNotFound', { output: MISSING.output })
     )
+    expect(task().stop?.kind).toBe('check-could-not-run')
   })
 
   it("installs the task's own packages instead of linking again when a check cannot find a command", async () => {
@@ -524,5 +527,16 @@ describe('a builder whose session cannot start', () => {
     await work.retry('p', task().id)
     expect(task()).toMatchObject({ step: 'building', status: 'running' })
     expect(promptsTo('builder')).toHaveLength(1)
+  })
+
+  it('briefs the session a handover left when the task is retried', async () => {
+    await goal()
+    await work.onTurnEnd(failedStart())
+    state.sessions.push(sessionOf('successor', { taskId: builder().taskId }))
+    handOn(state, 'builder', 'successor')
+    sendPrompt.mockClear()
+    await work.retry('p', task().id)
+    expect(promptsTo('successor')).toHaveLength(1)
+    expect(promptsTo('builder')).toEqual([])
   })
 })

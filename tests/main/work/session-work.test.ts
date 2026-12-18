@@ -15,8 +15,8 @@ vi.mock('../../../src/main/agents/acp-session', async (original) => ({
   AcpSession: (await import('../../fixtures/controlled-agent')).ControlledAgent
 }))
 
-const FLOW = { id: 'flow', name: 'Build flow', skills: ['review', 'audit'] }
-const OWN = { id: 'own', name: 'Own', skills: ['lint'] }
+const FLOW = { id: 'flow', name: 'Build flow', skills: ['review', 'audit'], kind: 'code' as const }
+const OWN = { id: 'own', name: 'Own', skills: ['lint'], kind: 'code' as const }
 let root: string
 let store: StateStore
 let manager: SessionManager

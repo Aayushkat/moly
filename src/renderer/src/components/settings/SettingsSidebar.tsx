@@ -1,11 +1,11 @@
 import {
   ArrowLeft,
   Bell,
-  Bot,
+  Blocks,
   FolderGit2,
   Keyboard,
-  Plug,
-  Monitor,
+  Cable,
+  PanelsTopLeft,
   SlidersHorizontal,
   TriangleAlert,
   UserRound,
@@ -33,9 +33,9 @@ import { SpaceMark } from '../SpaceMark'
 const APP_ICONS: Record<AppPage, LucideIcon> = {
   general: SlidersHorizontal,
   accounts: UserRound,
-  agents: Bot,
-  mcp: Plug,
-  apps: Monitor,
+  agents: Blocks,
+  mcp: Cable,
+  apps: PanelsTopLeft,
   notifications: Bell,
   shortcuts: Keyboard
 }
@@ -81,7 +81,10 @@ export function SettingsSidebar({ state }: { state: AppState }): React.JSX.Eleme
     )
   }
   return (
-    <nav aria-label={t('settings.sidebar')} className="side-panel flex min-h-0 min-w-0 flex-col">
+    <nav
+      aria-label={t('settings.sidebar')}
+      className="settings-nav side-panel flex min-h-0 min-w-0 flex-col"
+    >
       <div className="side-panel-head">
         <button
           type="button"

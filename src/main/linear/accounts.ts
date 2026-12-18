@@ -1,4 +1,3 @@
-import { clearAccountAssignments } from '../../shared/overrides'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { AppState, LinearAccount, Space } from '../../shared/types'
@@ -6,8 +5,8 @@ import { holdsLinearKey, spaceLinearAccount } from '../../shared/linear'
 import { t } from '../../renderer/src/strings/t'
 import { HEADER_SECRET_ACCOUNT, mcpSecretRefs } from '../identity'
 import { removeMcpServer } from '../space-settings'
-import { readSecret, writeSecret, deleteSecret } from '../secrets/owned'
-import type { StateStore } from '../store'
+import { readSecret, writeSecret } from '../secrets/owned'
+import { KeyedAccounts, type KeyedAccountDeps } from '../secrets/keyed-accounts'
 import {
   linearClient,
   LinearKeyRejected,
@@ -29,24 +28,21 @@ function identityError(error: unknown): Error {
   return new Error(t('linear.accounts.failed'))
 }
 
-interface Deps {
+interface Deps extends KeyedAccountDeps {
   report?: (message: string) => void
-  store: StateStore
-  refreshIdentities: () => void
   read?: typeof readSecret
-  write?: typeof writeSecret
-  delete?: typeof deleteSecret
   client?: (key: string) => LinearClient
 }
 
 export class LinearAccounts {
-  private pending: Promise<unknown> = Promise.resolve()
-  constructor(private readonly d: Deps) {}
+  private readonly keyed: KeyedAccounts
 
-  private serial(run: () => Promise<AppState>): Promise<AppState> {
-    const operation = this.pending.then(run)
-    this.pending = operation.catch(() => undefined)
-    return operation
+  constructor(private readonly d: Deps) {
+    this.keyed = new KeyedAccounts(d, 'linearAccounts', {
+      unknown: 'errors.identity.linearAccountUnknown',
+      saveFailed: 'linear.accounts.saveFailed',
+      cleanupFailed: 'linear.accounts.cleanupFailed'
+    })
   }
 
   private async identity(key: string): Promise<Pick<LinearAccount, 'label' | 'email'>> {
@@ -62,60 +58,28 @@ export class LinearAccounts {
   }
 
   add(raw: string): Promise<AppState> {
-    return this.serial(async () => {
+    return this.keyed.serial(async () => {
       const key = linearBearerKey(raw)
       const details = await this.identity(key)
       const id = randomUUID()
       const secretRef = `molylab:linear:${id}`
-      try {
-        await (this.d.write ?? writeSecret)(secretRef, HEADER_SECRET_ACCOUNT, key)
-        this.d.store.update((state) => {
-          state.linearAccounts.push({
-            id,
-            ...details,
-            secretRef,
-            createdAt: new Date().toISOString()
-          })
+      return this.keyed.save(id, secretRef, key, (state) => {
+        state.linearAccounts.push({
+          id,
+          ...details,
+          secretRef,
+          createdAt: new Date().toISOString()
         })
-        await this.d.store.flush()
-      } catch {
-        this.d.store.update((state) => {
-          state.linearAccounts = state.linearAccounts.filter((account) => account.id !== id)
-        })
-        const rollback = await Promise.allSettled([
-          this.d.store.flush(),
-          this.deleteSecrets([secretRef])
-        ])
-        const cleanup = rollback[1]
-        if (cleanup.status === 'fulfilled' && cleanup.value)
-          throw new Error(t('linear.accounts.cleanupFailed'))
-        throw new Error(t('linear.accounts.saveFailed'))
-      }
-      return this.d.store.get()
+      })
     })
   }
 
   remove(id: string): Promise<AppState> {
-    return this.serial(async () => {
-      const account = this.d.store.get().linearAccounts.find((account) => account.id === id)
-      if (!account) throw new Error(t('errors.identity.linearAccountUnknown'))
-      try {
-        await (this.d.delete ?? deleteSecret)(account.secretRef, HEADER_SECRET_ACCOUNT)
-      } catch {
-        throw new Error(t('linear.accounts.cleanupFailed'))
-      }
-      this.d.store.update((state) => {
-        state.linearAccounts = state.linearAccounts.filter((account) => account.id !== id)
-        clearAccountAssignments(state, id)
-      })
-      this.d.refreshIdentities()
-      await this.d.store.flush()
-      return this.d.store.get()
-    })
+    return this.keyed.remove(id)
   }
 
   refreshMetadata(spaceId: string): Promise<AppState> {
-    return this.serial(async () => {
+    return this.keyed.serial(async () => {
       const state = this.d.store.get()
       const account = spaceLinearAccount(state, spaceId)
       if (!account || account.email !== null) return state
@@ -131,20 +95,8 @@ export class LinearAccounts {
     })
   }
 
-  private async deleteSecrets(refs: Iterable<string>): Promise<boolean> {
-    let failed = false
-    for (const ref of refs) {
-      try {
-        await (this.d.delete ?? deleteSecret)(ref, HEADER_SECRET_ACCOUNT)
-      } catch {
-        failed = true
-      }
-    }
-    return failed
-  }
-
   migrate(): Promise<AppState> {
-    return this.serial(async () => {
+    return this.keyed.serial(async () => {
       const state = this.d.store.get()
       const legacy = state.mcpServers.filter(
         (server) => holdsLinearKey(server) || server.name === 'molylab-linear-signin'
@@ -220,7 +172,7 @@ export class LinearAccounts {
         } catch {
           rollbackFailed = true
         }
-        const cleanupFailed = await this.deleteSecrets(written)
+        const cleanupFailed = await this.keyed.deleteSecrets(written)
         if (cleanupFailed) this.d.report?.(t('linear.accounts.cleanupFailed'))
         throw new Error(
           t(rollbackFailed ? 'linear.accounts.saveFailed' : 'linear.accounts.migrationFailed')
@@ -229,7 +181,9 @@ export class LinearAccounts {
       const used = new Set(state.linearAccounts.map(({ secretRef }) => secretRef))
       for (const { service } of state.mcpServers.flatMap(mcpSecretRefs)) used.add(service)
       for (const ref of written) if (!used.has(ref)) retired.add(ref)
-      const cleanupFailed = await this.deleteSecrets([...retired].filter((ref) => !used.has(ref)))
+      const cleanupFailed = await this.keyed.deleteSecrets(
+        [...retired].filter((ref) => !used.has(ref))
+      )
       if (skipped.size)
         this.d.report?.(t('linear.accounts.migrationSkipped', { count: skipped.size }))
       if (cleanupFailed) this.d.report?.(t('linear.accounts.migrationCleanupFailed'))

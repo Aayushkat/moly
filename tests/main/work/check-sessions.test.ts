@@ -7,7 +7,8 @@ import { CheckSessions } from '../../../src/main/work/check-sessions'
 import { MAX_NUDGES } from '../../../src/main/work/nudge-policy'
 import { emptyChecks, markBuilt, reportCheck, startWork } from '../../../src/main/work/work-items'
 import { t } from '../../../src/renderer/src/strings/t'
-import type { CheckerRole, Session, TurnEnd } from '../../../src/shared/types'
+import type { Run } from '../../../src/shared/orchestrator/builders'
+import type { AgentKind, CheckerRole, Session, TurnEnd, WorkItem } from '../../../src/shared/types'
 import { TESTS_ONLY_STEP } from '../../../src/shared/work-step'
 import { SESSION_NAME_MAX_CHARS } from '../../../src/shared/sessions'
 import { sessionOf, taskOf } from '../../fixtures/session'
@@ -36,6 +37,9 @@ const sessions = {
 }
 let continuing = false
 let fixingTests = false
+let whoReviews: Run | null
+let startable: AgentKind[]
+let seeing: Record<string, AgentKind[]>
 let checkers: CheckSessions
 
 function builder(patch: Partial<Session> = {}): Session {
@@ -112,18 +116,30 @@ beforeEach(async () => {
   })
   continuing = false
   fixingTests = false
+  whoReviews = null
+  startable = ['claude', 'codex']
+  seeing = {}
   checkers = new CheckSessions({
     store,
     sessions,
     startOptions: () => ({ accountId: 'acct', skillFlowId: 'flow', startInBackground: true }),
     continuing: () => continuing,
-    fixingTests: () => fixingTests
+    fixingTests: () => fixingTests,
+    whoReviews: () => whoReviews,
+    startableAgents: () => startable,
+    agentsSeeing: async (_projectId, skills) =>
+      new Map(skills.map((skill) => [skill, seeing[skill] ?? startable]))
   })
 })
 afterEach(async () => {
   await store.flush().catch(() => undefined)
   await rm(root, { recursive: true, force: true })
 })
+
+const stuckItem = (): Pick<WorkItem, 'state' | 'stuckReason' | 'stuckKind'> => {
+  const [item] = store.get().sessions.find(({ id }) => id === 'builder')?.work?.items ?? []
+  return { state: item.state, stuckReason: item.stuckReason, stuckKind: item.stuckKind }
+}
 
 const role = (id: string): CheckerRole | undefined =>
   store.get().sessions.find((session) => session.id === id)?.checker
@@ -134,9 +150,11 @@ describe('starting checker sessions', () => {
     expect(sessions.createSession.mock.calls).toEqual(
       ['review', 'audit'].map((step) => [
         'task',
-        'codex',
+        'claude',
         {
           accountId: 'acct',
+          model: null,
+          effort: null,
           skillFlowId: null,
           startInBackground: true,
           spawnedBySessionId: 'builder',
@@ -154,7 +172,7 @@ describe('starting checker sessions', () => {
     )
   })
 
-  it('starts one tests-only checker on the same agent, told to compare the tests', async () => {
+  it('starts one tests-only checker, told to compare the tests', async () => {
     const { work, item } = startWork(undefined, 'builder', FLOW, { title: TITLE })
     store.update((state) => {
       state.sessions = [
@@ -165,7 +183,7 @@ describe('starting checker sessions', () => {
     expect(sessions.createSession.mock.calls).toEqual([
       [
         'task',
-        'codex',
+        'claude',
         expect.objectContaining({
           checker: { chain: 'builder', item: 'W1', step: TESTS_ONLY_STEP, reminders: 0 }
         })
@@ -244,14 +262,70 @@ describe('starting checker sessions', () => {
     expect(sessions.createSession).not.toHaveBeenCalled()
   })
 
-  it('tells the builder session when a check could not start, and goes on with the others', async () => {
+  it('tells the builder session when a check could not start, and stops the item there', async () => {
     sessions.createSession.mockRejectedValueOnce(new Error('No agent'))
     await checkers.start('builder', 'W1')
     expect(sessions.notice).toHaveBeenCalledWith(
       'builder',
       t('work.checker.startFailed', { skill: 'review', title: TITLE, message: 'No agent' })
     )
-    expect(sessions.sendPrompt).toHaveBeenCalledTimes(1)
+    expect(sessions.sendPrompt).not.toHaveBeenCalled()
+    expect(stuckItem()).toEqual({
+      state: 'stuck',
+      stuckReason: t('work.checker.couldNotStart', { message: 'No agent' }),
+      stuckKind: 'other'
+    })
+  })
+
+  it('runs each check on the "Who reviews" agent when it sees the skill, else on Claude', async () => {
+    whoReviews = { agent: 'codex', model: 'gpt-5.5', effort: 'high' }
+    seeing = { review: ['claude'] }
+    await checkers.start('builder', 'W1')
+    expect(
+      sessions.createSession.mock.calls.map(([, agent, options]) => [
+        agent,
+        options.model,
+        options.effort,
+        options.checker.step
+      ])
+    ).toEqual([
+      ['claude', null, null, 'review'],
+      ['codex', 'gpt-5.5', 'high', 'audit']
+    ])
+  })
+
+  it('starts no checker when no agent here sees the skill, and tells the builder which', async () => {
+    startable = ['codex']
+    seeing = { review: [], audit: [] }
+    await checkers.start('builder', 'W1')
+    expect(sessions.createSession).not.toHaveBeenCalled()
+    const message = t('work.checker.noAgentSees', { skill: 'review', agents: 'Codex' })
+    expect(sessions.notice).toHaveBeenCalledWith(
+      'builder',
+      t('work.checker.startFailed', { skill: 'review', title: TITLE, message })
+    )
+    expect(stuckItem()).toEqual({
+      state: 'stuck',
+      stuckReason: t('work.checker.couldNotStart', { message }),
+      stuckKind: 'needs-author'
+    })
+  })
+
+  it('says no agent can start, not which skill is unseen, when the space starts none', async () => {
+    startable = []
+    const { work, item } = startWork(undefined, 'builder', FLOW, { title: TITLE })
+    store.update((state) => {
+      state.sessions = [
+        builder({ work: { ...work, items: [markBuilt(item, emptyChecks(), true)] } })
+      ]
+    })
+    await checkers.start('builder', 'W1')
+    expect(sessions.createSession).not.toHaveBeenCalled()
+    expect(stuckItem()).toEqual({
+      state: 'stuck',
+      stuckReason: t('work.checker.couldNotStart', { message: t('work.checker.noAgentStarts') }),
+      stuckKind: 'needs-author'
+    })
   })
 
   it('removes a checker that was created but could not be given its check', async () => {
@@ -262,6 +336,7 @@ describe('starting checker sessions', () => {
       'builder',
       t('work.checker.startFailed', { skill: 'review', title: TITLE, message: 'Stopped' })
     )
+    expect(stuckItem().state).toBe('stuck')
   })
 })
 
@@ -408,6 +483,11 @@ describe('after a checker turn', () => {
       ['builder', t('work.checker.gaveUp', { skill: 'review', title: TITLE, count: MAX_NUDGES })]
     ])
     expect(sessions.removeAfterTurn).not.toHaveBeenCalled()
+    expect(stuckItem()).toEqual({
+      state: 'stuck',
+      stuckReason: t('work.checker.didNotReport', { count: MAX_NUDGES }),
+      stuckKind: 'check-could-not-run'
+    })
   })
 
   it('leaves a checker be after an error or while Moly moves it on, and ignores other sessions', async () => {

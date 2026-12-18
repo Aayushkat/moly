@@ -1,3 +1,4 @@
+import { molyScriptTool } from '../../../shared/moly-scripts'
 import { Shield } from 'lucide-react'
 import { useEffect } from 'react'
 import { commandOf, pathsOf, pickOptionId } from '../../../shared/permissions'
@@ -43,7 +44,8 @@ export function PermissionCard({
   const always = pickOptionId(request.options, 'allow_always')
   const reject = pickOptionId(request.options, 'reject')
   const alwaysPlain = t(`permission.alwaysAllowPlain.${kind}`)
-  const alwaysLabel = alwaysAllowLabel(kind, request.title)
+  const alwaysTarget = molyScriptTool(request.toolCall ?? {}) ?? request.title
+  const alwaysLabel = alwaysAllowLabel(kind, alwaysTarget)
 
   useEffect(() => {
     if (!shortcuts) return
@@ -108,7 +110,7 @@ export function PermissionCard({
               onClick={() => respond(always)}
             >
               {alwaysPlain}
-              {request.title && <span className="num truncate">{request.title}</span>}
+              {alwaysTarget && <span className="num truncate">{alwaysTarget}</span>}
             </button>
           )}
           <button

@@ -1,7 +1,9 @@
 import { vi, type Mock } from 'vitest'
 
 export function fakeMolylabMcp(): {
-  issueToken: Mock<(sessionId: string, o?: { linear?: boolean }) => { url: string; token: string }>
+  issueToken: Mock<
+    (sessionId: string, o?: { linear?: boolean; jira?: boolean }) => { url: string; token: string }
+  >
   revoke: Mock<(sessionId: string) => void>
 } {
   let issued = 0

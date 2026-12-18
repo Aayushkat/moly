@@ -63,6 +63,11 @@ export function validateIdentity<T extends Partial<SpaceIdentity>>(
   )
     throw new Error(t('errors.identity.linearAccountUnknown'))
   if (
+    identity.jiraAccountId != null &&
+    !state.jiraAccounts.some((account) => account.id === identity.jiraAccountId)
+  )
+    throw new Error(t('errors.identity.jiraAccountUnknown'))
+  if (
     identity.higgsfieldAccountId != null &&
     !state.higgsfieldAccounts.some((account) => account.id === identity.higgsfieldAccountId)
   )

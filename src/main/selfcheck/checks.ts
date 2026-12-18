@@ -20,13 +20,14 @@ import { cliName } from '../accounts/sign-in'
 import { isIsolatedSpace } from '../accounts/space-accounts'
 import { messageOf } from '../../shared/errors'
 import { selectByCategory } from '../../shared/config-options'
-import type {
-  AgentKind,
-  AppState,
-  ChatItem,
-  PluginOverlay,
-  SelfCheckResult,
-  Space
+import {
+  HAS_DEFAULT_LOGIN,
+  type AgentKind,
+  type AppState,
+  type ChatItem,
+  type PluginOverlay,
+  type SelfCheckResult,
+  type Space
 } from '../../shared/types'
 import { pickOptionId } from '../../shared/permissions'
 import { agentName } from '../../renderer/src/format'
@@ -41,6 +42,7 @@ import {
   buildSessionLaunch,
   claudeOptions,
   prepareSessionLaunch,
+  type LaunchDeps,
   type SessionLaunch
 } from '../launch'
 import { resolveShellEnv } from '../agents/shell-path'
@@ -55,6 +57,7 @@ export interface SelfCheckContext {
   state: () => AppState
   signal?: AbortSignal
   tmpRoot: string
+  molylabMcp?: LaunchDeps['molylabMcp']
 }
 
 export type CheckOutcome = Omit<SelfCheckResult, 'id'>
@@ -74,6 +77,7 @@ const LIST_AGENTS_PROMPT =
 const IDENTITY_PROMPT =
   'Run this shell command and reply with its output only: ' +
   'echo "$CLAUDE_CONFIG_DIR"; gh api user --jq .login; git var GIT_AUTHOR_IDENT'
+const MOLY_PROMPT = 'Run this shell command and reply with its output only: moly overview --json'
 
 interface LiveSession {
   acp: AcpSession
@@ -258,17 +262,20 @@ async function withCli(
   return result.value
 }
 
-// A Claude session of the space that exists only in a copy of the state, with a temp repo as its
+// A session of the space that exists only in a copy of the state, with a temp repo as its
 // worktree, launched by the same prepare and build as the space's real sessions.
 async function spaceLaunch(
   state: AppState,
   space: Space,
+  agent: AgentKind,
   accountId: string | null,
-  cwd: string
+  cwd: string,
+  molylabMcp?: LaunchDeps['molylabMcp']
 ): Promise<SessionLaunch> {
   const draft = structuredClone(state)
   const now = new Date().toISOString()
-  const projectId = randomUUID()
+  // Fixed, so Grok's sandbox file keeps one probe profile instead of one per run.
+  const projectId = 'selfcheck'
   const taskId = randomUUID()
   const sessionId = randomUUID()
   draft.projects.push({
@@ -299,7 +306,7 @@ async function spaceLaunch(
     supersededBy: null,
     handoverFile: null,
     taskId,
-    agent: 'claude',
+    agent,
     accountId,
     acpSessionId: null,
     hasRunTurn: false,
@@ -325,11 +332,31 @@ async function spaceLaunch(
   })
   const inputs = await prepareSessionLaunch(draft, sessionId, {
     baseEnv: await resolveShellEnv(),
-    // The app's sessions may be using the account folder, so the check never writes to it.
-    provision: async () => {}
+    // The app's sessions may be using the account folder, so the check never provisions it; a Grok
+    // probe still writes its one sandbox profile there, without which Grok refuses to start.
+    provision: async () => {},
+    molylabMcp
   })
   return buildSessionLaunch(draft, sessionId, inputs)
 }
+
+// The setup for open: a session of the space, launched as the space's real sessions are.
+const spaceSetup =
+  (
+    state: AppState,
+    space: Space,
+    agent: AgentKind,
+    accountId: string | null,
+    molylabMcp?: LaunchDeps['molylabMcp']
+  ) =>
+  async (cwd: string): Promise<SessionSetup> => {
+    const launch = await spaceLaunch(state, space, agent, accountId, cwd, molylabMcp)
+    return {
+      meta: agent === 'claude' ? claudeSessionMeta(launch.claudeOptions) : undefined,
+      baseEnv: launch.env,
+      mcpServers: launch.mcpServers
+    }
+  }
 
 const sendPrompt = (nonce: string, receiver: LiveSession): string =>
   `Use ListAgents to find the session whose working directory is ${JSON.stringify(receiver.cwd)} ` +
@@ -407,7 +434,7 @@ const peerRefused: SelfCheck = {
       if (other) {
         const accountId = pickAccountId(other.identity, 'claude')
         const crossSender = await open('claude', 'cross', async (cwd) => ({
-          baseEnv: (await spaceLaunch(state, other, accountId, cwd)).env
+          baseEnv: (await spaceLaunch(state, other, 'claude', accountId, cwd)).env
         }))
         outcomes.push(await probePeers(crossSender, control, moly, crossSpaceVerdict))
       } else outcomes.push(crossSpaceVerdict(null))
@@ -455,14 +482,11 @@ const identityEnv: SelfCheck = {
       const misses = (
         await Promise.all(
           spaces.map(async ({ space, account }) => {
-            const session = await open('claude', 'identity', async (cwd) => {
-              const launch = await spaceLaunch(state, space, account.id, cwd)
-              return {
-                meta: claudeSessionMeta(launch.claudeOptions),
-                baseEnv: launch.env,
-                mcpServers: launch.mcpServers
-              }
-            })
+            const session = await open(
+              'claude',
+              'identity',
+              spaceSetup(state, space, 'claude', account.id)
+            )
             await session.acp.prompt(IDENTITY_PROMPT)
             const output = JSON.stringify(session.updates)
             return expectedIdentity(state, space, account.configDir)
@@ -569,14 +593,11 @@ const limitEvent: SelfCheck = {
         else targets.set(null, space)
       }
       for (const [accountId, space] of targets) {
-        const session = await open('claude', 'limit-event', async (cwd) => {
-          const launch = await spaceLaunch(state, space, accountId, cwd)
-          return {
-            meta: claudeSessionMeta(launch.claudeOptions),
-            baseEnv: launch.env,
-            mcpServers: launch.mcpServers
-          }
-        })
+        const session = await open(
+          'claude',
+          'limit-event',
+          spaceSetup(state, space, 'claude', accountId)
+        )
         await session.acp.prompt(WARM_UP_PROMPT)
         await waitForLimitEvent(
           session,
@@ -712,6 +733,76 @@ const sessionRemoval: SelfCheck = {
     )
 }
 
+// Only Moly's answer carries the space's id, and only a shell call's output counts: the probe also
+// has Moly's MCP, whose overview tool would name the space without the command.
+export function molyVerdict(updates: SessionUpdate[], space: Space, kind: AgentKind): CheckOutcome {
+  const calls = updates.filter(
+    (update) => update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update'
+  )
+  // Not every adapter tags its shell tool as execute; a command in the input marks it too.
+  const isShell = ({ kind, rawInput }: (typeof calls)[number]): boolean =>
+    kind === 'execute' ||
+    (typeof rawInput === 'object' && rawInput !== null && 'command' in rawInput)
+  const shell = new Set(calls.flatMap((call) => (isShell(call) ? [call.toolCallId] : [])))
+  const output = JSON.stringify(calls.filter(({ toolCallId }) => shell.has(toolCallId)))
+  const vars = { bin: agentName(kind), space: space.name }
+  return output.includes(space.id)
+    ? { ok: true, detail: t('selfcheck.molyAnswered', vars) }
+    : { ok: false, detail: t('selfcheck.molyNoSpace', vars) }
+}
+
+// A space this agent can run in: its own account, else the default login where one is allowed.
+function probeTarget(
+  state: AppState,
+  kind: AgentKind
+): { space: Space; accountId: string | null } | null {
+  for (const space of state.spaces) {
+    const accountId = pickAccountId(space.identity, kind)
+    if (accountId !== null) return { space, accountId }
+    if (HAS_DEFAULT_LOGIN[kind] && !isIsolatedSpace(space)) return { space, accountId: null }
+  }
+  return null
+}
+
+const molyAnswers = (kind: AgentKind): SelfCheck => ({
+  id: `moly-answers-${kind}`,
+  run: (ctx) =>
+    withCli(kind, ctx, async (open, signal) => {
+      const bin = agentName(kind)
+      const { molylabMcp } = ctx
+      if (!molylabMcp) return { ok: false, detail: t('selfcheck.molyNoServer', { bin }) }
+      const state = ctx.state()
+      const target = probeTarget(state, kind)
+      if (!target) return { ok: true, detail: t('selfcheck.molyNoAccount', { bin }) }
+      const { space, accountId } = target
+      const issued: string[] = []
+      const revokeAll = (): void => {
+        for (const sessionId of issued.splice(0)) molylabMcp.revoke(sessionId)
+      }
+      // The check's end aborts the signal, a timeout included, before the prompt below settles.
+      signal.addEventListener('abort', revokeAll, { once: true })
+      // The probe session is only in the check's copy of the state, so Moly learns its space here.
+      const bound: LaunchDeps['molylabMcp'] = {
+        issueToken: (sessionId, o) => {
+          issued.push(sessionId)
+          return molylabMcp.issueToken(sessionId, { ...o, spaceId: space.id })
+        },
+        revoke: (sessionId) => molylabMcp.revoke(sessionId)
+      }
+      try {
+        const session = await open(
+          kind,
+          `moly-${kind}`,
+          spaceSetup(state, space, kind, accountId, bound)
+        )
+        await session.acp.prompt(MOLY_PROMPT)
+        return molyVerdict(session.updates, space, kind)
+      } finally {
+        revokeAll()
+      }
+    })
+})
+
 export const SELF_CHECKS: SelfCheck[] = [
   sessionRemoval,
   peerRefused,
@@ -719,5 +810,8 @@ export const SELF_CHECKS: SelfCheck[] = [
   configOptionsPresent,
   identityEnv,
   limitEvent,
-  signInPrompt
+  signInPrompt,
+  molyAnswers('claude'),
+  molyAnswers('grok'),
+  molyAnswers('codex')
 ]

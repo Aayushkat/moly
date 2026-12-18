@@ -42,7 +42,7 @@ test('after a work item finishes, its skills appear in the Skill flows table', a
 
     await page.getByRole('button', { name: 'Skills', exact: true }).click()
     const panel = page.getByRole('navigation', { name: t('skills.sidebar'), exact: true })
-    await panel.getByRole('button', { name: 'Build flow', exact: true }).click()
+    await panel.getByRole('button', { name: t('skillFlows.title'), exact: true }).click()
     const table = page.getByRole('table').filter({ hasText: t('skillFlows.usage.items') })
     await expect(table.getByRole('row', { name: /^alpha 1 1 100%/ })).toBeVisible()
     await expect(table.getByRole('row', { name: /^beta 1 0/ })).toBeVisible()

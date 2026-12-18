@@ -22,8 +22,24 @@ const mocks = vi.hoisted(() => ({
   del: vi.fn<(service: string, account: string) => Promise<void>>(),
   plugins: vi.fn(async () => [{ id: 'one', enabledInBase: true }]),
   configMode: vi.fn(),
-  scopeSkills: vi.fn(async () => ({ changed: 1, skipped: 0, kept: 0, failed: [] }))
+  scopeSkills: vi.fn(async () => ({ changed: 1, skipped: 0, kept: 0, failed: [] })),
+  flows: vi.fn(async () => [{ id: 'flow', name: 'Build', skills: [], kind: 'code' }]),
+  commandCounts: vi.fn(() => [
+    {
+      command: 'overview',
+      plain: 1,
+      orchestrator: 2,
+      planner: 3,
+      checker: 4,
+      errors: 5,
+      refusals: 6,
+      toolUnavailable: 7
+    }
+  ]),
+  changeSettings: vi.fn(async () => {}),
+  deleteSkillFlow: vi.fn(async () => {})
 }))
+vi.mock('../../src/main/skills/skill-flows', () => ({ readSkillFlows: mocks.flows }))
 vi.mock('../../src/main/space-isolation', async (original) => ({
   ...(await original<object>()),
   setConfigMode: mocks.configMode
@@ -96,9 +112,22 @@ function setup(): {
   const softRestart = vi.fn(async () => {})
   registerIpc({
     softRestart,
+    commandStats: { today: mocks.commandCounts },
     installedVersion: () => true,
     readyUpdateTasks: () => null,
-    skills: { api: { deleteSkillFlow: async () => {} }, setScopeSkills: mocks.scopeSkills },
+    skills: {
+      api: { saveSkillFlow: async () => {}, deleteSkillFlow: mocks.deleteSkillFlow },
+      setScopeSkills: mocks.scopeSkills
+    },
+    orchestrators: {
+      all: () => [
+        { projectId: 'p', settings: { planChecks: 'Build', taskChecks: 'Other' } },
+        { projectId: 'q', settings: { planChecks: null, taskChecks: 'Build' } },
+        { projectId: 'none', settings: { planChecks: null, taskChecks: null } },
+        { projectId: 'old', readOnly: true, settings: { planChecks: null, taskChecks: 'Build' } }
+      ]
+    },
+    orchestratorWork: { changeSettings: mocks.changeSettings },
     linearAccounts: new LinearAccounts({ store, refreshIdentities }),
     store,
     mcp: new McpChanges({ store, refreshIdentities }),
@@ -525,7 +554,7 @@ it.each(['space', 'project'] as const)(
     const id = scope === 'space' ? spaceId : 'p'
     const identity = { ...EMPTY_IDENTITY }
     if (scope === 'project')
-      for (const field of ['linearAccountId', 'higgsfieldAccountId'])
+      for (const field of ['linearAccountId', 'jiraAccountId', 'higgsfieldAccountId'])
         Reflect.deleteProperty(identity, field)
     vi.mocked(homedir).mockReturnValueOnce(home)
     await call(method, id, { ...identity, sshKeyPath: '~/key' })
@@ -551,6 +580,38 @@ it('deleting the flow chosen for new sessions clears the choice; deleting anothe
   expect(store.get().settings.newSessionSkillFlowId).toBe('flow')
   await call('deleteSkillFlow', 'flow')
   expect(store.get().settings.newSessionSkillFlowId).toBeNull()
+})
+
+it('deleting a flow sets the orchestrator checks that named it back to None', async () => {
+  const { call } = setup()
+  await call('deleteSkillFlow', 'flow')
+  expect(mocks.changeSettings.mock.calls).toEqual([
+    ['p', { planChecks: null }],
+    ['q', { taskChecks: null }]
+  ])
+  await call('deleteSkillFlow', 'other')
+  expect(mocks.changeSettings).toHaveBeenCalledTimes(2)
+})
+
+it('renaming a flow points the orchestrator checks at the new name; saving it unrenamed changes none', async () => {
+  const { call } = setup()
+  await call('saveSkillFlow', { id: 'flow', name: 'Build', skills: [] })
+  expect(mocks.changeSettings).not.toHaveBeenCalled()
+  await call('saveSkillFlow', { id: 'flow', name: ' Ship ', skills: [], kind: 'plan' })
+  expect(mocks.changeSettings.mock.calls).toEqual([
+    ['p', { planChecks: 'Ship' }],
+    ['q', { taskChecks: 'Ship' }]
+  ])
+  await call('saveSkillFlow', { id: 'new', name: 'Fresh', skills: [] })
+  expect(mocks.changeSettings).toHaveBeenCalledTimes(2)
+})
+
+it('a project whose checks cannot change does not stop the others, and the preset stays', async () => {
+  const { call } = setup()
+  mocks.changeSettings.mockRejectedValueOnce(new Error('board is busy'))
+  await expect(call('deleteSkillFlow', 'flow')).rejects.toThrow('board is busy')
+  expect(mocks.changeSettings).toHaveBeenCalledTimes(2)
+  expect(mocks.deleteSkillFlow).not.toHaveBeenCalled()
 })
 
 it('saves the default merge policy and flow for new sessions and refuses per-space ones or agent cap', async () => {
@@ -638,7 +699,8 @@ it('merges partial switching and notification edits against current settings', a
     waiting: false,
     finished: false,
     limits: true,
-    spawned: true
+    spawned: true,
+    scheduled: true
   })
   for (const switching of [
     { thresholdPct: 101 },
@@ -807,4 +869,10 @@ it('serializes outside-app switch changes when persistence fails', async () => {
   }
   await call('setOutsideAppsEnabled', false)
   expect(store.get().outsideApps.enabled).toBe(false)
+})
+
+it('reads today’s command counts through the validated renderer IPC', async () => {
+  const { call } = setup()
+  expect(await call('readCommandCounts')).toEqual(mocks.commandCounts())
+  await expect(call('readCommandCounts', '2026-12-09')).rejects.toThrow()
 })

@@ -180,10 +180,20 @@ it('opens Accounts and starts signing in a new account of that agent', async () 
   })
 })
 
-it('saves the Grok, GitHub, Linear and Higgsfield choice on change, and None clears it', async () => {
+it('saves the Grok, GitHub, Linear, Jira and Higgsfield choice on change, and None clears it', async () => {
   const state = accountsState()
   state.linearAccounts = [
     { id: 'linear', label: 'Work', email: 'operator@example.test', secretRef: 'ref', createdAt: '' }
+  ]
+  state.jiraAccounts = [
+    {
+      id: 'jira',
+      label: 'team.atlassian.net',
+      site: 'https://team.atlassian.net',
+      email: 'operator@example.test',
+      secretRef: 'ref',
+      createdAt: ''
+    }
   ]
   state.higgsfieldAccounts = [
     { id: 'higgsfield', label: 'artist@example.test', signedOut: false, createdAt: '' }
@@ -194,10 +204,16 @@ it('saves the Grok, GitHub, Linear and Higgsfield choice on change, and None cle
   expect(
     [...picker(t('spaceAccounts.linear')).options].map((option) => option.textContent)
   ).toEqual([t('linear.none'), 'Work · operator@example.test'])
+  expect([...picker(t('spaceAccounts.jira')).options].map((option) => option.textContent)).toEqual([
+    t('jira.none'),
+    'team.atlassian.net · operator@example.test'
+  ])
   await change(picker(t('spaceAccounts.linear')), 'linear')
+  await change(picker(t('spaceAccounts.jira')), 'jira')
   await change(picker(t('spaceAccounts.higgsfield')), 'higgsfield')
   expect(space.current().spaces[0].identity).toMatchObject({
     linearAccountId: 'linear',
+    jiraAccountId: 'jira',
     higgsfieldAccountId: 'higgsfield',
     claudeAccountIds: ['work', 'manager']
   })

@@ -15,20 +15,23 @@ import { APP_BUNDLE, APP_EXECUTABLE } from './app-bundle'
 
 // Names the file the app writes once its window is shown, then quits; set only for a start check.
 export const START_CHECK_ENV = 'MOLY_START_CHECK'
-// Where the project's package script leaves the signed app.
+// Where the project's package:like script leaves the signed app.
 const PACKAGED = join('dist', 'mac-arm64', APP_BUNDLE)
 const START_CHECK_MS = 2 * 60_000
 
-// Packages the commit in a temporary copy, puts the app into the folder `into` and starts it once to
-// check it opens its window. A stop rejects with the signal's reason.
-export function prepareUpdate(o: {
+export interface UpdateJob {
   repoPath: string
   commit: string
   setupCommand: string | null
   env: NodeJS.ProcessEnv
   signal: AbortSignal
   into: string
-}): Promise<Preparation> {
+}
+
+// Packages the commit in a temporary copy, signed the way the running app is, puts the app into the
+// folder `into` and starts it once to check it opens its window. A stop rejects with the signal's
+// reason.
+export function prepareUpdate(o: UpdateJob & { runningApp: string }): Promise<Preparation> {
   const copy = {
     ...o,
     prefix: 'moly-update-',
@@ -44,11 +47,16 @@ export function prepareUpdate(o: {
     // No Git Bash is looked up: the updater runs on macOS only, and elsewhere setup fails saying it is missing.
     const setup = await runSetup({ ...o, worktree, shell: { platform, bash: null } })
     if (!setup.passed) return failed('setup', setup.output)
-    const packaged = await runProjectTests(['npm', 'run', 'package'], {
+    // A Developer ID release is packaged with the same certificate, or not at all: the script's last
+    // line then says what this Mac lacks, and becomes the detail shown on the board.
+    const packaged = await runProjectTests(['npm', 'run', 'package:like', '--', o.runningApp], {
       cwd: worktree,
       env: o.env,
       signal: o.signal
     })
+    // A run that never ends is most likely codesign waiting at a keychain prompt nobody saw.
+    if (!packaged.passed && packaged.code === null)
+      return failed('package', t('orchestrator.update.packageTimedOut'))
     if (!packaged.passed) return failed('package', packaged.output)
     const built = join(worktree, PACKAGED)
     if (!existsSync(built))

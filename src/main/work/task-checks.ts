@@ -107,6 +107,18 @@ export class TaskChecks {
       if (item.state === 'checking') await this.d.checkers.start(builderId, item.id)
   }
 
+  // The builder resolved a conflict: what it opened for it is done, and the checks look only at the
+  // resolution, from, where the flow sees changes apart; otherwise they run in full.
+  async resolved(
+    builderId: string,
+    task: { title: string; ticket?: string },
+    from: WorkRecheck
+  ): Promise<void> {
+    this.testsFixed(builderId)
+    const flow = this.d.store.read((state) => flowSession(state, builderId)?.session.skillFlow)
+    await this.built(builderId, task, flow && canRecheck(flow) ? from : 'full')
+  }
+
   // The builder fixed failed tests, which only the tests check again: what it opened for the fix is
   // done without checks, and not counted in the skill totals since no check ran on it.
   testsFixed(builderId: string): void {
@@ -121,5 +133,7 @@ export class TaskChecks {
 function reopened(item: WorkItem): WorkItem {
   const next: WorkItem = { ...item, state: 'checking', nudges: 0 }
   delete next.dismissed
+  delete next.stuckReason
+  delete next.stuckKind
   return next
 }

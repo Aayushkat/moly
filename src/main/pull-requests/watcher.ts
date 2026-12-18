@@ -1,6 +1,7 @@
 import {
   NO_PULL_REQUESTS,
   type PullRequestsView,
+  type PullsSnapshot,
   type RepositoryPulls
 } from '../../shared/pull-requests'
 import type { AppState, Project } from '../../shared/types'
@@ -54,6 +55,11 @@ export class PullRequestWatcher {
 
   start(): void {
     for (const id of this.projectsWithWorktrees()) void this.read(id)
+  }
+
+  current(): PullsSnapshot {
+    const read = [...this.repositories].filter(([, { readAt }]) => readAt > 0).map(([id]) => id)
+    return { view: this.view, read: new Set(read) }
   }
 
   publish(): void {

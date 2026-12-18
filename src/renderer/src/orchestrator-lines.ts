@@ -121,6 +121,13 @@ function textsOf(event: OrchestratorEvent, title: Titles, now: Date): string[] {
           target: event.target
         })
       ]
+    case 'task-updated-for-merge':
+      return [
+        t('orchestrator.line.updatedForMerge', {
+          title: title.task(event.taskId),
+          target: event.target
+        })
+      ]
     case 'merge-undone':
       return [
         t(`orchestrator.line.undone.${event.how}`, {
@@ -200,6 +207,10 @@ function textsOf(event: OrchestratorEvent, title: Titles, now: Date): string[] {
     }
     case 'task-retried':
       return [t('orchestrator.line.retried', { title: title.task(event.taskId) })]
+    case 'task-auto-retried':
+      return [
+        t(`orchestrator.line.autoRetried.${event.cause}`, { title: title.task(event.taskId) })
+      ]
     case 'task-updated-from-main':
       return [
         t(`orchestrator.line.${event.conflict ? 'updatedConflict' : 'updated'}`, {

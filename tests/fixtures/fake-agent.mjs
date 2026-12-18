@@ -210,15 +210,17 @@ const ticketTitle = (text) => text.match(/^\S+: (.+)\nhttps?:\/\//)?.[1]
 // submit_plan refuses a longer title.
 const MAX_TITLE_CHARS = 120
 
-// One task per line, each after the one before, titled by the line cut to the longest title; a line
-// with [N] has complexity N, and what follows [N] is its approach. A ticket to read is one task
-// titled by the ticket.
+// One task per line, each after the one before unless the line starts with "& ", titled by the line
+// cut to the longest title; a line with [N] has complexity N, and what follows [N] is its approach.
+// A ticket to read is one task titled by the ticket.
 function fakePlan(goal) {
   const tasks = (ticketTitle(goal) ?? goal)
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
-    .map((line, index) => {
+    .map((written, index) => {
+      const parallel = written.startsWith('& ')
+      const line = parallel ? written.slice(2) : written
       const sized = line.match(/^(.*?)\s*\[(\d+)\](?:\s+(.+))?$/)
       const title = (sized ? sized[1] : line).slice(0, MAX_TITLE_CHARS)
       return {
@@ -228,7 +230,7 @@ function fakePlan(goal) {
         approach: sized?.[3] ?? 'Plainly',
         risks: [],
         complexity: sized ? Number(sized[2]) : 3,
-        after: index === 0 ? [] : [`t${index}`]
+        after: index === 0 || parallel ? [] : [`t${index}`]
       }
     })
   return {
@@ -566,6 +568,33 @@ async function prompt({ sessionId, prompt: blocks }) {
       })
       if (turn.cancelled) return { stopReason: 'cancelled' }
       say(sessionId, outcome.outcome === 'selected' ? outcome.optionId : 'cancelled')
+      break
+    }
+    case 'CLAUDE_WAIT': {
+      const toolCallId = randomUUID()
+      const title = 'mcp__molylab__wait_for_session'
+      const rawInput = { id: args[0], timeoutSec: Number(args[1]) }
+      update(sessionId, {
+        sessionUpdate: 'tool_call',
+        toolCallId,
+        title,
+        kind: 'other',
+        status: 'in_progress',
+        rawInput,
+        _meta: { claudeCode: { toolName: title } }
+      })
+      const failed = rawInput.timeoutSec * 1000 > Number(process.env.MCP_TOOL_TIMEOUT ?? 60_000)
+      const result = failed
+        ? '```\nThe operation timed out.\n```'
+        : await molylabTool(session, 'wait_for_session', rawInput)
+      update(sessionId, {
+        sessionUpdate: 'tool_call_update',
+        toolCallId,
+        status: failed ? 'failed' : 'completed',
+        rawOutput: result,
+        content: [{ type: 'content', content: { type: 'text', text: result } }]
+      })
+      say(sessionId, result)
       break
     }
     case 'IMAGE': {

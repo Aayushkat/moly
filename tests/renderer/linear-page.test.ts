@@ -4,14 +4,14 @@ import { t } from '../../src/renderer/src/strings/t'
 import { act, createElement } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defaultState } from '../../src/main/store'
-import type { LinearSetup } from '../../src/shared/types'
+import type { TicketSourceSetup } from '../../src/shared/types'
 import { LinearPage } from '../../src/renderer/src/components/LinearPage'
 import { SpacePage } from '../../src/renderer/src/components/settings/SpacePage'
 import { SettingsTitle } from '../../src/renderer/src/components/SettingsTitle'
 import { useMoly } from '../../src/renderer/src/store'
-import { render, button, click, mockMoly, flush } from '../fixtures/dom'
+import { render, button, click, mockMoly, flush, rowButton } from '../fixtures/dom'
 
-const setup: LinearSetup = {
+const setup: TicketSourceSetup = {
   account: 'linear',
   key: { status: 'passed', message: 'Key accepted' },
   tickets: { status: 'passed', message: 'Two tickets', count: 2 },
@@ -98,7 +98,7 @@ it('shows a rejected check with idle rows', async () => {
   expect(view.container.querySelectorAll('[aria-label="Idle"]')).toHaveLength(2)
 })
 it('ignores checks after unmount', async () => {
-  const pending = deferred<LinearSetup>()
+  const pending = deferred<TicketSourceSetup>()
   vi.mocked(window.moly.linearSetup).mockReturnValue(pending.promise)
   const view = mount()
   view.unmount()
@@ -156,13 +156,13 @@ it('clears copy timers on next click and on unmount', async () => {
 })
 it('opens the Linear view from space settings and titles it for the space', async () => {
   const view = render(createElement(SpacePage, { state, space }))
-  await click(button(view.container, t('spaceTools.setUp')))
+  await click(rowButton(view.container, t('linear.title'), t('spaceTools.setUp')))
   expect(useMoly.getState()).toMatchObject({ settingsView: 'linear', settingsSpaceId: space.id })
   const singleTitle = render(createElement(SettingsTitle, { state }))
   expect(singleTitle.container.textContent).toBe(`${space.name} · Linear`)
   const multiple = { ...state, spaces: [space, { ...space, id: 'other' }] }
   view.rerender(createElement(SpacePage, { state: multiple, space }))
-  await click(button(view.container, t('spaceTools.setUp')))
+  await click(rowButton(view.container, t('linear.title'), t('spaceTools.setUp')))
   expect(useMoly.getState()).toMatchObject({ settingsView: 'linear', settingsSpaceId: space.id })
   const title = render(
     createElement(SettingsTitle, {
@@ -195,7 +195,7 @@ it('shows disconnected status with a link to the space Identity and no sign-in o
   expect(view.container.textContent).toContain('Linear is not connected')
   expect(view.container.querySelector('input')).toBeNull()
   expect(view.container.textContent).not.toMatch(/Connect Linear|Reconnect|Disconnect/)
-  await click(button(view.container, t('linear.identity')))
+  await click(button(view.container, t('ticketSource.identity')))
   expect(useMoly.getState()).toMatchObject({
     settingsView: 'general',
     settingsSpaceId: space.id,

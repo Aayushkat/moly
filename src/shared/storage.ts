@@ -46,6 +46,48 @@ export interface FreeItem {
   targets: FreeTarget[]
 }
 
+export const KEEP_REASONS = [
+  'openSession',
+  'recent',
+  'noPrPolicy',
+  'noGithub',
+  'notMerged',
+  'unpushed',
+  'uncommitted',
+  'onBoard',
+  'refused'
+] as const
+export type KeepReason = (typeof KEEP_REASONS)[number]
+
+export const KEPT_LABEL_LIMIT = 5
+
+export interface KeptItem {
+  kind: FreeKind
+  reason: KeepReason
+  count: number
+  labels: string[]
+}
+
+export function addKept(
+  groups: KeptItem[],
+  kind: FreeKind,
+  reason: KeepReason,
+  label: string
+): void {
+  let group = groups.find((item) => item.kind === kind && item.reason === reason)
+  if (!group) {
+    group = { kind, reason, count: 0, labels: [] }
+    groups.push(group)
+  }
+  group.count++
+  if (group.labels.length < KEPT_LABEL_LIMIT) group.labels.push(label)
+}
+
+export interface AdviceResult {
+  items: FreeItem[]
+  kept: KeptItem[]
+}
+
 export interface FreeRequest {
   kind: FreeKind
   ids: string[]
@@ -65,12 +107,21 @@ export interface AutoCleanup {
   kinds: FreeKind[]
 }
 
+export const CLEANUP_RUN_LIMIT = 10
+export const CLEANUP_ITEM_LIMIT = 50
+
 export interface CleanupRun {
+  ageDays: CleanupAge
+  kept: KeptItem[]
   at: string
   bytes: number
   // What went, as shown to the person; `more` counts what did not fit.
   items: string[]
   more: number
+}
+
+export function appendCleanupRun(runs: CleanupRun[], run: CleanupRun): CleanupRun[] {
+  return [run, ...runs].slice(0, CLEANUP_RUN_LIMIT)
 }
 
 export function canBeFreed(advice: StorageAdvice | null): number {

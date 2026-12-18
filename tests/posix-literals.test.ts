@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 // systemPath().
 
 const SYSTEM_PATH = /\/usr\/bin|\/bin\/sh/
-const NAMES_PATH = /PATH|Path\b|[a-z]Path|\bpath(Value)?\s*=/
+const NAMES_PATH = /\bPATH|Path\b|[a-z]Path|\bpath(Value)?\s*=/
 const COLON_JOINED = /(\}|[\w.-]{2,}):(\$\{|\/(?!\/))|(join|split)\(':'\)/
 
 /** The 1-based numbers of the lines that spell a macOS system path or a ':'-joined PATH. */
@@ -28,6 +28,7 @@ const ALLOWED: Record<string, number> = {
   'tests/fake-cli.test.ts': 2, // macOS branch of a pure function; sh text written for Git Bash
   'tests/fixtures/fake-launchers.ts': 2, // the one definition of these paths
   'tests/fixtures/platform.ts': 3, // the one definition of these paths
+  'tests/main/access-actions.test.ts': 1, // macOS command text compared as data against a fake runner, never run
   'tests/main/adapters.test.ts': 6, // macOS-marked case; macOS branch of a pure function
   'tests/main/command-shell.test.ts': 2, // macOS branch of a pure function
   'tests/main/dependency-setup.test.ts': 2, // text read as data, never run
@@ -56,6 +57,7 @@ const ALLOWED: Record<string, number> = {
   'tests/main/prepare-update.test.ts': 1, // macOS-marked case
   'tests/main/project-ipc.test.ts': 1, // git hook fixture
   'tests/main/project-tests.test.ts': 1, // macOS branch of a pure function
+  'tests/main/refusal-watch.test.ts': 2, // macOS command text compared as data against a fake spawn, never run
   'tests/main/skills-backup.test.ts': 1, // text read as data, never run
   'tests/main/skills-usage-count.test.ts': 2, // text read as data, never run
   'tests/main/skills/detail.test.ts': 2, // macOS branch of a pure function
@@ -71,6 +73,9 @@ describe('POSIX literals in tests', () => {
     expect(posixLiteralLines("const bin = '/usr/bin'\nconst ok = join(a, b)\n")).toEqual([1])
     expect(posixLiteralLines('env.PATH = `${shims}:${bin}`')).toEqual([1])
     expect(posixLiteralLines("const id = `${kind}:${name}`\nfetch('https://x')")).toEqual([])
+    expect(
+      posixLiteralLines('const url = `http://127.0.0.1:${port}${OUTSIDE_APPS_MCP_PATH}`')
+    ).toEqual([])
   })
 
   it('appear only where the table allows them, as often as it says', () => {

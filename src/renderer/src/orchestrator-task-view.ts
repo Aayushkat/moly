@@ -7,24 +7,21 @@ import {
   type TaskTestsRan,
   type WholeSuiteReason
 } from '../../shared/orchestrator/state'
-import { decidedByTimer } from '../../shared/orchestrator/questions'
+import { decidedByTimer, timerAnswer } from '../../shared/orchestrator/questions'
 import { runLabel } from '../../shared/orchestrator/builders'
 import type { AgentKind, Session } from '../../shared/types'
 import { clockTime, resetTime } from './format'
 import type { GlyphState } from './glyphs'
-import { checkingLine } from './orchestrator-checks'
+import { checkingLine, lastAutoTryLine } from './orchestrator-checks'
 import { landingOf, whereWords } from '../../shared/orchestrator/landing'
-import {
-  awaitsNoChangeDecision,
-  readyToMerge,
-  waitsForAccept
-} from '../../shared/orchestrator/merging'
-import { byGoal, fileClash, freesDependents } from '../../shared/orchestrator/queue'
-import { fileWaitWords } from '../../shared/orchestrator/files-wait'
+import { awaitsNoChangeDecision, waitsForAccept } from '../../shared/orchestrator/merging'
+import { mergeQueue, mergeRetesting } from '../../shared/orchestrator/merge-queue'
+import { byGoal, freesDependents } from '../../shared/orchestrator/queue'
 import { goalHeadline, taskWord } from './orchestrator-rows'
 import { goalName } from '../../shared/orchestrator/goal-identity'
 import { plural, t } from './strings/t'
 import { putAsideBy } from '../../shared/orchestrator/put-aside'
+import { heldGoalIds, isOnHold, waitsForSlot, type HeldGoal } from '../../shared/orchestrator/hold'
 
 const TRACK_STEPS = ['planning', 'building', 'checking', 'ready'] as const
 type TrackStep = (typeof TRACK_STEPS)[number]
@@ -80,6 +77,8 @@ interface PanelSections {
   // Tasks that reached main in the last 48 hours, the oldest first.
   done: { task: OrchestratorTask; mergedAt: string }[]
   putAside: OrchestratorTask[]
+  // Goals the author holds, in queue order; their unfinished tasks are in no other section.
+  onHold: HeldGoal[]
   dropped: OrchestratorGoal[]
 }
 
@@ -103,10 +102,11 @@ function taskAsk(state: OrchestratorState, task: OrchestratorTask): TaskAsk | nu
   return decidedByTimer(state, task.id) ? { kind: 'accept', reason: 'decided' } : { kind: 'accept' }
 }
 
-// Inside Working: the tasks at work, then those waiting for a reset or the connection, then the rest.
+// Inside Working: the tasks at work, then those waiting for a reset, the connection or a slot, then
+// the rest. Only a resumed goal's held tasks are put aside in Working, each waiting for a slot.
 function workRank({ status }: OrchestratorTask): number {
   if (status === 'running') return 0
-  return status === 'waits-until' || status === 'waits-connection' ? 1 : 2
+  return status === 'waits-until' || status === 'waits-connection' || status === 'put-aside' ? 1 : 2
 }
 
 // Goals come in the order their first task does.
@@ -132,23 +132,28 @@ export function panelSections(state: OrchestratorState, now: Date): PanelSection
     working: { plans: [], goals: [] },
     done: [],
     putAside: [],
+    onHold: [],
     dropped: []
   }
   for (const goal of state.goals) {
     const { plan } = goal
     if (goal.dropped) sections.dropped.push(goal)
+    else if (isOnHold(goal)) sections.onHold.push(goal)
     else if (plan.state === 'proposed' || plan.state === 'failed')
       sections.needsYou.plans.push(goal)
     else if (plan.state !== 'planned') sections.working.plans.push(goal)
   }
+  const onHold = new Set(sections.onHold.map(({ id }) => id))
+  const held = heldGoalIds(state)
   for (const task of state.tasks.toSorted(byGoal(state))) {
     const ask = taskAsk(state, task)
     const { mergedAt } = task
     if (task.step === 'merged') {
       if (mergedAt && now.getTime() - Date.parse(mergedAt) < RECENT_MS)
         sections.done.push({ task, mergedAt })
-    } else if (ask) asking.push({ task, ask })
-    else if (task.status === 'put-aside') sections.putAside.push(task)
+    } else if (onHold.has(task.goalId)) continue
+    else if (ask) asking.push({ task, ask })
+    else if (task.status === 'put-aside' && !waitsForSlot(task, held)) sections.putAside.push(task)
     else atWork.push(task)
   }
   atWork.sort((a, b) => workRank(a) - workRank(b))
@@ -164,6 +169,24 @@ export function goalFoldsIntoTask(state: OrchestratorState, goal: OrchestratorGo
 }
 
 export type GoalBar = 'done' | 'running' | 'pending'
+
+// A held goal's finished tasks as bars and since when it is held; none of its tasks runs.
+export function heldProgress(
+  state: OrchestratorState,
+  goal: HeldGoal,
+  now: Date
+): { bars: GoalBar[]; where: string } {
+  const tasks = state.tasks.filter((task) => task.goalId === goal.id)
+  const done = tasks.filter(({ step }) => step === 'merged').length
+  const since = t('orchestrator.hold.since', { time: resetTime(goal.heldAt, now) })
+  return {
+    bars: tasks.map((_, index): GoalBar => (index < done ? 'done' : 'pending')),
+    where:
+      tasks.length === 0
+        ? since
+        : t('orchestrator.goal.where', { done, total: tasks.length, now: since })
+  }
+}
 
 // A goal's tasks as bars, finished first, then those at work; and where it is now in words. A goal
 // shown in two sections tells the same progress in both: it counts every task of the goal. lead is
@@ -183,7 +206,9 @@ export function goalProgress(
     t(`orchestrator.goal.doing.${step}`, { count: at.length })
   )
   const now =
-    doing.length > 0 ? listFormat.format(doing) : t(`orchestrator.goal.now.${taskWord(lead)[0]}`)
+    doing.length > 0
+      ? listFormat.format(doing)
+      : t(`orchestrator.goal.now.${taskWord(lead, state)[0]}`)
   const bars = tasks.map((_, index): GoalBar =>
     index < done ? 'done' : index < done + running.length ? 'running' : 'pending'
   )
@@ -195,29 +220,35 @@ export function taskKey(state: OrchestratorState, task: OrchestratorTask): strin
   return goal ? goalName(goal).key : null
 }
 
-// A task waiting for Accept is never held.
-function heldBy(
+// The merge queue as the board shows it: a task testing again before it merges heads it.
+function boardQueue(state: OrchestratorState): OrchestratorTask[] {
+  const retesting = mergeRetesting(state)
+  return retesting ? [retesting, ...mergeQueue(state)] : mergeQueue(state)
+}
+
+// The head of the merge queue a task waits behind; null for the head and for a task not in the
+// queue, such as one waiting for Accept.
+function waitsInQueueFor(
   task: OrchestratorTask,
-  state: OrchestratorState,
-  now: Date
+  [head, ...behind]: OrchestratorTask[]
 ): OrchestratorTask | null {
-  const { held } = readyToMerge(state, now.toISOString())
-  return held?.tasks.some(({ id }) => id === task.id) ? held.holder : null
+  return head && behind.some(({ id }) => id === task.id) ? head : null
 }
 
-// What a task in Working is doing now; the task that merges next says so only while others wait.
-export function workLine(task: OrchestratorTask, state: OrchestratorState, now: Date): string {
-  const { held } = readyToMerge(state, now.toISOString())
-  if (held?.tasks.some(({ id }) => id === task.id))
-    return t('orchestrator.now.waitsForMerge', { title: held.holder.title })
-  const doing = doingLine(task)
-  if (held?.holder.id !== task.id || held.tasks.length === 0) return doing
-  return task.step === 'ready' && task.status === 'idle'
-    ? t('orchestrator.now.mergesNext')
-    : t('orchestrator.now.mergesNextAfter', { doing })
+// What a task in Working is doing now; the head of the merge queue says so only while others wait.
+export function workLine(task: OrchestratorTask, state: OrchestratorState): string {
+  if (waitsForSlot(task, heldGoalIds(state))) return t('orchestrator.now.waitsForSlot')
+  const queue = boardQueue(state)
+  if (queue[0]?.id === task.id && queue.length > 1 && task.step === 'ready')
+    return t('orchestrator.now.mergesNext')
+  const head = waitsInQueueFor(task, queue)
+  if (head) return t('orchestrator.now.waitsForMerge', { title: head.title })
+  const line = doingLine(task, state)
+  const tried = task.step === 'checking' && task.status === 'running' ? lastAutoTryLine(task) : null
+  return tried ? `${line} · ${tried}` : line
 }
 
-function doingLine(task: OrchestratorTask): string {
+function doingLine(task: OrchestratorTask, state: OrchestratorState): string {
   switch (task.status) {
     case 'waits-until':
       return task.waitsUntil
@@ -228,7 +259,7 @@ function doingLine(task: OrchestratorTask): string {
     default:
       return task.step === 'ready'
         ? t('orchestrator.now.mergesOnItsOwn')
-        : (checkingLine(task) ?? t(`orchestrator.word.${taskWord(task)[0]}`))
+        : (checkingLine(task) ?? t(`orchestrator.word.${taskWord(task, state)[0]}`))
   }
 }
 
@@ -280,9 +311,9 @@ export function asideLine(task: OrchestratorTask, now: Date): string {
 }
 
 // The current step says what it is doing, never its own name again.
-export function taskSteps(task: OrchestratorTask): StepLine[] {
+export function taskSteps(task: OrchestratorTask, state: OrchestratorState): StepLine[] {
   const now = stepIndex(task)
-  const [word, glyph] = taskWord(task)
+  const [word, glyph] = taskWord(task, state)
   const doing = checkingLine(task) ?? t(`orchestrator.word.${word}`)
   return TRACK_STEPS.map((step, index) => {
     const name = t(`orchestrator.word.${step}`)
@@ -303,8 +334,7 @@ export function taskSteps(task: OrchestratorTask): StepLine[] {
 export function waitsFor(
   task: OrchestratorTask,
   state: OrchestratorState,
-  github: boolean | null,
-  now: Date
+  github: boolean | null
 ): string {
   switch (task.status) {
     case 'needs-you':
@@ -312,7 +342,9 @@ export function waitsFor(
     case 'stuck':
       return t('orchestrator.task.waits.decision')
     case 'put-aside':
-      return t('orchestrator.task.waits.putAside')
+      return waitsForSlot(task, heldGoalIds(state))
+        ? slotWait(state)
+        : t('orchestrator.task.waits.putAside')
     case 'waits-connection':
       return t('orchestrator.task.waits.connection')
     case 'waits-until':
@@ -325,19 +357,14 @@ export function waitsFor(
       )
       if (before.length > 0)
         return waitsAfter(listFormat.format(before.map(({ title }) => title)), state, github)
-      const clash = fileClash(state, task)
-      if (clash) return t('orchestrator.task.waits.sameFiles', fileWaitWords(clash))
-      if (state.settings.tasksAtOnce === 'auto') return t('orchestrator.task.waits.slotAuto')
-      return state.settings.tasksAtOnce === null
-        ? t('orchestrator.task.waits.slotUnlimited')
-        : t('orchestrator.task.waits.slot', { count: state.settings.tasksAtOnce })
+      return slotWait(state)
     }
     default: {
       if (awaitsNoChangeDecision(task)) return t('orchestrator.task.waits.noChange')
       if (waitsForAccept(state, task)) return t('orchestrator.task.waits.accept')
-      const holder = heldBy(task, state, now)
-      return holder
-        ? t('orchestrator.task.waits.merge', { title: holder.title })
+      const head = waitsInQueueFor(task, boardQueue(state))
+      return head
+        ? t('orchestrator.task.waits.merge', { title: head.title })
         : t('orchestrator.task.waits.nothing')
     }
   }
@@ -366,6 +393,13 @@ export function taskAgent(
   }
 }
 
+function slotWait({ settings: { tasksAtOnce } }: OrchestratorState): string {
+  if (tasksAtOnce === 'auto') return t('orchestrator.task.waits.slotAuto')
+  return tasksAtOnce === null
+    ? t('orchestrator.task.waits.slotUnlimited')
+    : t('orchestrator.task.waits.slot', { count: tasksAtOnce })
+}
+
 function waitsAfter(titles: string, state: OrchestratorState, github: boolean | null): string {
   if (github === null) return t('orchestrator.task.waits.afterFirst', { titles })
   const { sendEachTask } = state.settings
@@ -392,4 +426,9 @@ export function testsRanText({ typecheck, tests, reason, rerun, passed }: TaskTe
   ]
     .filter((part) => part !== null)
     .join(' · ')
+}
+
+export function timerDecisionLine(state: OrchestratorState, taskId: string): string | null {
+  const answer = timerAnswer(state, taskId)
+  return answer === null ? null : t('orchestrator.question.timerAnswer', { answer })
 }

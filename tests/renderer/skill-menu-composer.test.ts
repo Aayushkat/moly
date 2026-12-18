@@ -53,6 +53,7 @@ const props = (
     attach: vi.fn(() => null),
     attachOffer: vi.fn(() => null),
     dismissOffer: vi.fn(),
+    handleImagePaste: vi.fn(),
     pasteFile: vi.fn(),
     remove: vi.fn(),
     edit: vi.fn(),

@@ -17,6 +17,7 @@ beforeEach(async () => {
   vi.stubEnv('MOLY_HOME', root)
   vi.stubEnv('MOLY_CLAUDE_BASE', join(root, 'claude'))
   vi.stubEnv('MOLY_CODEX_BASE', join(root, 'codex'))
+  vi.stubEnv('MOLY_AGENTS_BASE', join(root, 'agents'))
   const library = paths.skillsLibrary()
   await seedLibrary(library, ['alpha'], {
     description: 'Test skill',
@@ -115,23 +116,30 @@ it.each(['foreign', 'edited'] as const)(
 )
 
 it.each([
-  ['shared', ['.agents/skills']],
-  ['own', ['.agents/skills', 'config/claude/skills', 'config/codex/skills']]
-] as const)('places a skill on every target of a %s space, Grok’s included', async (mode, dirs) => {
-  const state = defaultState()
-  const space = state.spaces[0]
-  space.configMode = mode
-  space.ownConfigDir = mode === 'own' ? join(root, 'config') : null
-  const home = paths.strictHome(space.id)
-  const service = placementService(
-    () => state,
-    async () => ({}),
-    () => {}
-  )
-  const result = await service.placeInSpace(space.id, ['alpha'])
-  expect(result).toEqual({ changed: dirs.length, skipped: 0, kept: 0, failed: [] })
-  for (const dir of dirs) {
-    const base = dir.startsWith('config') ? root : home
-    expect((await lstat(join(base, dir, 'alpha'))).isDirectory()).toBe(true)
+  ['shared', ['claude/skills', 'agents/skills']],
+  ['own', ['config/claude/skills', 'config/codex/skills']]
+] as const)(
+  'places a skill in every folder the agents of a %s space read, Grok’s included',
+  async (mode, dirs) => {
+    const state = defaultState()
+    const space = state.spaces[0]
+    space.configMode = mode
+    space.ownConfigDir = mode === 'own' ? join(root, 'config') : null
+    const service = placementService(
+      () => state,
+      async () => ({}),
+      () => {}
+    )
+    const result = await service.placeInSpace(space.id, ['alpha'])
+    const placed = [
+      ...dirs.map((dir) => join(root, dir)),
+      join(paths.strictHome(space.id), '.agents/skills')
+    ]
+    expect(result).toEqual({ changed: placed.length, skipped: 0, kept: 0, failed: [] })
+    for (const dir of placed) expect((await lstat(join(dir, 'alpha'))).isDirectory()).toBe(true)
+    if (mode === 'own')
+      await expect(lstat(join(root, 'claude/skills/alpha'))).rejects.toMatchObject({
+        code: 'ENOENT'
+      })
   }
-})
+)

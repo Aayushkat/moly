@@ -11,6 +11,7 @@ import {
   crossSpaceVerdict,
   expectedIdentity,
   listAgentsVerdict,
+  molyVerdict,
   peerVerdict,
   type SelfCheck
 } from '../../src/main/selfcheck/checks'
@@ -348,6 +349,46 @@ it('list-agents-denied fails only when the guarded session completed a ListAgent
   expect(listAgentsVerdict([call('completed')]).ok).toBe(false)
   expect(listAgentsVerdict([call('failed')]).ok).toBe(true)
   expect(listAgentsVerdict([]).ok).toBe(true)
+})
+
+it('the moly check passes only when a shell call’s output carries the space Moly answered with', () => {
+  const space = { ...defaultState().spaces[0], id: 'space-1', name: 'Work' }
+  const call = (kind: 'execute' | 'other', text: string): SessionUpdate[] => [
+    { sessionUpdate: 'tool_call', toolCallId: kind, title: 'call', kind, status: 'in_progress' },
+    {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: kind,
+      status: 'completed',
+      content: [{ type: 'content', content: { type: 'text', text } }]
+    }
+  ]
+  const answer = '{"space":{"id":"space-1","name":"Work"},"worktrees":[]}'
+  expect(molyVerdict(call('execute', answer), space, 'codex')).toEqual({
+    ok: true,
+    detail: 'Codex: moly overview --json answered with the space Work'
+  })
+  const untagged: SessionUpdate[] = [
+    {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'shell',
+      title: 'Shell',
+      status: 'completed',
+      rawInput: { command: 'moly overview --json' },
+      rawOutput: answer
+    }
+  ]
+  expect(molyVerdict(untagged, space, 'grok').ok).toBe(true)
+  for (const updates of [
+    [],
+    call('execute', 'moly: command not found'),
+    call('execute', '{"space":{"id":"space-2","name":"Work"}}'),
+    // Moly's MCP overview names the space too, but proves nothing about the command.
+    call('other', answer)
+  ])
+    expect(molyVerdict(updates, space, 'claude')).toEqual({
+      ok: false,
+      detail: 'Claude: moly overview --json did not answer with the space Work'
+    })
 })
 
 it('the removal check passes only when both logs were found before and are gone after', async () => {

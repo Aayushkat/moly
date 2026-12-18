@@ -1,7 +1,7 @@
 import type { ThreadMessageLike } from '@assistant-ui/react'
 import { describe, expect, it } from 'vitest'
 import type { ChatItem } from '../../src/shared/types'
-import { threadConverter } from '../../src/renderer/src/chat-thread'
+import { threadConverter, type FoldMarker } from '../../src/renderer/src/chat-thread'
 import {
   chatTurns,
   columnPixels,
@@ -9,6 +9,7 @@ import {
   groupSpans,
   railEntries,
   railLayout,
+  RAIL_LABEL_ROOM,
   turnsOnScreen,
   type RailEntry
 } from '../../src/renderer/src/turn-rail'
@@ -192,6 +193,19 @@ describe('railLayout', () => {
     })
     expect(layout.at(-1)?.top).toBeCloseTo(400 - 6)
   })
+
+  it('gives a month 12 px and room, and leaves room above a labelled entry for its label', () => {
+    const layout = railLayout(
+      [{ kind: 'month' }, { kind: 'bar', label: 'Dec' }, { kind: 'tick' }, { kind: 'tick' }],
+      400
+    )
+    expect(layout).toEqual([
+      { top: 0, height: 12 },
+      { top: 16 + RAIL_LABEL_ROOM, height: 6 },
+      { top: 26 + RAIL_LABEL_ROOM, height: 2 },
+      { top: 32 + RAIL_LABEL_ROOM, height: 2 }
+    ])
+  })
 })
 
 describe('entryAt', () => {
@@ -216,6 +230,18 @@ describe('entryAt', () => {
   })
 })
 
+const fold = (id: string): FoldMarker => ({
+  id,
+  label: id,
+  size: 0,
+  first: 'a',
+  last: 'b',
+  events: 0,
+  messages: 0,
+  merged: 0,
+  stuck: 0
+})
+
 describe('railEntries', () => {
   const user = (id: string): ThreadMessageLike => ({
     id,
@@ -233,7 +259,7 @@ describe('railEntries', () => {
     content: [{ type: 'text', text: '' }],
     metadata: {
       custom: {
-        fold: { id, label: id, size, first: 'a', last: 'b', merged: 0, stuck: 0 },
+        fold: { ...fold(id), size },
         foldOpen
       }
     }
@@ -271,14 +297,14 @@ describe('railEntries', () => {
       user('u2'),
       user('u3')
     ])
-    expect(entries.map((entry) => [entry.id, entry.kind === 'tick' ? entry.group : 'bar'])).toEqual(
-      [
-        ['fold:a', 'bar'],
-        ['u1', 'fold:b'],
-        ['u2', 'fold:b'],
-        ['u3', undefined]
-      ]
-    )
+    expect(
+      entries.map((entry) => [entry.id, entry.kind === 'tick' ? entry.group?.id : 'bar'])
+    ).toEqual([
+      ['fold:a', 'bar'],
+      ['u1', 'fold:b'],
+      ['u2', 'fold:b'],
+      ['u3', undefined]
+    ])
     expect(entries.flatMap((entry) => (entry.kind === 'tick' ? [entry.place] : []))).toEqual([
       0, 1, 2
     ])
@@ -309,7 +335,7 @@ describe('groupSpans', () => {
       kind: 'tick',
       id,
       place: 0,
-      group,
+      group: group === undefined ? undefined : fold(group),
       turn: { id, text: id, answer: '' }
     })
     const entries = [tick('a'), tick('b', 'g'), tick('c', 'g'), tick('d')]

@@ -2,9 +2,11 @@ import type { en } from '../../renderer/src/strings/en'
 import { t } from '../../renderer/src/strings/t'
 import { byId } from '../by-id'
 import { foldIntoArchive } from './archive'
+import { isGoalHeld } from './hold'
+import { MAX_AUTO_TRIES } from './auto-retry'
 import { newCheck, outOfRounds } from './checking'
 import { linearTicketOf } from './linear-work'
-import { mergeHold } from './merging'
+import { outOfMergeTries } from './merge-queue'
 import { readyToSend } from './sending'
 import { sentGroupOf } from './sent-pulls'
 import type { RanStage } from './test-progress'
@@ -14,8 +16,10 @@ import type {
   OrchestratorGoal,
   OrchestratorState,
   OrchestratorTask,
+  TaskStop,
   ProposedTask,
   CheckPhase,
+  MergeFailure,
   TaskCheck,
   TaskPull,
   TaskStatus,
@@ -51,10 +55,12 @@ export function reduceWithArchive(
       delete target.putAside
       delete target.putAsideAt
     }
-    if (target.status !== 'stuck') delete target.stuckReason
-    if (target.status === 'put-aside' || target.status === 'stuck' || target.step === 'merged')
-      delete target.mergesNextSince
-    if (target.status === 'put-aside' || target.step !== 'ready') delete target.acceptAskedAt
+    if (target.status !== 'stuck') {
+      delete target.stuckReason
+      delete target.stop
+    }
+    if (target.status === 'put-aside' || (target.step !== 'ready' && !target.check?.mergeRetest))
+      delete target.acceptAskedAt
   }
   const log = [...draft.log, structuredClone(event)]
   const dropped = log.slice(0, -LOG_LIMIT)
@@ -96,6 +102,29 @@ function apply(draft: OrchestratorState, event: OrchestratorEvent): void {
         throw new Error(t('errors.orchestrator.goalPlace', { count: draft.goals.length }))
       draft.goals = draft.goals.filter((other) => other !== goal)
       draft.goals.splice(event.index, 0, goal)
+      return
+    }
+    case 'goal-held': {
+      const goal = byId(draft.goals, event.goalId, 'goal')
+      if (goal.finishedAt)
+        throw new Error(t('errors.orchestrator.alreadyFinished', { id: goal.id }))
+      if (goal.dropped) throw new Error(t('errors.orchestrator.alreadyLeft', { id: goal.id }))
+      if (goal.heldAt) throw new Error(t('errors.orchestrator.alreadyHeld', { id: goal.id }))
+      goal.heldAt = event.at
+      for (const target of startedTasks(draft, goal.id))
+        if (target.step !== 'merged' && target.status !== 'stuck' && target.status !== 'put-aside')
+          Object.assign(target, {
+            status: 'put-aside',
+            putAside: 'held',
+            putAsideAt: event.at,
+            waitsUntil: null
+          })
+      return
+    }
+    case 'goal-resumed': {
+      const goal = byId(draft.goals, event.goalId, 'goal')
+      if (!goal.heldAt) throw new Error(t('errors.orchestrator.notHeld', { id: goal.id }))
+      delete goal.heldAt
       return
     }
     case 'planner-started': {
@@ -201,6 +230,7 @@ function apply(draft: OrchestratorState, event: OrchestratorEvent): void {
     case 'task-step-reached': {
       const target = moveTo(task(draft, event.taskId), event.step)
       if (event.step === 'checking') target.check = newCheck('tests')
+      if (event.step === 'ready') target.readyAt ??= event.at
       if (event.step === 'ready' && event.untested) target.untested = true
       if (event.step === 'ready' && event.tryAt) target.tryAt = event.tryAt
       if (event.step === 'merged' && event.checkRemarksFixed !== undefined)
@@ -243,7 +273,7 @@ function apply(draft: OrchestratorState, event: OrchestratorEvent): void {
       return
     case 'task-room-wait': {
       const check = checkOf(task(draft, event.taskId))
-      if (event.waits) check.waitsForRoom = true
+      if (event.hold) check.waitsForRoom = event.hold
       else delete check.waitsForRoom
       return
     }
@@ -261,11 +291,12 @@ function apply(draft: OrchestratorState, event: OrchestratorEvent): void {
       return
     case 'task-round-failed': {
       const target = task(draft, event.taskId)
-      failRound(target, 'tests')
+      const retest = checkOf(target).mergeRetest
+      failRound(target, 'tests', event.at)
+      if (retest) failMerge(target, retest.target, 'tests', event.at)
       const check = checkOf(target)
       if (event.failure) check.failure = structuredClone(event.failure)
       else delete check.failure
-      delete target.mergesNextSince
       return
     }
     case 'task-pull-opened': {
@@ -284,7 +315,7 @@ function apply(draft: OrchestratorState, event: OrchestratorEvent): void {
     case 'task-pull-failed': {
       const target = task(draft, event.taskId)
       pullOf(target).remarks = event.remarks
-      failRound(target, 'pull')
+      failRound(target, 'pull', event.at)
       return
     }
     case 'task-pull-remarks-resolved':
@@ -296,7 +327,7 @@ function apply(draft: OrchestratorState, event: OrchestratorEvent): void {
         reason: event.reason,
         ...(event.detail === undefined ? {} : { detail: event.detail })
       }
-      stick(target)
+      stick(target, { kind: event.reason === 'review' ? 'needs-author' : 'other', at: event.at })
       return
     }
     case 'group-sent': {
@@ -368,36 +399,70 @@ function apply(draft: OrchestratorState, event: OrchestratorEvent): void {
       }
       return
     case 'task-retried': {
-      const target = task(draft, event.taskId)
+      const target = notHeld(draft, event.taskId)
       if (target.status !== 'stuck' && target.status !== 'waits-connection')
         throw new Error(t('errors.orchestrator.notStuck', { title: target.title }))
-      const { check, pull } = target
-      if (check && outOfRounds(check)) {
-        check.extraRounds += 1
-        // A pull request that ran out of rounds is read from GitHub again, and every remark still
-        // open then goes to the builder; any other ran out on its tests, so the builder fixes them.
-        if (pull && check.phase === 'pull') pull.remarks = 0
-        else fixAfter(check, 'tests')
+      carryOn(draft, target)
+      if (event.byAuthor) {
+        delete target.autoTries
+        delete target.lastAutoTry
       }
-      if (pull) delete pull.stop
-      settle(draft, target)
       return
     }
-    case 'task-updated-from-main':
+    case 'task-stop-noted': {
+      const target = task(draft, event.taskId)
+      if (target.status !== 'stuck' || !target.stop)
+        throw new Error(t('errors.orchestrator.noStopToNote', { title: target.title }))
+      target.stop.main = event.main
+      return
+    }
+    case 'task-auto-retried': {
+      const target = notHeld(draft, event.taskId)
+      const tries = target.autoTries ?? 0
+      if (target.status !== 'stuck')
+        throw new Error(t('errors.orchestrator.notStuck', { title: target.title }))
+      if (tries >= MAX_AUTO_TRIES)
+        throw new Error(t('errors.orchestrator.autoTriesUsed', { title: target.title }))
+      if (event.fromMain === 'conflict' && !target.check)
+        throw new Error(t('errors.orchestrator.noCheckForConflict', { title: target.title }))
+      carryOn(draft, target)
+      if (event.fromMain === 'conflict' && target.check) {
+        moveOn(target.check, 'fixing')
+        delete target.check.failure
+        if (event.resolving) target.check.resolving = event.resolving
+      }
+      target.autoTries = tries + 1
+      target.lastAutoTry = { cause: event.cause, at: event.at }
+      return
+    }
+    case 'task-updated-from-main': {
       task(draft, event.dependencyId)
-      moveTo(task(draft, event.taskId), 'checking').check = newCheck(
-        event.conflict ? 'fixing' : 'tests'
-      )
+      const check = newCheck(event.conflict ? 'fixing' : 'tests')
+      if (event.resolving) check.resolving = event.resolving
+      moveTo(task(draft, event.taskId), 'checking').check = check
       release(draft, event.taskId)
       return
+    }
     case 'task-merge-conflict': {
-      const target = moveTo(task(draft, event.taskId), 'checking')
-      target.check = newCheck('fixing')
-      // The first task to conflict holds the mark until it lapses, from when it first took it.
-      if (mergeHold(draft, event.at) === null) {
-        for (const other of draft.tasks) delete other.mergesNextSince
-        target.mergesNextSince = event.at
+      const target = task(draft, event.taskId)
+      // Out of tries it waits for the author where it is, so Try once more merges it again.
+      if (failMerge(target, event.target, 'conflict', event.at)) return
+      const { readyAt } = target
+      const check = newCheck('fixing')
+      if (event.commit) check.resolving = { target: event.target, commit: event.commit }
+      moveTo(target, 'checking').check = check
+      if (readyAt) target.readyAt = readyAt
+      release(draft, event.taskId)
+      return
+    }
+    case 'task-updated-for-merge': {
+      const target = task(draft, event.taskId)
+      const { readyAt } = target
+      moveTo(target, 'checking').check = {
+        ...newCheck('tests'),
+        mergeRetest: { target: event.target }
       }
+      if (readyAt) target.readyAt = readyAt
       release(draft, event.taskId)
       return
     }
@@ -422,7 +487,7 @@ function apply(draft: OrchestratorState, event: OrchestratorEvent): void {
       Object.assign(task(draft, event.taskId), { status: 'waits-connection', waitsUntil: null })
       return
     case 'task-resumed':
-      settle(draft, task(draft, event.taskId))
+      settle(draft, notHeld(draft, event.taskId))
       return
     case 'task-builder-switched': {
       const target = task(draft, event.taskId)
@@ -432,15 +497,15 @@ function apply(draft: OrchestratorState, event: OrchestratorEvent): void {
     }
     case 'task-stuck': {
       const target = task(draft, event.taskId)
-      stick(target)
+      stick(target, { kind: event.kind, at: event.at })
       if (event.reason) target.stuckReason = event.reason
       return
     }
     case 'task-found-lost':
-      stick(task(draft, event.taskId))
+      stick(task(draft, event.taskId), { kind: 'other', at: event.at })
       return
     case 'task-put-aside':
-      Object.assign(task(draft, event.taskId), {
+      Object.assign(keptHeld(draft, event.taskId), {
         status: 'put-aside',
         putAside: event.reason ? { reason: event.reason } : 'author',
         putAsideAt: event.at,
@@ -721,8 +786,26 @@ function dropAside(draft: OrchestratorState, ids: readonly string[]): void {
     const target = task(draft, id)
     if (target.status !== 'put-aside')
       throw new Error(t('errors.orchestrator.notPutAside', { title: target.title }))
+    if (target.putAside === 'held')
+      throw new Error(t('errors.orchestrator.onHold', { title: target.title }))
   }
   dropTasks(draft, ids)
+}
+
+// No task of a held goal goes on, its stuck ones neither.
+function notHeld(draft: OrchestratorState, taskId: string): OrchestratorTask {
+  const target = task(draft, taskId)
+  if (isGoalHeld(draft, target.goalId))
+    throw new Error(t('errors.orchestrator.onHold', { title: target.title }))
+  return target
+}
+
+// A held task keeps its reason until it goes on with its goal, so heldToContinue still finds it.
+function keptHeld(draft: OrchestratorState, taskId: string): OrchestratorTask {
+  const target = task(draft, taskId)
+  if (target.putAside === 'held')
+    throw new Error(t('errors.orchestrator.onHold', { title: target.title }))
+  return target
 }
 
 function planning(goal: OrchestratorGoal): Extract<GoalPlan, { state: 'planning' }> {
@@ -754,6 +837,8 @@ function moveTo(target: OrchestratorTask, step: TaskStep): OrchestratorTask {
     delete target.untested
     delete target.tryAt
     if (step !== 'ready') delete target.tests
+    if (step !== 'ready') delete target.readyAt
+    if (step === 'merged' || step === 'planning') delete target.mergeAttempts
     delete target.merge
     delete target.pull
     delete target.checkRemarksFixed
@@ -772,18 +857,48 @@ function checkOf(target: OrchestratorTask): TaskCheck {
 }
 
 // A task put aside stays so: only its resume brings it back. A reason from before is no longer why.
-function stick(target: OrchestratorTask): void {
+function stick(target: OrchestratorTask, stop: TaskStop): void {
   if (target.status === 'put-aside') return
-  Object.assign(target, { status: 'stuck', waitsUntil: null })
+  Object.assign(target, { status: 'stuck', waitsUntil: null, stop })
   delete target.stuckReason
 }
 
+// Counts a failed merge into target; out of tries, the task is stuck for the author. Gives back
+// whether it ran out.
+function failMerge(
+  target: OrchestratorTask,
+  into: string,
+  failure: MergeFailure,
+  at: string
+): boolean {
+  const count = (target.mergeAttempts?.count ?? 0) + 1
+  target.mergeAttempts = { count, target: into, failure }
+  if (!outOfMergeTries(target.mergeAttempts)) return false
+  stick(target, { kind: failure === 'tests' ? 'tests-failed' : 'other', at })
+  return true
+}
+
 // A failed round sends the task back to its builder, until it runs out of rounds and is stuck.
-function failRound(target: OrchestratorTask, round: 'tests' | 'pull'): void {
+function failRound(target: OrchestratorTask, round: 'tests' | 'pull', at: string): void {
   const check = checkOf(target)
   check.failedRounds += 1
-  if (outOfRounds(check)) stick(target)
+  if (outOfRounds(check)) stick(target, { kind: 'tests-failed', at })
   else fixAfter(check, round)
+}
+
+// A stuck task carries on at its step, with one more round when it ran out of them.
+function carryOn(draft: OrchestratorState, target: OrchestratorTask): void {
+  const { check, pull } = target
+  if (check && outOfRounds(check)) {
+    check.extraRounds += 1
+    // A pull request that ran out of rounds is read from GitHub again, and every remark still
+    // open then goes to the builder; any other ran out on its tests, so the builder fixes them.
+    if (pull && check.phase === 'pull') pull.remarks = 0
+    else fixAfter(check, 'tests')
+  }
+  if (pull) delete pull.stop
+  delete target.mergeAttempts
+  settle(draft, target)
 }
 
 function fixAfter(check: TaskCheck, round: 'tests' | 'pull'): void {
@@ -797,6 +912,8 @@ function moveOn(check: TaskCheck, phase: CheckPhase): void {
   check.phase = phase
   delete check.fixingTests
   delete check.waitsForRoom
+  delete check.mergeRetest
+  delete check.resolving
   if (phase !== 'fixing') delete check.failure
 }
 

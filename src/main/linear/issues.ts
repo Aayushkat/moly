@@ -1,12 +1,11 @@
 import { z } from 'zod'
 import { tEnglish } from '../../renderer/src/strings/t'
 import { LINEAR_ID, LINEAR_UUID, linearIssueUrlId } from '../../shared/linear'
-import { MAX_TICKET_BODY } from '../tickets/tickets'
+import { commentsWithinBudget, textPage } from '../tickets/read-budget'
 import type { LinearClient } from './api'
 import { type MediaLink, issueMedia, throughLink } from './media'
 import { type Resolved, resolveAssignee, resolveName } from './resolve'
 
-export const COMMENT_BUDGET = 30_000
 const CONNECTION_FIRST = 50
 
 export function issueRef(input: string): string {
@@ -144,37 +143,28 @@ function descriptionPage(
   description: string,
   from: number
 ): { page: DescriptionPage; mediaText: string } {
-  const points = [...description]
-  const end = from + MAX_TICKET_BODY
-  const text = points.slice(from, end).join('')
+  const { page, next } = textPage(description, from)
   return {
-    page: { description: text, descriptionNext: end < points.length ? end : null },
-    mediaText: throughLink(points.slice(from).join(''), text.length)
+    page: { description: page, descriptionNext: next },
+    mediaText: throughLink([...description].slice(from).join(''), page.length)
   }
 }
 
 function commentPage(page: z.output<typeof commentsSchema>): CommentPage {
-  const kept: IssueComment[] = []
-  let used = 0
-  let cursor: string | null = null
-  for (const { cursor: at, node } of page.edges) {
-    const points = [...node.body]
-    const fits = used + points.length <= COMMENT_BUDGET
-    if (!fits && kept.length > 0) break
-    used += points.length
-    cursor = at
-    kept.push({
+  const kept = commentsWithinBudget(
+    page.edges.map(({ node }) => ({
       id: node.id,
       author: node.user?.name ?? null,
       createdAt: node.createdAt,
       replyTo: node.parent?.id ?? null,
-      body: fits ? node.body : points.slice(0, COMMENT_BUDGET).join(''),
-      ...(!fits && { cut: true as const })
-    })
-    if (!fits) break
-  }
+      body: node.body
+    }))
+  )
   const older = kept.length < page.edges.length || page.pageInfo.hasNextPage
-  return { comments: kept.reverse(), moreComments: older ? cursor : null }
+  return {
+    comments: kept.reverse(),
+    moreComments: older ? (page.edges[kept.length - 1]?.cursor ?? null) : null
+  }
 }
 
 function mediaOf(

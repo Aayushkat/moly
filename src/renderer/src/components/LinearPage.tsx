@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
 import { BookOpen, MessageSquarePlus, CircleArrowRight, Link } from 'lucide-react'
-import type { AppState, LinearCheck, LinearSetup, Space } from '../../../shared/types'
-import { useCopyFeedback } from '../hooks'
-import { errorMessage } from '../format'
+import type { AppState, Space } from '../../../shared/types'
+import { useCopyFeedback, useSetupCheck } from '../hooks'
 import { openNewTask, openSettings } from '../store'
 import { t } from '../strings/t'
 import { Page } from './Page'
 import { Section } from './Section'
+import { CheckRow } from './CheckRow'
 import { StatusGlyph } from './StatusGlyph'
 
 const prompts = [
@@ -17,50 +16,25 @@ const prompts = [
 ] as const
 
 export function LinearPage({ state, space }: { state: AppState; space: Space }): React.JSX.Element {
-  const [setup, setSetup] = useState<LinearSetup | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [checkError, setCheckError] = useState<string | null>(null)
-  const active = useRef(false)
-  const request = useRef(0)
+  const {
+    setup,
+    loading,
+    error: checkError
+  } = useSetupCheck(window.moly.linearSetup, space.id, space.identity.linearAccountId ?? '')
   const { feedback, copy } = useCopyFeedback()
-
-  const load = useCallback((): Promise<void> => {
-    const current = ++request.current
-    return window.moly
-      .linearSetup(space.id)
-      .then((result) => {
-        if (active.current && current === request.current) {
-          setSetup(result)
-          setCheckError(null)
-        }
-      })
-      .catch((failure: unknown) => {
-        if (active.current && current === request.current) setCheckError(errorMessage(failure))
-      })
-      .finally(() => {
-        if (active.current && current === request.current) setLoading(false)
-      })
-  }, [space.id])
-  useEffect(() => {
-    active.current = true
-    void load()
-    return () => {
-      active.current = false
-    }
-  }, [load, space.identity.linearAccountId])
   const hasProject = state.projects.some((project) => project.spaceId === space.id)
   return (
     <Page title={t('linear.title')}>
       <p className="pb-5 text-xs leading-[18px] text-muted">{t('linear.lead')}</p>
       <Section
-        title={t('linear.setup')}
-        lead={t('linear.setupLead')}
+        title={t('ticketSource.setup')}
+        lead={t('ticketSource.setupLead')}
         action={
           !loading &&
           setup?.ready && (
             <span className="flex items-center gap-1.5 text-xs text-muted">
               <StatusGlyph state="done" />
-              {t('linear.ready')}
+              {t('ticketSource.ready')}
             </span>
           )
         }
@@ -82,7 +56,7 @@ export function LinearPage({ state, space }: { state: AppState; space: Space }):
               className="btn shrink-0"
               onClick={() => openSettings('general', space.id, null, 'identity', 'push')}
             >
-              {t('linear.identity')}
+              {t('ticketSource.identity')}
             </button>
           </CheckRow>
           <CheckRow
@@ -95,10 +69,10 @@ export function LinearPage({ state, space }: { state: AppState; space: Space }):
               type="button"
               className="btn shrink-0"
               disabled={!hasProject}
-              title={hasProject ? undefined : t('linear.source.noProject')}
+              title={hasProject ? undefined : t('ticketSource.noProject')}
               onClick={() => openNewTask(null, { from: 'ticket', spaceId: space.id })}
             >
-              {t('linear.source.open')}
+              {t('ticketSource.open')}
             </button>
           </CheckRow>
         </div>
@@ -137,46 +111,5 @@ export function LinearPage({ state, space }: { state: AppState; space: Space }):
         </div>
       </Section>
     </Page>
-  )
-}
-
-function CheckRow({
-  title,
-  detail,
-  check,
-  loading,
-  children
-}: {
-  title: string
-  detail: string
-  check?: LinearCheck
-  loading: boolean
-  children: React.ReactNode
-}): React.JSX.Element {
-  const glyph = loading
-    ? 'running'
-    : check?.status === 'passed'
-      ? 'done'
-      : check?.status === 'failed'
-        ? 'error'
-        : 'idle'
-  const failed = !loading && check?.status === 'failed'
-  return (
-    <div className="flex items-start gap-2.5">
-      <span className="pt-0.5">
-        <StatusGlyph state={glyph} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <h3 className="text-[13px] font-medium">{title}</h3>
-        <p
-          role={failed ? 'alert' : undefined}
-          className={`text-xs leading-[18px] ${failed ? 'text-st-error' : 'text-muted'}`}
-        >
-          {loading ? t('linear.checking') : check?.message}
-        </p>
-        <p className="text-xs leading-[18px] text-muted">{detail}</p>
-      </div>
-      {children}
-    </div>
   )
 }

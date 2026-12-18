@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Orchestrators } from '../../src/main/orchestrator/orchestrators'
 import { StallWatch } from '../../src/main/orchestrator/stall-watch'
 import { OrchestratorWork, type WorkDeps } from '../../src/main/orchestrator/work'
@@ -113,7 +113,8 @@ function deps(): WorkDeps {
     checks: {
       built: async () => {},
       round: async () => ({ remarks: [], canRecheck: false }),
-      testsFixed: () => {}
+      testsFixed: () => {},
+      resolved: async () => {}
     },
     pullRequests: async () => null,
     readPulls: () => {},
@@ -280,7 +281,8 @@ it.each(['restart-checks', 'replace-checkers'] as const)(
       checks: {
         built,
         round: async () => ({ remarks: [], canRecheck: false }),
-        testsFixed: () => {}
+        testsFixed: () => {},
+        resolved: async () => {}
       }
     })
     await watch()
@@ -404,7 +406,10 @@ it('does nothing once disposed while its round waited for the turn', async () =>
     slotFreed: async () => {},
     stopBuilder: async () => {},
     notify,
-    report: (message) => reported.push(message)
+    report: (message) => reported.push(message),
+    mainTip: async () => '',
+    limitLifted: () => false,
+    autoRetry: carryOn
   })
   stalls.start()
   await minutes(20)
@@ -413,4 +418,86 @@ it('does nothing once disposed while its round waited for the turn', async () =>
   await disposed
   expect(carryOn).not.toHaveBeenCalled()
   expect(moved()).toEqual([])
+})
+
+describe('a held goal', () => {
+  // Goal g runs "Stall rules", questions run out after 5 minutes; goal h waits with "Up next".
+  async function holdG(asked: OrchestratorEvent[] = []): Promise<void> {
+    running('building', { work: { chain: 'b', items: [item()], unchecked: [] } })
+    for (const event of [
+      { type: 'settings-changed', at: at(), settings: { decideQuestionsAfterMinutes: 5 } },
+      {
+        type: 'goal-added',
+        at: at(),
+        goal: { id: 'h', text: 'h', source: { kind: 'words' }, urgent: false }
+      },
+      {
+        type: 'tasks-planned',
+        at: at(),
+        goalId: 'h',
+        tasks: [{ id: 'u', title: 'Up next', dependsOn: [], ...TASK_PLAN }]
+      },
+      ...asked
+    ] satisfies OrchestratorEvent[])
+      orchestrators.dispatch('p', event)
+    await watch()
+    await work.holdGoal('p', 'g')
+  }
+  const up = (): OrchestratorTask => byId(orchestrators.get('p').tasks, 'u', 'task')
+
+  it('stops its builder, keeps its worktree, gives the slot to the next goal and fires no timer', async () => {
+    await holdG([
+      {
+        type: 'question-asked',
+        at: at(),
+        question: { id: 'q', taskId: 't', text: '?', options: ['yes'], suggested: 'yes' }
+      }
+    ])
+    expect(cancel).toHaveBeenCalledWith('b')
+    expect(stalled()).toMatchObject({ status: 'put-aside', putAside: 'held', molyTaskId: 'm' })
+    expect(state.tasks.some(({ id }) => id === 'm')).toBe(true)
+    expect(createTask.mock.calls.map(([input]) => input.title)).toEqual(['Up next'])
+    expect(up().status).toBe('running')
+    await minutes(120)
+    expect(promptsToBuilder()).toEqual([])
+    expect(moved()).toEqual([])
+    expect(orchestrators.get('p').questions[0].answer).toBeNull()
+    expect(stalled()).toMatchObject({ status: 'put-aside', putAside: 'held' })
+  })
+
+  it('goes on once resumed and a slot frees, its builder told to continue', async () => {
+    await holdG()
+    await work.resumeGoal('p', 'g')
+    expect(stalled()).toMatchObject({ status: 'put-aside', putAside: 'held' })
+    expect(promptsToBuilder()).toEqual([])
+    await work.putAside('p', 'u')
+    expect(stalled()).toMatchObject({ step: 'building', status: 'running' })
+    expect(stalled().putAside).toBeUndefined()
+    expect(promptsToBuilder()).toEqual([t('orchestrator.agent.continueHeld')])
+    expect(createTask).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits for room on the Mac before a resumed task goes on', async () => {
+    await holdG()
+    await work.dispose()
+    work = new OrchestratorWork({
+      ...deps(),
+      heavyWork: { ...deps().heavyWork, enter: async () => ({ admitted: false, hold: 'memory' }) }
+    })
+    await work.putAside('p', 'u')
+    await work.resumeGoal('p', 'g')
+    expect(stalled()).toMatchObject({ status: 'put-aside', putAside: 'held' })
+    expect(promptsToBuilder()).toEqual([])
+  })
+
+  it('resume all brings the held goals back in their old order', async () => {
+    await holdG()
+    await work.holdGoal('p', 'h')
+    expect(cancel).toHaveBeenCalledWith('builder-m-1')
+    await work.resumeAllGoals('p')
+    expect(orchestrators.get('p').goals.map(({ heldAt }) => heldAt)).toEqual([undefined, undefined])
+    expect(stalled().status).toBe('running')
+    expect(up()).toMatchObject({ status: 'put-aside', putAside: 'held' })
+    expect(promptsToBuilder()).toEqual([t('orchestrator.agent.continueHeld')])
+  })
 })

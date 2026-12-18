@@ -1,3 +1,4 @@
+import { pauseOffscreen } from '../offscreen-motion'
 import { useState } from 'react'
 import { FileMinus, Workflow } from 'lucide-react'
 import type { AppState } from '../../../shared/types'
@@ -306,6 +307,7 @@ function LedRunningRow({ row }: { row: LedRow }): React.JSX.Element {
         {row.title}
       </span>
       <span
+        ref={row.glyph === 'running' ? pauseOffscreen : undefined}
         className={`truncate text-xs ${row.glyph === 'paused' ? 'text-st-paused' : 'text-muted'} ${row.glyph === 'running' ? 'caret' : ''}`}
         title={row.reason ? `${row.line} · ${row.reason}` : row.line}
       >

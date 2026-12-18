@@ -1,6 +1,7 @@
 import type { AgentKind, SessionCost, TicketRef } from '../types'
 import { defaultWhoBuilds, type Run, type WhoBuilds } from './builders'
 import type { Landed } from './landing'
+import type { MachineHold } from '../core-budget'
 import type { MacLimit } from '../task-limit'
 import type { MeasuredStep, RanStage } from './test-progress'
 
@@ -53,9 +54,18 @@ export interface TaskCheck {
   fixingTests?: true
   // What the last round of the tests failed on, while that is being fixed or the task is stuck on it.
   failure?: RoundFailure
-  // Only while the tests wait for room on this Mac.
-  waitsForRoom?: true
+  // Only while the tests wait for room on this Mac: what the machine is short of.
+  waitsForRoom?: MachineHold
+  // Only while its tests run again after it took in the target at the head of the merge queue: they
+  // hold no build slot, no other task merges meanwhile, and a red round counts as a failed merge.
+  mergeRetest?: { target: string }
+  // Only while its builder resolves a conflict with the target: the target's commit it must take in.
+  // The checks after it look at the resolution alone, not at the target's own work.
+  resolving?: { target: string; commit: string }
 }
+
+export const MERGE_FAILURES = ['conflict', 'tests'] as const
+export type MergeFailure = (typeof MERGE_FAILURES)[number]
 
 // Who merged a task: the author's Accept, or the orchestrator on its own.
 export const MERGED_BY = ['author', 'autopilot'] as const
@@ -89,9 +99,9 @@ export const STALL_REMEDIES = [
 ] as const
 export type StallRemedy = (typeof STALL_REMEDIES)[number]
 
-// Put aside by the author, by the author undoing its merge, or by the stall timer after its last
-// remedy moved nothing.
-export type PutAsideWhy = 'author' | 'merge-undone' | { reason: StallRemedy }
+// Put aside by the author, by the author undoing its merge, with its goal on hold, or by the stall
+// timer after its last remedy moved nothing.
+export type PutAsideWhy = 'author' | 'merge-undone' | 'held' | { reason: StallRemedy }
 
 // What a pull request needs from the builder before it can merge.
 export const PULL_FIXES = ['conflict', 'checks', 'remarks'] as const
@@ -279,6 +289,8 @@ export interface OrchestratorGoal {
   finishedAt?: string
   // When the goal left the queue unfinished, and why; its unstarted tasks went with it.
   dropped?: { at: string } & GoalDrop
+  // While the author holds the goal: none of it starts or runs, and Moly never drops it or its work.
+  heldAt?: string
 }
 
 export interface PlanSummary {
@@ -366,6 +378,32 @@ export interface TaskPlan {
   builder: Run
 }
 
+export const STOP_KINDS = [
+  'tests-failed',
+  'check-could-not-run',
+  'connection',
+  'limit',
+  'no-room',
+  'needs-author',
+  'other'
+] as const
+
+export type StopKind = (typeof STOP_KINDS)[number]
+
+export interface TaskStop {
+  kind: StopKind
+  at: string
+  // Main's tip when it stopped, once noted: a new commit on main since is what retries a stop on
+  // tests by itself.
+  main?: string
+}
+
+export const AUTO_RETRY_CAUSES = ['main-moved', 'waited', 'cleared'] as const
+
+export type AutoRetryCause = (typeof AUTO_RETRY_CAUSES)[number]
+
+export const AUTO_RETRY_FROM_MAIN = ['clean', 'conflict'] as const
+
 export interface OrchestratorTask extends TaskPlan {
   id: string
   goalId: string
@@ -402,16 +440,27 @@ export interface OrchestratorTask extends TaskPlan {
   noChangeFound?: { reason: string; at: string }
   // Only while stuck for a known reason: one line, such as an agent that could not start.
   stuckReason?: string
+  // Only while stuck: what kind of stop it was, and when. Absent on a task stuck before it was kept.
+  stop?: TaskStop
+  // Automatic tries since the author last retried by hand, never more than MAX_AUTO_TRIES; absent
+  // for none. Only the author's Try once more resets it, or a task could loop between stuck and retry.
+  autoTries?: number
+  lastAutoTry?: { cause: AutoRetryCause; at: string }
   // Only while merged by Moly on this Mac.
   merge?: TaskMerge
   // From the moment Moly opens its pull request; it stays once the pull request merged.
   pull?: TaskPull
   // Sent from the ready-to-send branch in a pull request that GitHub merged.
   onGithub?: true
-  // When its merge hit a conflict, so it merges before the rest; one task at a time holds it.
-  mergesNextSince?: string
-  // Only while ready: when the author asked the orchestrator to accept it while an agent still
-  // worked in it or a task it needs; it merges by the author once they all stop.
+  // When it became ready, which orders the merge queue; only while ready, or while it settles a
+  // merge conflict, so it keeps its place in the queue.
+  readyAt?: string
+  // Failed merges since it was planned, last merged or the author last retried it, the branch the
+  // last one was into, and how it failed: a conflict, or tests that taking the branch in broke.
+  mergeAttempts?: { count: number; target: string; failure: MergeFailure }
+  // Only while ready, or testing again before it merges: when the author asked to accept it while an
+  // agent still worked in it or a task it needs, or while it had to take its target in first; it
+  // merges by the author once they all stop and its tests pass.
   acceptAskedAt?: string
   // Handed to the orchestrator, not planned by it: built with no changes, it skips the checks.
   handedOver?: true
@@ -472,6 +521,7 @@ export interface OrchestratorSettings {
   // Display only: limits are checked whether cost is shown or not.
   showCost: boolean
   whoBuilds: WhoBuilds
+  whoReviews: Run
   runAllTests: RunAllTests
   testsPerTask: TestsPerTask
   // The author's command for one task's tests, with TEST_COMMAND_PLACES; null runs the detected ones.
@@ -504,6 +554,7 @@ export type OrchestratorSettingsChange = Partial<
     | 'taskChecks'
     | 'recheckAfterFixes'
     | 'whoBuilds'
+    | 'whoReviews'
     | 'runAllTests'
     | 'testsPerTask'
     | 'taskTestCommand'
@@ -642,6 +693,11 @@ export type OrchestratorEvent = { at: string } & (
   | { type: 'goal-added'; goal: Omit<OrchestratorGoal, 'addedAt' | 'plan'> }
   | { type: 'goal-urgency-set'; goalId: string; urgent: boolean }
   | { type: 'goal-moved'; goalId: string; index: number }
+  // Its started tasks still at work are put aside as held, keeping their worktrees; stuck ones stay
+  // stuck. They go on only after goal-resumed.
+  | { type: 'goal-held'; goalId: string }
+  // Its held tasks stay put aside until each continues, as places free up.
+  | { type: 'goal-resumed'; goalId: string }
   // The goal goes with all its tasks, those in main too; their code stays in main. Tasks of other
   // goals that waited for one of them no longer do.
   | { type: 'goal-cancelled'; goalId: string }
@@ -691,19 +747,40 @@ export type OrchestratorEvent = { at: string } & (
   | { type: 'task-accept-dropped'; taskId: string }
   | { type: 'task-checking'; taskId: string; phase: CheckPhase }
   | { type: 'task-checks-covered'; taskId: string; commit: string }
-  | { type: 'task-room-wait'; taskId: string; waits: boolean }
+  | { type: 'task-room-wait'; taskId: string; hold: MachineHold | null }
   | { type: 'task-checks-reopened'; taskId: string }
   | { type: 'task-tests-ran'; taskId: string; ran: TaskTestsRan }
   | { type: 'task-set-up'; taskId: string; lockfileHash: string }
   // `stuck`: it was the task's last round.
   | { type: 'task-round-failed'; taskId: string; stuck?: true; failure?: RoundFailure }
   // Try once more: a stuck task carries on, with one more round when it ran out of them.
-  | { type: 'task-retried'; taskId: string }
+  // byAuthor: the author's Try once more, which alone resets the automatic tries.
+  | { type: 'task-retried'; taskId: string; byAuthor?: true }
+  // Main's tip when a stuck task stopped.
+  | { type: 'task-stop-noted'; taskId: string; main: string }
+  // A stuck task tried again by itself. fromMain: it took main in first, cleanly or with a conflict
+  // its builder resolves by merging resolving.commit in.
+  | {
+      type: 'task-auto-retried'
+      taskId: string
+      cause: AutoRetryCause
+      fromMain?: (typeof AUTO_RETRY_FROM_MAIN)[number]
+      resolving?: { target: string; commit: string }
+    }
   // A task it depends on merged, so it took main in and checks again; on a conflict its builder
-  // merges main in instead.
-  | { type: 'task-updated-from-main'; taskId: string; dependencyId: string; conflict: boolean }
-  // Merging it into the target conflicted, so its builder merges the target in and it is checked again.
-  | { type: 'task-merge-conflict'; taskId: string; target: string }
+  // merges resolving.commit in instead, absent from an event logged before it was recorded.
+  | {
+      type: 'task-updated-from-main'
+      taskId: string
+      dependencyId: string
+      conflict: boolean
+      resolving?: { target: string; commit: string }
+    }
+  // Taking the target in conflicted, so its builder merges commit, the target's tip, and resolves
+  // it; an event logged before commit was recorded has none.
+  | { type: 'task-merge-conflict'; taskId: string; target: string; commit?: string }
+  // At the head of the merge queue it took in the target cleanly, so its tests run again before it merges.
+  | { type: 'task-updated-for-merge'; taskId: string; target: string }
   // Accept or merging on its own pushed the task and opened its pull request, or took one already open.
   | { type: 'task-pull-opened'; taskId: string; pull: TaskPull }
   // The builder's fixes passed the tests and were pushed to the pull request.
@@ -755,7 +832,7 @@ export type OrchestratorEvent = { at: string } & (
   | { type: 'task-builder-switched'; taskId: string; from: Run; to: Run; runsE2e?: true }
   | { type: 'task-resumed'; taskId: string }
   // reason: one line on why, when it is known.
-  | { type: 'task-stuck'; taskId: string; reason?: string }
+  | { type: 'task-stuck'; taskId: string; kind: StopKind; reason?: string }
   // Corrections found when the orchestrator checked its tasks against reality.
   | { type: 'task-found-merged'; taskId: string; checkRemarksFixed?: number; cost?: SessionCost }
   | { type: 'task-found-lost'; taskId: string; missing: 'worktree' | 'branch' }
@@ -876,6 +953,7 @@ export function defaultOrchestratorSettings(agents: readonly AgentKind[]): Orche
     dayLimitUsd: null,
     showCost: false,
     whoBuilds: defaultWhoBuilds(agents),
+    whoReviews: { agent: 'claude', model: null, effort: null },
     runAllTests: 'stops-and-every-10',
     testsPerTask: 'own',
     taskTestCommand: null,

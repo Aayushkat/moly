@@ -139,8 +139,8 @@ it('redacts remote errorMessages and field errors, strips controls and caps the 
     },
     400
   )
-  await expect(call(fetchImpl)).rejects.toThrow('bad [key][key] [key]; missing title')
-  await expect(call(reply({ errorMessages: ['a'.repeat(400)] }, 400))).rejects.toThrow(/^a{300}$/)
+  await expect(call(fetchImpl)).rejects.toThrow('bad [key][key] [key]; summary: missing title')
+  await expect(call(reply({ errorMessages: ['a'.repeat(700)] }, 400))).rejects.toThrow(/^a{600}$/)
   await expect(call(reply({ errorMessages: ['refused'], ok: true }))).rejects.toBeInstanceOf(
     JiraRefused
   )

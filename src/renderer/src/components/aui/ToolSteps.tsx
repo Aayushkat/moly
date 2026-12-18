@@ -24,7 +24,7 @@ export function ToolSteps({ steps }: StepsArgs): React.JSX.Element | null {
           <ReasoningPart key={step.id} text={step.text} />
         ) : (
           <div key={step.id}>
-            <ToolRow details={{ title: step.title, status: step.status }} result={step.output} />
+            <ToolRow details={{ ...step }} result={step.output} />
             {step.images?.map((image, index) => (
               <div key={index} className="mt-1">
                 <ThumbnailPart image={image} />

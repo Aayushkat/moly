@@ -4,9 +4,10 @@ import { z } from 'zod'
 import { LocalizedError } from '../../shared/localized-error'
 import {
   SKILL_UPDATE_MODES,
-  type SkillFlow,
+  SKILL_FLOW_KINDS,
   type SkillPreset,
   type SkillSource,
+  type StoredSkillFlow,
   type SkillUpdateMode
 } from '../../shared/types'
 import { writeAtomically } from '../atomic-write'
@@ -23,7 +24,7 @@ export interface LibraryEntry {
 export interface LibraryIndex {
   version: 1
   presets?: SkillPreset[]
-  skillFlows?: SkillFlow[]
+  skillFlows?: StoredSkillFlow[]
   updateMode?: SkillUpdateMode
   skills: Record<string, LibraryEntry>
 }
@@ -57,6 +58,10 @@ export const skillPresetSchema = z.object({
   skills: z.array(z.string())
 })
 
+export const skillFlowSchema = skillPresetSchema.extend({
+  kind: z.enum(SKILL_FLOW_KINDS).optional()
+})
+
 function uniqueIds<T extends { id: string }>(items: T[]): boolean {
   return new Set(items.map((item) => item.id)).size === items.length
 }
@@ -64,7 +69,7 @@ function uniqueIds<T extends { id: string }>(items: T[]): boolean {
 const indexSchema = z.object({
   version: z.literal(1),
   presets: z.array(skillPresetSchema).refine(uniqueIds).optional(),
-  skillFlows: z.array(skillPresetSchema).refine(uniqueIds).optional(),
+  skillFlows: z.array(skillFlowSchema).refine(uniqueIds).optional(),
   updateMode: z.enum(SKILL_UPDATE_MODES).optional(),
   skills: z.record(z.string(), entrySchema)
 })

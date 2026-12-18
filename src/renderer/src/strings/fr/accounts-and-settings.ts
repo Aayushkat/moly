@@ -49,7 +49,9 @@ export const accountsAndSettings: Pick<Translation<'fr'>, KeysOf<'accounts-and-s
     bridgeConfiguration:
       'Copiez la configuration de connexion complète depuis les réglages de Moly, puis réessayez.',
     bridgeParseError: 'L’application a envoyé du JSON non valide.',
-    bridgeInvalidRequest: 'L’application a envoyé une requête MCP non valide.'
+    bridgeInvalidRequest: 'L’application a envoyé une requête MCP non valide.',
+    addressFailed:
+      'Les apps connectées ne trouvent pas Moly : l’enregistrement de son adresse a échoué ({error}). Désactivez puis réactivez Apps dans les réglages.'
   },
   limits: {
     startWindow: 'Démarrer automatiquement la limite de 5 heures',
@@ -298,6 +300,7 @@ export const accountsAndSettings: Pick<Translation<'fr'>, KeysOf<'accounts-and-s
     grok: 'Grok',
     github: 'GitHub',
     linear: 'Linear',
+    jira: 'Jira',
     higgsfield: 'Higgsfield'
   },
   spaceCommits: {
@@ -312,8 +315,8 @@ export const accountsAndSettings: Pick<Translation<'fr'>, KeysOf<'accounts-and-s
     pluginsNone: 'Claude uniquement · aucun installé',
     pluginsFailed: 'Impossible de lire les plugins : {error}',
     manage: 'Gérer',
-    linearOn: 'Connecté · {account}',
-    linearOff: 'Non connecté',
+    connected: 'Connecté · {account}',
+    notConnected: 'Non connecté',
     prompts: 'Prompts',
     setUp: 'Configurer'
   },
@@ -467,6 +470,54 @@ export const accountsAndSettings: Pick<Translation<'fr'>, KeysOf<'accounts-and-s
     ellipsis: '…',
     errorBody: '{task} · {error}'
   },
+  schedules: {
+    startedTitle: 'Exécution planifiée lancée dans {task}',
+    pausedTitle: 'Planification en pause dans {task}',
+    pausedBody:
+      '{count} exécutions de suite ont échoué ou n’ont pas été ouvertes. Reprenez-la depuis le menu du worktree.',
+    invalid: 'Une planification demande un prompt, au moins un jour et une heure',
+    orchestratorWorktree: 'Le worktree de l’orchestrateur ne peut pas s’exécuter sur planification',
+    notFound: 'Ce worktree n’a pas de planification',
+    menu: 'Exécuter selon un planning…',
+    title: 'Exécuter selon un planning · {task}',
+    prompt: 'Prompt',
+    promptPlaceholder: 'Vérifie les pull requests ouvertes et résume ce qui demande mon attention',
+    agent: 'Agent',
+    noAgent: 'Cet espace ne propose aucun agent à lancer.',
+    days: 'Jours',
+    time: 'Heure',
+    awake:
+      'Les exécutions n’ont lieu que si le Mac est éveillé et Moly ouverte. Une exécution manquée entre-temps est sautée.',
+    next: 'Prochaine exécution {when}',
+    pausedWord: 'En pause',
+    pausedHint:
+      'Planification en pause : {count} exécutions consécutives ont échoué ou n’ont pas été ouvertes. Ouvrez Exécuter selon un planning pour la reprendre.',
+    paused:
+      'En pause depuis {when} : {count} exécutions de suite ont échoué ou n’ont pas été ouvertes.',
+    resume: 'Reprendre',
+    save: 'Enregistrer',
+    remove: 'Supprimer la planification',
+    runNow: 'Exécuter maintenant',
+    runNowUnsaved: 'Enregistrez vos modifications avant d’exécuter',
+    runStarted: 'Exécution lancée.',
+    runRefused: {
+      working: 'Non lancée : la dernière exécution travaille encore.',
+      cap: 'Non lancée : cette planification a déjà tourné {count} fois aujourd’hui, sa limite quotidienne.',
+      'no-account': 'Non lancée : aucun compte {agent} n’est libre pour le moment.',
+      failed: 'L’exécution n’a pas pu démarrer. Réessayez ou vérifiez l’agent de ce worktree.'
+    },
+    recent: 'Exécutions récentes',
+    noRuns: 'Aucune exécution pour l’instant.',
+    outcome: {
+      started: 'Lancée',
+      unopened: 'Non ouverte',
+      failed: 'Échec',
+      missed: 'Sautée : le Mac était en veille ou Moly fermée',
+      working: 'Sautée : la dernière exécution travaillait encore',
+      cap: 'Sautée : limite quotidienne atteinte',
+      'no-account': 'Sautée : aucun compte libre'
+    }
+  },
   shortcuts: {
     chatTextIncrease: 'Agrandir le texte du chat',
     chatTextDecrease: 'Réduire le texte du chat',
@@ -522,8 +573,8 @@ export const accountsAndSettings: Pick<Translation<'fr'>, KeysOf<'accounts-and-s
       many: 'Ce Mac : {cores} cœurs, {memoryGB} Go · occupé à {busyPct} % en ce moment'
     },
     machineAutoChoice: {
-      one: ' · Auto a choisi {count} tâche',
-      many: ' · Auto a choisi {count} tâches'
+      one: ' · Auto : {count} tâche · une par cœur, jusqu’à 90 % des cœurs de cet ordinateur',
+      many: ' · Auto : {count} tâches · une par cœur, jusqu’à 90 % des cœurs de cet ordinateur'
     },
     tasksOnThisMacHelp:
       'Chaque orchestrateur construit jusqu’à son propre nombre de tâches à la fois ; ensemble, ils n’en construisent jamais plus que cela.',
@@ -537,12 +588,17 @@ export const accountsAndSettings: Pick<Translation<'fr'>, KeysOf<'accounts-and-s
     permissionsAgentLine: '{agent} : {line}',
     appearance: 'Apparence',
     light: 'Clair',
+    aurora: 'Aurora',
+    mono: 'Mono',
+    languages: 'Langues',
+    behavior: 'Comportement',
     dark: 'Sombre',
     system: 'Système',
     notifications: 'Notifications',
     waiting: 'Vous attend',
     limits: 'Limites',
     spawned: 'Sessions lancées',
+    scheduled: 'Exécutions planifiées',
     finished: 'Terminées',
     offerClipboardScreenshots: 'Proposer les captures d’écran du presse-papiers',
     keepAwake: 'Garder l’ordinateur éveillé',

@@ -6,6 +6,8 @@ import type {
   TicketRef
 } from '../../shared/types'
 import { linearIssueUrlId } from '../../shared/linear'
+import { JIRA_KEY } from '../../shared/jira'
+import { jiraSite } from '../jira/api'
 import { tEnglish } from '../../renderer/src/strings/t'
 import { byId } from '../../shared/by-id'
 import { projectLocalMerge } from '../../shared/local-merge'
@@ -51,7 +53,14 @@ export function claudeDenyRules(policy: MergePolicy, branch: string): string[] {
   return rules
 }
 
+// The rule rebuilds the link from parts it checked, so no other text of the URL reaches the agent.
 export function linkedTicketRule(ticket: TicketRef | null | undefined): string | null {
+  if (ticket?.provider === 'jira') {
+    const url = URL.parse(ticket.url)
+    const site = url && jiraSite(url.origin)
+    if (!site || !JIRA_KEY.test(ticket.id) || url.pathname !== `/browse/${ticket.id}`) return null
+    return tEnglish('tickets.linkedJiraRule', { id: ticket.id, url: `${site}/browse/${ticket.id}` })
+  }
   if (ticket?.provider !== 'linear') return null
   const linked = linearIssueUrlId(ticket.url)
   if (linked?.id !== ticket.id) return null

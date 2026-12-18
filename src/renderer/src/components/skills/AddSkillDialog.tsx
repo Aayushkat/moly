@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Archive, Folder, GitBranch, type LucideIcon } from 'lucide-react'
 import type { SkillCandidate, SkillImportInput, SkillsSnapshot } from '../../../../shared/types'
+import { failure } from '../../format'
 import { plural, t } from '../../strings/t'
 import { ErrorBanner } from '../ErrorBanner'
 import { detectSource } from './source-kind'
-import { placeable, failure, scopeKey } from './view-model'
+import { placeable, scopeKey } from './view-model'
 import { useModal } from './hooks'
 
 const KIND = {

@@ -8,10 +8,11 @@ import {
   type ConfigVendor,
   type MolyApi
 } from '../../../shared/types'
+import { failure } from '../format'
 import { t } from '../strings/t'
 import { ErrorBanner } from './ErrorBanner'
 import { TwoTabs } from './TwoTabs'
-import { scopeKey, failure } from './skills/view-model'
+import { scopeKey } from './skills/view-model'
 
 type ScopeEntry = Awaited<ReturnType<MolyApi['listConfigScopes']>>[number]
 

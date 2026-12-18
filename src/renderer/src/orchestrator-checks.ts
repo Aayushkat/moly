@@ -1,4 +1,6 @@
+import { MAX_AUTO_TRIES, nextAutoTry } from '../../shared/orchestrator/auto-retry'
 import { outOfRounds } from '../../shared/orchestrator/checking'
+import { mergeStuckReason } from '../../shared/orchestrator/merge-queue'
 import type {
   OrchestratorState,
   OrchestratorTask,
@@ -7,6 +9,8 @@ import type {
 import type { LiveTestRun } from '../../shared/orchestrator/test-progress'
 import type { SessionWork, WorkChecks, WorkItem, WorkRemark } from '../../shared/types'
 import type { GlyphState } from './glyphs'
+import { messageTimeLabel } from './format'
+import { holdReason } from './orchestrator-settings-view'
 import { remarkSummary, skillRows, type SkillRow } from './skill-flow-panel'
 import { plural, t } from './strings/t'
 import { failedTestLines, liveRunText } from './test-progress-text'
@@ -29,11 +33,16 @@ export function checkingLine(task: OrchestratorTask): string | null {
     case 'checks':
       return t('orchestrator.checkingLine.checks')
     case 'fixing':
-      return t('orchestrator.checkingLine.fixing', { round })
+      return check.resolving
+        ? t('orchestrator.checkingLine.resolving', { target: check.resolving.target })
+        : t('orchestrator.checkingLine.fixing', { round })
     case 'pull':
       return task.pull ? t('orchestrator.checkingLine.pull', { number: task.pull.number }) : null
     case 'tests':
-      if (check.waitsForRoom) return t('orchestrator.checkingLine.waitsForRoom')
+      if (check.waitsForRoom)
+        return `${t('orchestrator.checkingLine.waitsForRoom')} · ${holdReason(check.waitsForRoom)}`
+      if (check.mergeRetest)
+        return t('orchestrator.checkingLine.mergeRetest', { target: check.mergeRetest.target })
       return round > 1
         ? t('orchestrator.checkingLine.testsRound', { round })
         : t('orchestrator.checkingLine.tests')
@@ -43,6 +52,8 @@ export function checkingLine(task: OrchestratorTask): string | null {
 export function stuckText(task: OrchestratorTask): string {
   const { check, pull, stuckReason } = task
   if (stuckReason) return stuckReason
+  const mergeStuck = mergeStuckReason(task)
+  if (mergeStuck) return mergeStuck
   if (pull?.stop)
     return t(`orchestrator.stuck.pull.${pull.stop.reason}`, {
       number: pull.number,
@@ -52,6 +63,28 @@ export function stuckText(task: OrchestratorTask): string {
   return pull && check.phase === 'pull'
     ? t('orchestrator.stuck.pull.rounds', { number: pull.number, count: check.failedRounds })
     : t('orchestrator.stuck.rounds', { count: check.failedRounds })
+}
+
+export function lastAutoTryLine({ autoTries, lastAutoTry }: OrchestratorTask): string | null {
+  return autoTries && lastAutoTry
+    ? t(`orchestrator.autoTried.${lastAutoTry.cause}`, { count: autoTries, max: MAX_AUTO_TRIES })
+    : null
+}
+
+export function stuckAutoTryLines(task: OrchestratorTask, now: Date): string[] {
+  const next = nextAutoTry(task, now.toISOString())
+  return [lastAutoTryLine(task), next && nextAutoTryLine(next, now)].filter((line) => line !== null)
+}
+
+function nextAutoTryLine(next: NonNullable<ReturnType<typeof nextAutoTry>>, now: Date): string {
+  switch (next.kind) {
+    case 'retry-at':
+      return t('orchestrator.stuck.autoNext.at', { time: messageTimeLabel(next.at, now) })
+    case 'retry-now':
+      return t('orchestrator.stuck.autoNext.now')
+    default:
+      return t('orchestrator.stuck.autoNext.mainMoves')
+  }
 }
 
 export function testsGoalText(): string {
@@ -224,6 +257,11 @@ function testsLine(task: OrchestratorTask, live: LiveTestRun | undefined): Tests
     case 'pull':
       return { glyph: 'done', text: t('orchestrator.task.testsPassed') }
     case 'tests':
+      if (check.waitsForRoom)
+        return {
+          glyph: 'idle',
+          text: `${t('orchestrator.task.testsWaitsForRoom')} · ${holdReason(check.waitsForRoom)}`
+        }
       return runningTestsLine(glyph, check.failedRounds + 1, live)
   }
 }

@@ -65,7 +65,7 @@ beforeEach(async () => {
     gitEnv: async () => env,
     isOnline: () => true,
     memoryUsedPct: async () => memoryUsedPct,
-    skillFlows: async () => [{ id: 'f', name: 'Build', skills: ['alpha'] }],
+    skillFlows: async () => [{ id: 'f', name: 'Build', skills: ['alpha'], kind: 'code' as const }],
     launchDeps: {
       baseEnv: env,
       molylabMcp: fakeMolylabMcp(),
@@ -83,7 +83,7 @@ beforeEach(async () => {
     now: () => now,
     limits: { snapshot: () => null, exhaustedUntil: () => null }
   })
-  ctx = { callerSessionId: 'a', spaceId: store.get().spaces[0].id, linear: false }
+  ctx = { callerSessionId: 'a', spaceId: store.get().spaces[0].id, linear: false, jira: false }
   show.mockClear()
 })
 afterEach(async () => {

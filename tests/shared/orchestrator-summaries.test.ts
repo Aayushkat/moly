@@ -376,7 +376,7 @@ describe('sinceSummary', () => {
       started(at(9, 10), 'Hello'),
       merged(at(10), 'Store'),
       merged(at(11), 'Show'),
-      { type: 'task-stuck', at: at(12), taskId: 'Say' },
+      { type: 'task-stuck', kind: 'other', at: at(12), taskId: 'Say' },
       {
         type: 'question-asked',
         at: at(12),

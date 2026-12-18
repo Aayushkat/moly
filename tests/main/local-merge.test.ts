@@ -6,7 +6,9 @@ import {
   askSessionToFix,
   giveLocalMergeToOrchestrator,
   handToOrchestrator,
+  hideLocalMerge,
   localMergeAtTurnEnd,
+  localMergeAtTurnStart,
   mergeIntoLocal,
   notNowLocalMerge,
   openProjectFolder,
@@ -16,7 +18,7 @@ import {
   type LocalMergeDeps
 } from '../../src/main/finish/local-merge'
 import { KeyedQueue } from '../../src/main/keyed-queue'
-import { defaultState } from '../../src/main/store'
+import { defaultState, parseState } from '../../src/main/store'
 import { byId } from '../../src/shared/by-id'
 import { newOrchestrator } from '../../src/shared/orchestrator/state'
 import type { AppState, Session, TurnEnd } from '../../src/shared/types'
@@ -113,22 +115,61 @@ describe('a session with a commit the local folder lacks', () => {
   it('asks, merges into the default branch and keeps the worktree', async () => {
     expect(await bar()).toEqual({ kind: 'ask', ahead: 1, orchestrator: false })
     const before = await head()
-    await mergeIntoLocal(d, 't', false)
+    await mergeIntoLocal(d, 's', false)
     expect(await readFile(join(repo, 'hello.txt'), 'utf8')).toBe('hello\n')
     expect(await runGit(env, repo, 'rev-parse', 'main^1')).toBe(before)
     expect(await runGit(env, worktree, 'status', '--porcelain')).toBe('')
     expect(await bar()).toEqual({ kind: 'merged' })
+    expect(state.tasks[0].localMerge?.merge?.sessionId).toBe('s')
     expect(state.projects[0].overrides.localMerge).toBeUndefined()
   })
 
+  it('stores Hide for this merge across sessions and restarts, then shows a later merge', async () => {
+    await mergeIntoLocal(d, 's', false)
+    const merge = state.tasks[0].localMerge?.merge
+    await hideLocalMerge(d, 't')
+    expect(state.tasks[0].localMerge?.merge).toEqual({ ...merge, hidden: true })
+    const restored = parseState(JSON.stringify(state))
+    expect(restored).not.toBeNull()
+    if (!restored) throw new Error('State did not restore')
+    state = restored
+    state.sessions.push(sessionOf('other', { taskId: 't' }))
+    expect(await bar()).toEqual({ kind: 'none' })
+    expect(await readLocalMerge(d, 'other')).toEqual({ kind: 'none' })
+    await commit(worktree, 'more.txt', 'more\n')
+    await mergeIntoLocal(d, 's', false)
+    expect(state.tasks[0].localMerge?.merge?.hidden).toBeUndefined()
+    expect(await bar()).toEqual({ kind: 'merged' })
+  })
+
+  it('queues Hide behind a merge of the same task', async () => {
+    const merging = mergeIntoLocal(d, 's', false)
+    const hiding = hideLocalMerge(d, 't')
+    await Promise.all([merging, hiding])
+    expect(state.tasks[0].localMerge?.merge?.hidden).toBe(true)
+    expect(await bar()).toEqual({ kind: 'none' })
+  })
+
+  it('does nothing when there is no merge or it is already hidden', async () => {
+    const update = vi.spyOn(d.store, 'update')
+    await hideLocalMerge(d, 't')
+    expect(update).not.toHaveBeenCalled()
+    expect(state.tasks[0].localMerge).toBeUndefined()
+    await mergeIntoLocal(d, 's', false)
+    await hideLocalMerge(d, 't')
+    update.mockClear()
+    await hideLocalMerge(d, 't')
+    expect(update).not.toHaveBeenCalled()
+  })
+
   it('sets the project to merge on its own with Always merge', async () => {
-    await mergeIntoLocal(d, 't', true)
+    await mergeIntoLocal(d, 's', true)
     expect(state.projects[0].overrides.localMerge).toBe('merge')
   })
 
   it('takes the merge out with Undo and keeps the commits the session made since', async () => {
     const before = await head()
-    await mergeIntoLocal(d, 't', false)
+    await mergeIntoLocal(d, 's', false)
     const newer = await commit(worktree, 'more.txt', 'more\n')
     await undoLocalMerge(d, 't')
     expect(await head()).toBe(before)
@@ -139,13 +180,13 @@ describe('a session with a commit the local folder lacks', () => {
 
   it('refuses with the local folder in its words when it is on another branch', async () => {
     await runGit(env, repo, 'switch', '-q', '-c', 'other')
-    await expect(mergeIntoLocal(d, 't', false)).rejects.toThrow(
+    await expect(mergeIntoLocal(d, 's', false)).rejects.toThrow(
       t('localMerge.refused.notOnTarget', { current: 'other', target: 'main' })
     )
   })
 
   it('refuses Undo once the default branch has moved on, with nothing changed', async () => {
-    await mergeIntoLocal(d, 't', false)
+    await mergeIntoLocal(d, 's', false)
     const moved = await commit(repo, 'later.txt', 'later\n')
     await expect(undoLocalMerge(d, 't')).rejects.toThrow(
       t('localMerge.undo.moved', { target: 'main' })
@@ -156,7 +197,7 @@ describe('a session with a commit the local folder lacks', () => {
   it('lists unsaved files and changes nothing when the folder has them', async () => {
     await writeFile(join(repo, 'README.md'), 'edited\n')
     const before = await head()
-    await mergeIntoLocal(d, 't', false)
+    await mergeIntoLocal(d, 's', false)
     expect(await head()).toBe(before)
     expect(await readFile(join(repo, 'README.md'), 'utf8')).toBe('edited\n')
     expect(await bar()).toEqual({ kind: 'unsaved', files: ['README.md'] })
@@ -166,7 +207,7 @@ describe('a session with a commit the local folder lacks', () => {
 
   it('does not count files outside git as unsaved', async () => {
     await writeFile(join(repo, 'notes.txt'), 'mine\n')
-    await mergeIntoLocal(d, 't', false)
+    await mergeIntoLocal(d, 's', false)
     expect(await bar()).toEqual({ kind: 'merged' })
     expect(await readFile(join(repo, 'notes.txt'), 'utf8')).toBe('mine\n')
   })
@@ -174,7 +215,7 @@ describe('a session with a commit the local folder lacks', () => {
   it('says so plainly when a file outside git is in the way, with nothing changed', async () => {
     await writeFile(join(repo, 'hello.txt'), 'mine\n')
     const before = await head()
-    await expect(mergeIntoLocal(d, 't', false)).rejects.toThrow(
+    await expect(mergeIntoLocal(d, 's', false)).rejects.toThrow(
       t('localMerge.refused.untrackedDiffer', { branch: 'moly/t', paths: 'hello.txt' })
     )
     expect(await head()).toBe(before)
@@ -183,7 +224,7 @@ describe('a session with a commit the local folder lacks', () => {
 
   it('names the clashing files and leaves the folder as it was', async () => {
     const newer = await commit(repo, 'hello.txt', 'other\n')
-    await mergeIntoLocal(d, 't', false)
+    await mergeIntoLocal(d, 's', false)
     expect(await head()).toBe(newer)
     expect(await runGit(env, repo, 'status', '--porcelain')).toBe('')
     expect(await bar()).toEqual({ kind: 'clash', files: ['hello.txt'], orchestrator: false })
@@ -239,7 +280,7 @@ describe('a session with a commit the local folder lacks', () => {
   it('offers nothing in a project with a remote', async () => {
     await runGit(env, repo, 'remote', 'add', 'origin', 'https://example.invalid/repo.git')
     expect(await bar()).toEqual({ kind: 'none' })
-    await expect(mergeIntoLocal(d, 't', false)).rejects.toThrow(t('localMerge.notOffered'))
+    await expect(mergeIntoLocal(d, 's', false)).rejects.toThrow(t('localMerge.notOffered'))
   })
 })
 
@@ -301,6 +342,9 @@ describe('a clean turn end', () => {
       await turnEnd()
       expect(await readFile(join(repo, 'hello.txt'), 'utf8')).toBe('hello\n')
       expect(await bar()).toEqual({ kind: 'merged' })
+      expect(state.tasks[0].localMerge?.merge?.sessionId).toBe('s')
+      state.sessions.push(sessionOf('other', { taskId: 't' }))
+      expect(await readLocalMerge(d, 'other')).toEqual({ kind: 'none' })
     })
 
     it('does nothing at a turn that did not end cleanly', async () => {
@@ -443,4 +487,19 @@ describe('Open folder', () => {
       t('localMerge.openFailed', { project: 'repo' })
     )
   })
+})
+
+it('saves a hidden merge only when its owner starts another turn', () => {
+  const update = vi.spyOn(d.store, 'update')
+  localMergeAtTurnStart(d, 'missing')
+  localMergeAtTurnStart(d, 's')
+  state.tasks[0].localMerge = { merge: { before: 'a', commit: 'b', tip: 'c', sessionId: 's' } }
+  state.sessions.push(sessionOf('other', { taskId: 't' }))
+  localMergeAtTurnStart(d, 'other')
+  expect(update).not.toHaveBeenCalled()
+  localMergeAtTurnStart(d, 's')
+  expect(state.tasks[0].localMerge.merge?.hidden).toBe(true)
+  expect(update).toHaveBeenCalledTimes(1)
+  localMergeAtTurnStart(d, 's')
+  expect(update).toHaveBeenCalledTimes(1)
 })

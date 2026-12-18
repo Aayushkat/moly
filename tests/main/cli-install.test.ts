@@ -186,6 +186,26 @@ it('stops a hung installer at the deadline and says so', async () => {
   expect(stopProcessTree).toHaveBeenCalledWith(expect.objectContaining({ pid }), expect.any(Number))
 })
 
+it('waits for the installer to close before reporting a timeout', async () => {
+  const file = pidFile()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.mocked(stopProcessTree).mockResolvedValueOnce()
+  const { service, deps, result } = serviceFor(['hang', file], null)
+  const install = service.install('claude')
+  const pid = await startedPid(file)
+  try {
+    await vi.advanceTimersByTimeAsync(INSTALL_DEADLINE_MS)
+    expect(stopProcessTree).toHaveBeenCalledOnce()
+    expect(result('claude')).toBeUndefined()
+    expect(deps.refresh).not.toHaveBeenCalled()
+  } finally {
+    process.kill(pid, 'SIGKILL')
+    await install
+  }
+  expect(result('claude')).toMatchObject({ state: 'failed', reason: t('cliInstall.timedOut') })
+  expect(alive(pid)).toBe(false)
+})
+
 it('keeps an installer it could not stop at the deadline, so quitting stops it', async () => {
   const file = pidFile()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
@@ -198,8 +218,13 @@ it('keeps an installer it could not stop at the deadline, so quitting stops it',
   expect(result('claude')).toMatchObject({ state: 'failed', reason: t('cliInstall.timedOut') })
   expect(result('claude')?.output).toContain('taskkill failed')
   expect(alive(pid)).toBe(true)
+  const [[child, startedAt]] = vi.mocked(stopProcessTree).mock.calls
+  const closed = vi.fn()
+  child.once('close', closed)
   await service.dispose()
-  expect(alive(pid)).toBe(false)
+  expect(stopProcessTree).toHaveBeenCalledTimes(2)
+  expect(stopProcessTree).toHaveBeenLastCalledWith(child, startedAt)
+  expect(closed).toHaveBeenCalledOnce()
 })
 
 it('says the installer was stopped when something else kills it', async () => {

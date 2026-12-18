@@ -19,3 +19,7 @@ export class LocalizedError extends Error {
 export function agentErrorText(error: Error): string {
   return error instanceof LocalizedError ? error.english : error.message
 }
+
+export class CommandRefusal extends Error {}
+
+export class CommandUnavailable extends Error {}

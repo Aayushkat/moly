@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { ChevronRight, Download, Info } from 'lucide-react'
 import {
   type AgentKind,
@@ -7,9 +7,10 @@ import {
   type SkillsScope
 } from '../../../../shared/types'
 import { plural, t } from '../../strings/t'
-import { NEW_SKILLS_SECTION, openSettings, useMoly } from '../../store'
+import { NEW_SKILLS_SECTION, openSettings } from '../../store'
 import { ErrorBanner } from '../ErrorBanner'
 import { AgentLogo } from '../AgentLogo'
+import { useSkillsSection } from './hooks'
 import { usePlacement } from './use-placement'
 import { AdoptAllDialog } from './AdoptAllDialog'
 import { planAdoptAll } from './adopt-all'
@@ -60,12 +61,7 @@ export function ScopeView({
   }))
   const canAddAll = planAdoptAll(offered, library, everywhere).add.length >= 2
   const { adopt, busy, error, notice, decision, change, toggle } = placement
-  const section = useMoly((store) => store.skillsSection)
-  useEffect(() => {
-    if (!section) return
-    document.getElementById(section)?.scrollIntoView()
-    useMoly.setState({ skillsSection: null })
-  }, [section])
+  useSkillsSection()
   const shared = isSharedSpace(scope)
   const switches = switchTargets(scope)
   const grok = scope.targets.find(

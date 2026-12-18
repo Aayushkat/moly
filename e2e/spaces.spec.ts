@@ -608,10 +608,14 @@ test('Linear accounts and the disconnected space link use the space accounts', a
       .getByRole('navigation', { name: t('settings.sidebar') })
       .getByRole('button', { name: 'Default', exact: true })
       .click()
-    await page.getByRole('button', { name: t('spaceTools.setUp'), exact: true }).click()
+    await page
+      .getByText(t('linear.title'), { exact: true })
+      .locator('xpath=ancestor::div[1]')
+      .getByRole('button', { name: t('spaceTools.setUp'), exact: true })
+      .click()
     await expect(page.getByText(t('linear.key.none'), { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Connect Linear', exact: true })).toHaveCount(0)
-    await page.getByRole('button', { name: t('linear.identity'), exact: true }).click()
+    await page.getByRole('button', { name: t('ticketSource.identity'), exact: true }).click()
     await expect(page.getByLabel(t('spaceAccounts.linear'), { exact: true })).toHaveValue('')
   } finally {
     await close(launched)

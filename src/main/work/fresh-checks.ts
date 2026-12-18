@@ -17,9 +17,12 @@ export interface CheckerView {
 
 export interface CheckerBrief {
   title: string
+  ticket?: string
+  spec?: { goal: string; ticket?: string; outcome: string; approach: string }
   item: string
   skill: string
-  material: { document: string } | { branch: string; base: string }
+  material:
+    { document: string } | { branch: string; base: string } | { branch: string; merge: string }
   // The earlier remarks a re-check rules on; absent for a full check.
   earlier?: { id: string; where: string; finding: string }[]
 }
@@ -166,7 +169,11 @@ export function afterCheckerTurn(i: {
   return i.reminders === MAX_NUDGES ? 'give-up' : 'wait'
 }
 
-export function checkerBrief(state: AppState, session: Session): CheckerBrief | undefined {
+export function checkerBrief(
+  state: AppState,
+  session: Session,
+  spec?: CheckerBrief['spec']
+): CheckerBrief | undefined {
   const view = checkerOf(state, session.id)
   const task = state.tasks.find(({ id }) => id === session.taskId)
   if (!view?.item || !task) return undefined
@@ -175,11 +182,15 @@ export function checkerBrief(state: AppState, session: Session): CheckerBrief | 
   const { recheck } = item
   return {
     title: item.title,
+    ...(item.ticket || task.ticket ? { ticket: item.ticket ?? task.ticket?.id } : {}),
+    ...(spec ? { spec } : {}),
     item: item.id,
     skill: view.role.step,
     material: document
       ? { document }
-      : { branch: task.branch, base: recheck?.commit ?? task.baseCommit ?? task.baseRef },
+      : recheck?.merge
+        ? { branch: task.branch, merge: recheck.commit }
+        : { branch: task.branch, base: recheck?.commit ?? task.baseCommit ?? task.baseRef },
     ...(recheck ? { earlier: recheck.remarks } : {})
   }
 }

@@ -320,6 +320,8 @@ it('a checker session gets only its skill, its material and how to report, and n
     [
       '<moly-task-rules>',
       t('work.checker.rules.role'),
+      t('work.checker.rules.noQuestions'),
+      t('work.checker.rules.plainSpec'),
       t('work.checker.rules.changes', {
         title: brief.title,
         branch: 'moly/task',
@@ -338,4 +340,28 @@ it('a checker session gets only its skill, its material and how to report, and n
     t('work.checker.rules.document', { title: brief.title, document: 'docs/plan.md' })
   )
   for (const text of [changes, plan]) expect(text).not.toMatch(/account|switch|limit/i)
+})
+
+it('names a linked Jira ticket with its site link and drops the query', () => {
+  const jira: TicketRef = {
+    provider: 'jira',
+    id: 'OPS-7',
+    title: 'Rotate the logs',
+    url: 'https://team.atlassian.net/browse/OPS-7?focusedCommentId=1#x'
+  }
+  const rule = t('tickets.linkedJiraRule', {
+    id: 'OPS-7',
+    url: 'https://team.atlassian.net/browse/OPS-7'
+  })
+  expect(linkedTicketRule(jira)).toBe(rule)
+  expect(taskPreamble({ ...taskRulesInput, ticket: jira })).toContain(
+    `\n${rule}\n</moly-task-rules>`
+  )
+  for (const patch of [
+    { url: 'https://team.atlassian.net.evil.test/browse/OPS-7' },
+    { url: 'http://team.atlassian.net/browse/OPS-7' },
+    { url: 'https://team.atlassian.net/browse/OPS-8' },
+    { id: 'ops-7', url: 'https://team.atlassian.net/browse/ops-7' }
+  ])
+    expect(linkedTicketRule({ ...jira, ...patch })).toBeNull()
 })

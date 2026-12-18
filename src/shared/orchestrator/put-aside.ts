@@ -4,14 +4,18 @@ export const FORGOTTEN_AFTER_DAYS = 2
 const FORGOTTEN_AFTER_MS = FORGOTTEN_AFTER_DAYS * 24 * 60 * 60 * 1000
 
 export function putAsideBy(why: PutAsideWhy): 'author' | 'moly' {
-  return why === 'author' || why === 'merge-undone' ? 'author' : 'moly'
+  return typeof why === 'object' ? 'moly' : 'author'
 }
 
+// A task held with its goal was the author's doing but is not one: it goes on with its goal, so it is
+// neither listed, reminded of nor cleared as put aside.
 export function isAuthorAside({
   status,
   putAside
 }: Pick<OrchestratorTask, 'status' | 'putAside'>): boolean {
-  return status === 'put-aside' && putAsideBy(putAside ?? 'author') === 'author'
+  return (
+    status === 'put-aside' && putAside !== 'held' && putAsideBy(putAside ?? 'author') === 'author'
+  )
 }
 
 // What the author put aside more than two days ago, except what was that old when they last chose

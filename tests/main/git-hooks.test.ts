@@ -16,7 +16,12 @@ import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
-import { installGuards, CLIENT_HOOKS, shimFileNames } from '../../src/main/finish/git-hooks'
+import {
+  installGuards,
+  restoreLaunchers,
+  CLIENT_HOOKS,
+  shimFileNames
+} from '../../src/main/finish/git-hooks'
 import { cmdLauncher } from '../../src/main/guards/launcher-cmd'
 import { shLauncher } from '../../src/main/guards/launcher-sh'
 import { MODE_FOR_POLICY } from '../../src/main/agents/adapters'
@@ -769,15 +774,16 @@ it('on Windows writes the sh and .cmd twins, the wrapper and the no-op helpers; 
   expect(await read(system.noPromptFile)).toBe('#!/bin/sh\nexit 1\n')
   expect(await read(system.noBrowserFile)).toBe('@exit /b 0\r\n')
 })
-it('leaves an unchanged launcher in place and replaces a changed one', async () => {
+it('leaves an unchanged launcher in place and replaces a changed one, saying whether it wrote any', async () => {
   const gh = join(shims, 'gh')
   const claude = join(shims, 'claude')
   const before = await readFile(claude, 'utf8')
   const inode = (await stat(gh)).ino
   await writeFile(claude, 'changed')
-  await install()
+  expect(await restoreLaunchers(guardPaths(root))).toBe(true)
   expect((await stat(gh)).ino).toBe(inode)
   expect(await readFile(claude, 'utf8')).toBe(before)
+  expect(await restoreLaunchers(guardPaths(root))).toBe(false)
 })
 it('names four shim files on macOS and eight on Windows', () => {
   expect(shimFileNames('mac')).toEqual(['claude', 'codex', 'grok', 'gh'])

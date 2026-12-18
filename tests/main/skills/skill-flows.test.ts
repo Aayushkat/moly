@@ -1,13 +1,22 @@
 import { join } from 'node:path'
 import { beforeEach, expect, it } from 'vitest'
-import { readLibraryIndex } from '../../../src/main/skills/library-index'
+import { readLibraryIndex, writeLibraryIndex } from '../../../src/main/skills/library-index'
+import { savePreset } from '../../../src/main/skills/presets'
+import type { SkillFlow, SkillPreset } from '../../../src/shared/types'
 import {
   deleteSkillFlow,
   readSkillFlows,
   saveSkillFlow
 } from '../../../src/main/skills/skill-flows'
 import { removeLibrarySkills } from '../../../src/main/skills/batch'
-import { clearFlowDefault, copySkillFlow, newSessionFlowId } from '../../../src/shared/skill-flows'
+import {
+  checksAfterFlowChange,
+  clearFlowDefault,
+  copySkillFlow,
+  findFlow,
+  flowsOfKind,
+  newSessionFlowId
+} from '../../../src/shared/skill-flows'
 import { defaultState } from '../../../src/main/store'
 import { seedLibrary, tempRoot } from '../../fixtures/skills'
 
@@ -20,23 +29,42 @@ beforeEach(async () => {
 it('saves a flow with its steps in order, renames it, reorders and removes steps', async () => {
   await saveSkillFlow(library, { id: 'f', name: ' Build ', skills: ['beta', 'alpha', 'beta'] })
   expect(await readSkillFlows(library)).toEqual([
-    { id: 'f', name: 'Build', skills: ['beta', 'alpha'] }
+    { id: 'f', name: 'Build', skills: ['beta', 'alpha'], kind: 'code' }
   ])
   await saveSkillFlow(library, { id: 'f', name: 'Ship', skills: ['alpha', 'beta', 'gamma'] })
   await saveSkillFlow(library, { id: 'f', name: 'Ship', skills: ['gamma', 'alpha'] })
   expect(await readSkillFlows(library)).toEqual([
-    { id: 'f', name: 'Ship', skills: ['gamma', 'alpha'] }
+    { id: 'f', name: 'Ship', skills: ['gamma', 'alpha'], kind: 'code' }
+  ])
+})
+
+it('reads a flow stored without a kind as code, and keeps the kind a flow was saved with', async () => {
+  const index = await readLibraryIndex(library)
+  index.skillFlows = [{ id: 'old', name: 'Old', skills: ['alpha'] }]
+  await writeLibraryIndex(library, index)
+  await saveSkillFlow(library, { id: 'p', name: 'Plan', skills: ['beta'], kind: 'plan' })
+  expect(await readSkillFlows(library)).toEqual([
+    { id: 'old', name: 'Old', skills: ['alpha'], kind: 'code' },
+    { id: 'p', name: 'Plan', skills: ['beta'], kind: 'plan' }
+  ])
+  expect((await readLibraryIndex(library)).skillFlows?.[0]).not.toHaveProperty('kind')
+})
+
+it('does not give skill sets (presets) a kind', async () => {
+  await savePreset(library, { id: 'a', name: 'A', skills: ['alpha'], kind: 'plan' } as SkillPreset)
+  expect((await readLibraryIndex(library)).presets).toEqual([
+    { id: 'a', name: 'A', skills: ['alpha'] }
   ])
 })
 
 it('keeps flow names unique ignoring case and rejects invalid names and skills', async () => {
   await saveSkillFlow(library, { id: 'a', name: 'Build', skills: [] })
   await expect(saveSkillFlow(library, { id: 'b', name: ' build ', skills: [] })).rejects.toThrow(
-    'A skill flow with this name already exists.'
+    'A review preset with this name already exists.'
   )
   await saveSkillFlow(library, { id: 'a', name: 'BUILD', skills: ['alpha'] })
   await expect(saveSkillFlow(library, { id: 'b', name: ' ', skills: [] })).rejects.toThrow(
-    'Enter a skill flow name'
+    'Enter a review preset name'
   )
   await expect(
     saveSkillFlow(library, { id: 'b', name: 'B', skills: ['../escape'] })
@@ -77,5 +105,34 @@ it('a session copy keeps its steps when the flow is edited or deleted later', as
   await deleteSkillFlow(library, 'f')
   expect(copy).toEqual({ name: 'Build', skills: ['alpha', 'beta'] })
   expect(copySkillFlow([], 'f')).toBeUndefined()
-  expect(copySkillFlow([{ id: 'f', name: 'x', skills: [] }], null)).toBeUndefined()
+  expect(copySkillFlow([{ id: 'f', name: 'x', skills: [], kind: 'code' }], null)).toBeUndefined()
+})
+
+const flows: SkillFlow[] = [
+  { id: 'c', name: 'Build', skills: [], kind: 'code' },
+  { id: 'p', name: 'Plan', skills: [], kind: 'plan' }
+]
+
+it('lists the flows of one kind and finds a flow by name only within its kind', () => {
+  expect(flowsOfKind(flows, 'plan').map((f) => f.id)).toEqual(['p'])
+  expect(flowsOfKind(flows, 'code').map((f) => f.id)).toEqual(['c'])
+  expect(findFlow(flows, 'Build', 'code')?.id).toBe('c')
+  expect(findFlow(flows, 'Build', 'plan')).toBeUndefined()
+  expect(findFlow(flows, null, 'code')).toBeUndefined()
+})
+
+it('points the checks that name a flow at its new name or at None, and nothing else', () => {
+  const checks = { planChecks: 'Build', taskChecks: 'Build' }
+  expect(checksAfterFlowChange(checks, 'Build', null)).toEqual({
+    planChecks: null,
+    taskChecks: null
+  })
+  expect(checksAfterFlowChange(checks, 'Build', 'Ship')).toEqual({
+    planChecks: 'Ship',
+    taskChecks: 'Ship'
+  })
+  expect(checksAfterFlowChange({ planChecks: null, taskChecks: 'Build' }, 'Build', null)).toEqual({
+    taskChecks: null
+  })
+  expect(checksAfterFlowChange({ planChecks: 'Other', taskChecks: null }, 'Build', null)).toBeNull()
 })

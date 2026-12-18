@@ -1,3 +1,4 @@
+import { pauseOffscreen } from '../offscreen-motion'
 import { GitPullRequest, Plus } from 'lucide-react'
 import { shortcutLabel } from '../../../shared/shortcuts'
 import { currentPlatform } from '../platform'
@@ -7,7 +8,8 @@ import type { BoardContent, RunningGroup } from '../board-menu'
 import { agentName, ageLabel } from '../format'
 import { sessionGlyph, sessionGlyphLabel } from '../glyphs'
 import { useNow } from '../hooks'
-import { problemLine, pullHeadline, type BoardPulls, type WorktreePull } from '../pull-requests'
+import type { WorktreePull } from '../../../shared/pull-requests'
+import { problemLine, pullHeadline, type BoardPulls } from '../pull-requests'
 import { openNewProject, select, useMoly } from '../store'
 import { t } from '../strings/t'
 import { AgentLogo } from './AgentLogo'
@@ -182,7 +184,10 @@ function RunningRow({ card, now }: { card: BoardCard; now: Date }): React.JSX.El
       <StatusGlyph state={sessionGlyph(card)} label={sessionGlyphLabel(card)} />
       <AgentLogo agent={card.agent} />
       <span className="truncate font-medium">{card.name}</span>
-      <span className={`truncate text-xs text-muted ${card.status === 'running' ? 'caret' : ''}`}>
+      <span
+        ref={card.status === 'running' ? pauseOffscreen : undefined}
+        className={`truncate text-xs text-muted ${card.status === 'running' ? 'caret' : ''}`}
+      >
         {line}
       </span>
       <span className="num text-right text-[11px] text-muted">

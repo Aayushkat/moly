@@ -65,6 +65,7 @@ export async function fetchClaudeUsage(
       signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal
     })
     if (!response.ok) {
+      if (response.status === 401) return usageFailure('unauthorized')
       const body = await response.text()
       const clientNotAllowed =
         /client.*not (allowed|supported)|unsupported client|user.?agent/i.test(body)
@@ -74,7 +75,6 @@ export async function fetchClaudeUsage(
       ) {
         return { ...usageFailure('refused'), clientNotAllowed }
       }
-      if (response.status === 401) return usageFailure('unauthorized')
       if (response.status === 429) {
         const retry = response.headers.get('retry-after')?.trim() ?? ''
         const delay = /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now()
@@ -103,6 +103,19 @@ const tokenHash = (token: string): string => createHash('sha256').update(token).
 
 const isExpired = (signIn: ClaudeSignIn, now: number): boolean =>
   signIn.expiresAt !== null && signIn.expiresAt <= now
+
+export async function claudeSignInWorks(
+  configDir: string | null,
+  appVersion: string,
+  signal: AbortSignal,
+  source: ClaudeCredentials = claudeCredentials(),
+  fetchImpl: typeof fetch = fetch
+): Promise<boolean> {
+  const signIn = await readClaudeSignIn(configDir, source, signal)
+  if (!signIn || isExpired(signIn, Date.now())) return false
+  const result = await fetchClaudeUsage(signIn.accessToken, appVersion, fetchImpl, signal)
+  return result.ok || result.kind !== 'unauthorized'
+}
 
 type RenewableFailure = 'unauthorized' | 'expired'
 const renewable = (kind: UsageFailureKind): kind is RenewableFailure =>

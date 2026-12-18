@@ -32,6 +32,7 @@ const chipActions = (overrides: Partial<ChipActions> = {}): ChipActions => ({
   attach: vi.fn(() => null),
   attachOffer: vi.fn(() => null),
   dismissOffer: vi.fn(),
+  handleImagePaste: vi.fn(),
   pasteFile: vi.fn(),
   remove: vi.fn(),
   edit: vi.fn((text: string) => text),
@@ -70,6 +71,7 @@ it('attaches the images of a paste at the cursor and leaves the clipboard text o
   act(() => get(container, 'textarea').dispatchEvent(event))
   expect(chips.attach).toHaveBeenCalledExactlyOnceWith(files, { start: 0, end: 0 })
   expect(event.defaultPrevented).toBe(true)
+  expect(chips.handleImagePaste).toHaveBeenCalledOnce()
 })
 
 it('routes Finder paste to the shared attachment path and prevents the filename paste', () => {
@@ -98,6 +100,7 @@ it('routes Finder paste to the shared attachment path and prevents the filename 
   textarea.value = 'see [Image #1]'
   textarea.setSelectionRange(6, 6)
   expect(getSelection()).toEqual({ start: 14, end: 14 })
+  expect(chips.handleImagePaste).not.toHaveBeenCalled()
   expect(chips.attach).not.toHaveBeenCalled()
 })
 

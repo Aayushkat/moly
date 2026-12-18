@@ -87,7 +87,7 @@ Latin-script terms stay undeclined: «у worktree», «цей pull request».
 | pack                              | пакет                          |                                                                |
 | plugin                            | плагін                         |                                                                |
 | preset                            | пресет                         |                                                                |
-| skill flow                        | ланцюжок навичок               |                                                                |
+| review preset                     | пресет перевірки               |                                                                |
 | own set (of skills)               | власний набір                  |                                                                |
 | source (git, folder)              | джерело                        |                                                                |
 | copy (of a skill)                 | копія                          |                                                                |

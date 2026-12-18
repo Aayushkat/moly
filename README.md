@@ -1,67 +1,86 @@
-# Moly Lab
+<img align="right" src=".github/readme/icon.png" width="84" alt="">
 
-Moly Lab is a calm control room for coding agents. It runs Claude Code and Codex side by side, each
-task in its own git worktree, across work and personal accounts, and shows on one board which agent
-is working, which one waits for you and what each one changed.
+# Moly
 
-Moly Lab is early software. It is built and used daily on macOS; the Windows build is new and less
-tried.
+**Build software with AI agents, even if you don’t read code.** Moly is a minimalistic, open-source
+agentic development environment (ADE).
 
-## Build it yourself
+Describe your goal in plain words. Moly’s **orchestrator** breaks it into tasks and proposes a plan.
+Once you approve it, coding agents work in parallel. They ask for your input only when the decision
+is yours.
 
-There are no published builds yet: you build Moly Lab from source on your own machine.
+[**Build from source**](BUILDING.md) or send this to your coding agent:
 
-You need:
+`Build and install Moly from https://github.com/molylab/molylab`
 
-- A Mac with Apple silicon and an administrator account, for the macOS app. For Windows, see below.
-- Node.js 22 (22.13 or newer) or 24, and git (`xcode-select --install` brings it).
-- The agents you want to run, on your `PATH`: Claude Code (`npm install -g @anthropic-ai/claude-code`)
-  and Codex (`npm install -g @openai/codex`).
-- A Claude or ChatGPT account for them; you sign in from Moly Lab's Accounts settings. Using several
-  accounts with one provider is subject to that provider's terms; that is up to you.
-- Optional: the GitHub CLI `gh`, to see pull requests.
+Downloads for Mac and Windows are coming with the Moly Lab website. For now, you need a Mac to build
+either version.
 
-Then:
+![Moly turns a request for a notes app into a plan of five tasks. After approval, Claude and Codex agents build four of them at once.](.github/readme/orchestrator.gif)
 
-```sh
-git clone https://github.com/molylab/molylab.git
-cd molylab
-npm ci
-npm run app:install
-```
+Agents work in a separate copy of the project for each task (a Git worktree). Each task must pass
+your checks before Moly merges it back into the project.
 
-`npm run app:install` builds the app and installs it as `/Applications/Moly Lab.app`, replacing a
-copy that is already there. The build is signed ad hoc and, made on your Mac, is not quarantined, so
-macOS opens it without a warning.
+## What counts as done?
 
-On Windows there is no install command: `npm run package:win`, run on a Mac, writes the installer
-`dist/Moly-Lab-Setup-<version>-x64.exe`, with `dist/SHA256SUMS` and `dist/build.json` beside it.
+You decide. Put together a **review preset**: a short list of checks made from agent skills, such as
+an audit, a code review or a test check. Choose it for the orchestrator or for new sessions, and every
+task goes through it before it counts as done.
 
-## Development
+Each check looks at the work with fresh eyes and lists what it found. The agent fixes each remark or
+explains why it left it.
 
-- Run in development: `npm run dev`. It keeps its own profile (`Moly Lab Dev`) and agent wiring,
-  apart from the installed app's; `MOLY_USER_DATA` and `MOLY_HOME` choose others.
-- Run tests: `npm test`. End-to-end tests: `npm run e2e`.
-- Type-check: `npm run typecheck`. Lint: `npm run lint`.
-- `npm ci` turns on a pre-commit hook that runs [gitleaks](https://github.com/gitleaks/gitleaks);
-  install it (`brew install gitleaks`) before you commit.
+![A review preset of three checks is chosen for the orchestrator, and a task passes it with one remark fixed.](.github/readme/checks.gif)
 
-`AGENTS.md` holds the rules every change follows, for people and coding agents alike.
+## What needs your answer?
 
-## Signed releases
+Moly strips the code editor down to what you need to steer the work. One **board** shows you, in
+plain words, what each agent is doing, what’s done and what’s waiting for you across all your
+spaces.
 
-`npm run package:release` writes a `.dmg` to `dist/release`, signed with a Developer ID
-certificate, notarized by Apple and stapled. It needs a **Developer ID Application** certificate in
-the login keychain (`CSC_NAME` picks one of several), a notarytool keychain profile named in
-`MOLY_NOTARY_PROFILE`, and a real `node_modules` from `npm ci`; it stops before building when any of
-them is missing.
+One agent needs permission to run a command. Another asks whether to file a bug. Approve the
+command or answer the question right on the board.
 
-When the installed copy is such a release, `npm run app:install` signs the new build the same way,
-so macOS keeps the folder access it granted; without that certificate it stops and leaves the
-installed copy as it was.
+![The board shows a command to approve and a question about a lost note, alongside running and completed tasks.](.github/readme/board.gif)
 
-## License
+## Every project in its own space
 
-Apache-2.0. See `LICENSE`.
+Working on several projects, at work and on your own? Give each one a **space**, and swipe once to
+switch. Work code stays off your personal GitHub account, and your side project stays out of the
+company tracker.
+
+Each space has its own code, AI accounts, GitHub account, commit identity (name, email and SSH
+key), Linear or Jira connection, tools (MCP servers), skills and checks.
+
+## One library of skills
+
+Keep every **agent skill** you use in one library. Choose which spaces get each skill, install
+updates, build review presets from them and back the library up with Git.
+
+![The skills manager: the library, where each skill is on, and the review presets.](.github/readme/skills.gif)
+
+## Account pooling
+
+Connect several Claude and ChatGPT (Codex) accounts, and Moly treats them as one pool. It shows the usage and limits of each account, and when one reaches its limit, Moly moves
+the work to the next account, so your agents keep going.
+
+<img src=".github/readme/limits.png" width="560" alt="The limits panel: how much of its 5-hour window each account in the pool has used.">
+
+Using several accounts with one provider is subject to that provider’s terms. It’s up to you to
+check them.
+
+## Why I built Moly
+
+I’m not an engineer. I work with a lot of developers. On one project, our team had two weeks to
+build the whole thing. We did much of the work with AI agents.
+
+What I needed was an orchestrator I could trust to run on its own: one that plans the work, hands
+it to agents, checks it through a review flow I can read, and follows rules I set, so I only step in
+when a decision is mine. I also needed my personal projects kept apart from work, and one place to
+switch between them. I couldn’t find that, so I started building Moly right away.
+
+---
+
+Moly Lab is licensed under [Apache-2.0](LICENSE).
 
 Made by [Pavlo Kharmanskyi](https://github.com/kharmanskyi).

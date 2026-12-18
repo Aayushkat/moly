@@ -11,11 +11,12 @@ import { bestAccount, startAccounts, startFrozen } from '../../../shared/start-a
 import { StartAccount } from './StartAccount'
 import { accountTooltip, snapshotOf } from '../limits'
 import { useNow } from '../hooks'
-import { newSessionFlowId } from '../../../shared/skill-flows'
+import { newTaskPresets } from '../preset-readiness'
 import { newTaskProjectId, projectLabel, projectName } from '../board-model'
 import { agentName, errorMessage, shortRef } from '../format'
 import { closeNewTask, submitNewTask, useMoly, type NewTaskRequest } from '../store'
 import { t } from '../strings/t'
+import { ChoiceMenu } from './ChoiceMenu'
 import { useLoaded } from './skills/hooks'
 import { TicketPicker } from './TicketPicker'
 import { VendorPlate } from './VendorPlate'
@@ -62,14 +63,19 @@ export function NewTaskDialog(props: { state: AppState } & NewTaskRequest): Reac
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [chosenFlow, setChosenFlow] = useState<string | null | undefined>(undefined)
-  const loadedFlows = useLoaded(
-    async () => (await window.moly.readSkills()).skillFlows,
-    [],
-    'skillFlows.loadFailed'
-  )
-  const flows = loadedFlows.value
-  const flowId = newSessionFlowId(props.state.settings, chosenFlow)
-  const flow = flows?.find((entry) => entry.id === flowId)
+  const loadedSkills = useLoaded(() => window.moly.readSkills(), [], 'skillFlows.loadFailed')
+  const spaceId = props.state.projects.find((project) => project.id === projectId)?.spaceId ?? ''
+  const presets =
+    loadedSkills.value &&
+    newTaskPresets(
+      loadedSkills.value,
+      spaceId,
+      agent,
+      props.state.settings.newSessionSkillFlowId,
+      chosenFlow
+    )
+  const presetsPending = !loadedSkills.value && !loadedSkills.error
+  const preset = presets?.choices.find((choice) => choice.value === presets.value)
   const dialogRef = useRef<HTMLDialogElement>(null)
   const titleRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -131,10 +137,16 @@ export function NewTaskDialog(props: { state: AppState } & NewTaskRequest): Reac
           : null
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault()
-    if (!accountId || busy || (from === 'ticket' ? !ticket : from === 'existing' && !source)) return
+    if (
+      !accountId ||
+      busy ||
+      presetsPending ||
+      (from === 'ticket' ? !ticket : from === 'existing' && !source)
+    )
+      return
     setBusy(true)
     setError(null)
-    const flowChoice = chosenFlow === undefined ? {} : { skillFlowId: chosenFlow }
+    const flowChoice = { skillFlowId: presets?.value ?? null }
     try {
       await submitNewTask(
         from === 'ticket' && ticket
@@ -325,29 +337,20 @@ export function NewTaskDialog(props: { state: AppState } & NewTaskRequest): Reac
               )}
             </div>
           </div>
-          {flows && flows.length > 0 && (
-            <label className="field">
+          {presets && presets.choices.length > 1 && (
+            <div className="field">
               {t('skillFlows.forSession')}
-              <select
-                className="input"
-                aria-label={t('skillFlows.forSession')}
-                value={flow?.id ?? ''}
+              <ChoiceMenu
+                label={t('skillFlows.forSession')}
+                choices={presets.choices}
+                value={presets.value}
+                onChoose={setChosenFlow}
                 disabled={busy}
-                onChange={(event) => setChosenFlow(event.target.value || null)}
-              >
-                <option value="">{t('skillFlows.none')}</option>
-                {flows.map((entry) => (
-                  <option key={entry.id} value={entry.id}>
-                    {entry.name}
-                  </option>
-                ))}
-              </select>
-              {flow && (
-                <span className="text-xs font-normal text-muted">
-                  {[...flow.skills, t('skillFlows.fixesStep')].join(' → ')}
-                </span>
+              />
+              {preset?.line && (
+                <span className="text-xs font-normal text-muted">{preset.line}</span>
               )}
-            </label>
+            </div>
           )}
           {branchRow && (
             <p className="flex h-8 items-center gap-2 rounded-md bg-bg-well px-2.5 text-xs text-muted">
@@ -358,9 +361,9 @@ export function NewTaskDialog(props: { state: AppState } & NewTaskRequest): Reac
               </span>
             </p>
           )}
-          {(error ?? loadedFlows.error) && (
+          {(error ?? loadedSkills.error) && (
             <p role="alert" className="text-xs text-st-error">
-              {error ?? loadedFlows.error}
+              {error ?? loadedSkills.error}
             </p>
           )}
         </div>
@@ -375,6 +378,7 @@ export function NewTaskDialog(props: { state: AppState } & NewTaskRequest): Reac
             disabled={
               !projectId ||
               !accountId ||
+              presetsPending ||
               (from === 'ticket' ? !ticket : from === 'existing' && (loading || !source))
             }
           >

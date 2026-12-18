@@ -405,22 +405,73 @@ async function mergeInto(
   }
 }
 
-// Takes the target's commits into the task's branch; false when they conflict, with the merge undone.
-export async function updateFromMain(
+export type TargetUpdate =
+  | { kind: 'updated' }
+  // commits: '<short hash> <subject>' of the target's commits since the branch left it that changed
+  // the clashing files.
+  | { kind: 'conflict'; files: string[]; commits: string[] }
+
+// Takes revision, the target's tip, into the task's branch. On a conflict the merge is undone, and
+// what clashed is given back.
+export async function updateFrom(
   worktree: string,
-  target: string,
+  revision: string,
   env: NodeJS.ProcessEnv
-): Promise<boolean> {
+): Promise<TargetUpdate> {
   try {
-    await git(worktree, ['merge', '--no-edit', `refs/heads/${target}`], env)
-    return true
+    await git(worktree, ['merge', '--no-edit', revision], env)
+    return { kind: 'updated' }
   } catch (error) {
-    if (await undoStoppedMerge(worktree, env)) return false
-    throw error
+    // Read before the abort, which takes the unmerged entries away; none while no merge is open.
+    let files: string[]
+    try {
+      files = splitLines(
+        await git(worktree, ['diff', '--name-only', '--diff-filter=U'], env)
+      ).filter(Boolean)
+    } catch (readError) {
+      await undoStoppedMerge(worktree, env)
+      throw readError
+    }
+    if (!(await undoStoppedMerge(worktree, env))) throw error
+    const commits =
+      files.length > 0
+        ? splitLines(
+            await git(
+              worktree,
+              [
+                'log',
+                '--format=%h %s',
+                `HEAD..${revision}`,
+                '--',
+                ...files.map((file) => `:(literal)${file}`)
+              ],
+              env
+            )
+          ).filter(Boolean)
+        : []
+    return { kind: 'conflict', files, commits }
   }
 }
 
-async function undoStoppedMerge(cwd: string, env: NodeJS.ProcessEnv): Promise<boolean> {
+// Where a builder sent to resolve a conflict with commit left its branch: unresolved while a merge
+// is still open or commit is not in it; otherwise the merge that took commit in, null when the
+// branch took it in without one, such as by a rebase.
+export async function readResolution(
+  worktree: string,
+  commit: string,
+  env: NodeJS.ProcessEnv
+): Promise<{ resolved: false } | { resolved: true; merge: string | null }> {
+  if (await gitPathExists(worktree, 'MERGE_HEAD', env)) return { resolved: false }
+  if (!(await isAncestor(worktree, commit, 'HEAD', env))) return { resolved: false }
+  const merges = await git(
+    worktree,
+    ['rev-list', '--merges', '--ancestry-path', '--reverse', `${commit}..HEAD`],
+    env
+  )
+  return { resolved: true, merge: splitLines(merges).find(Boolean) ?? null }
+}
+
+export async function undoStoppedMerge(cwd: string, env: NodeJS.ProcessEnv): Promise<boolean> {
   if (!(await gitPathExists(cwd, 'MERGE_HEAD', env))) return false
   await git(cwd, ['merge', '--abort'], env)
   return true

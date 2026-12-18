@@ -30,6 +30,7 @@ export function hasGrokAccount(space?: Space, project?: Project): boolean {
 export function clearAccountAssignments(state: AppState, id: string): void {
   for (const space of state.spaces) {
     if (space.identity.linearAccountId === id) space.identity.linearAccountId = null
+    if (space.identity.jiraAccountId === id) space.identity.jiraAccountId = null
     if (space.identity.higgsfieldAccountId === id) space.identity.higgsfieldAccountId = null
   }
   for (const identity of [

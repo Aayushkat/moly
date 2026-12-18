@@ -1,3 +1,4 @@
+import { pauseOffscreen } from '../offscreen-motion'
 import type { Pip } from '../skill-flow-item'
 import { t } from '../strings/t'
 
@@ -16,7 +17,11 @@ export function SkillFlowPips({ pips }: { pips: Pip[] }): React.JSX.Element {
       className="inline-flex flex-none items-center gap-[3px]"
     >
       {pips.map((pip, index) => (
-        <i key={index} className={`size-[7px] rounded-full border-[1.5px] ${LOOK[pip]}`} />
+        <i
+          ref={pip === 'running' ? pauseOffscreen : undefined}
+          key={index}
+          className={`size-[7px] rounded-full border-[1.5px] ${LOOK[pip]}`}
+        />
       ))}
     </span>
   )

@@ -20,6 +20,8 @@ import type { LinearAccount } from '../../shared/types'
 import { LinearKeyRejected } from '../linear/api'
 import { listLinearTickets } from './linear'
 import { listGithubTickets, GithubUnavailable } from './github'
+import { jiraListError, listSpaceJiraTickets } from './jira'
+import { spaceJiraAccount } from '../../shared/jira'
 export const MAX_TICKET_BODY = 20_000
 
 export function linearAccountFor(state: AppState, projectId: string): LinearAccount | null {
@@ -54,6 +56,7 @@ export interface TicketDeps {
   gitEnv: (projectId: string) => Promise<NodeJS.ProcessEnv>
   readSecret?: typeof readSecret
   linearEndpoint?: string
+  jiraFetch?: typeof fetch
 }
 export async function listTickets(
   d: TicketDeps,
@@ -103,7 +106,26 @@ export async function listTickets(
       }
     }
   }
-  return Promise.all(o.githubOnly ? [github()] : [linear(), github()])
+  const jira = async (): Promise<TicketList | null> => {
+    const account = spaceJiraAccount(state, project.spaceId)
+    if (!account) return null
+    try {
+      return {
+        provider: 'jira',
+        tickets: await listSpaceJiraTickets(
+          account,
+          byId(state.spaces, project.spaceId, 'space').jiraFilter,
+          { readSecret: d.readSecret, fetchImpl: d.jiraFetch }
+        ),
+        error: null
+      }
+    } catch (error) {
+      return { provider: 'jira', tickets: [], error: jiraListError(error, account.label) }
+    }
+  }
+  if (o.githubOnly) return [await github()]
+  const lists = await Promise.all([linear(), github(), jira()])
+  return lists.filter((list) => list !== null)
 }
 export async function createTaskFromTicket(
   d: TicketDeps,

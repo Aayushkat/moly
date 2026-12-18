@@ -75,8 +75,9 @@ import { readSecret } from './secrets/owned'
 import { isRecord } from '../shared/record'
 import { MOLYLAB_MCP_NAME } from './space-settings'
 import { linearAccountFor } from './tickets/tickets'
-import type { MolylabMcp } from './comms/molylab-mcp'
-import { checkerBrief } from './work/fresh-checks'
+import { jiraAccountFor } from './jira/credentials'
+import { MAX_TOOL_WAIT_SEC, type MolylabMcp } from './comms/molylab-mcp'
+import { checkerBrief, type CheckerBrief } from './work/fresh-checks'
 import { unlinkShared } from './shared-link'
 import { shPath } from './shell-quote'
 import { OUTSIDE_APPS_TOKEN_ENV } from '../shared/outside-apps'
@@ -94,6 +95,7 @@ export interface LaunchDeps extends GitDeps {
   accountInUse: (key: string) => boolean
   // The lessons the author kept for the project.
   lessons: (projectId: string) => string[]
+  taskSpec: (molyTaskId: string) => CheckerBrief['spec']
   // The English name of the language the author reads: the chosen one, else the system's.
   language: () => string
   shareHistory: typeof shareHistory
@@ -117,6 +119,7 @@ export interface LaunchInputs {
   preview: BrowserMcpInput | null
   hasRemote: boolean
   lessons: string[]
+  taskSpec?: CheckerBrief['spec']
   language: string
   defaultBranch: string
   gitHooksDir: string
@@ -501,6 +504,7 @@ function launchDeps(deps: Partial<LaunchDeps>): LaunchDeps {
     provision: deps.provision ?? provisionAccount,
     accountInUse: deps.accountInUse ?? (() => false),
     lessons: deps.lessons ?? (() => []),
+    taskSpec: deps.taskSpec ?? (() => undefined),
     language: deps.language ?? (() => 'English'),
     shareHistory: deps.shareHistory ?? shareHistory,
     historyLinked: deps.historyLinked ?? repairSharedHistory,
@@ -628,13 +632,15 @@ export async function prepareSessionLaunch(
   return {
     hasRemote: remote,
     lessons: deps.lessons(project.id),
+    taskSpec: session.checker ? deps.taskSpec(task.id) : undefined,
     language: deps.language(),
     defaultBranch: defaultBranchOf(baseRef),
     gitHooksDir: paths.gitHooksDir(),
     shimsDir: paths.shimsDir(),
     molylab:
       deps.molylabMcp?.issueToken(sessionId, {
-        linear: linearAccountFor(state, project.id) !== null
+        linear: linearAccountFor(state, project.id) !== null,
+        jira: jiraAccountFor(state, project.id) !== null
       }) ?? null,
     // The frontend session edits what the author shows it; it does not drive the preview.
     preview:
@@ -877,6 +883,14 @@ export function buildSessionLaunch(
   }
 
   if (inputs.molylab) {
+    if (session.agent === 'claude') {
+      // The adapter rebuilds server entries without per-server timeouts, so use the session env.
+      const minimum = (MAX_TOOL_WAIT_SEC.claude + 60) * 1000
+      const configured = Number(env.MCP_TOOL_TIMEOUT)
+      env.MCP_TOOL_TIMEOUT = String(
+        Number.isFinite(configured) && configured > minimum ? configured : minimum
+      )
+    }
     claim(MOLYLAB_MCP_NAME)
     mcpServers.push({
       type: 'http',
@@ -922,7 +936,7 @@ export function buildSessionLaunch(
       orchestrator: task.orchestratorHome && !session.planner,
       planner: session.planner,
       language: inputs.language,
-      checker: checkerBrief(state, session),
+      checker: checkerBrief(state, session, inputs.taskSpec),
       lessons: session.planner || session.id === task.builderSessionId ? inputs.lessons : []
     }),
     claudeOptions: options,
@@ -953,6 +967,7 @@ export function launchKey(
   const { githubAccountId, commitName, commitEmail, sshKeyPath } = identity
   return JSON.stringify({
     linear: linearAccountFor(state, project.id) !== null,
+    jira: jiraAccountFor(state, project.id) !== null,
     higgsfield: spaceHiggsfieldAccount(state, space.id) !== null,
     accountId: session.accountId,
     frontend: session.frontend,

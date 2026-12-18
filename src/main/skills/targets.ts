@@ -66,6 +66,14 @@ export function skillTargetId(target: SkillTarget): string {
 export const targetsIn = (targets: readonly SkillTarget[], scope: TargetScope): SkillTarget[] =>
   targets.filter((target) => scopeKey(target.scope) === scopeKey(scope))
 
+// A space that follows All spaces has only a Grok folder of its own; its Claude and Codex read All
+// spaces' folders.
+export function targetsReadIn(targets: readonly SkillTarget[], spaceId: string): SkillTarget[] {
+  const own = targetsIn(targets, { kind: 'space', spaceId })
+  if (!own.length || own.some((target) => target.vendor !== 'grok')) return own
+  return [...targetsIn(targets, { kind: 'base' }), ...own]
+}
+
 export const siblingTargets = (target: SkillTarget, all: readonly SkillTarget[]): SkillTarget[] =>
   all.filter(
     (other) => other.vendor !== target.vendor && scopeKey(other.scope) === scopeKey(target.scope)

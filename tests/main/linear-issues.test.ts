@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import type { LinearClient } from '../../src/main/linear/api'
-import { COMMENT_BUDGET, findIssues, issueRef, readIssue } from '../../src/main/linear/issues'
+import { findIssues, issueRef, readIssue } from '../../src/main/linear/issues'
+import { COMMENT_BUDGET } from '../../src/main/tickets/read-budget'
 import { MAX_TICKET_BODY } from '../../src/main/tickets/tickets'
 import { t } from '../../src/renderer/src/strings/t'
 import { linearComments, linearIssue } from '../fixtures/linear-issue'

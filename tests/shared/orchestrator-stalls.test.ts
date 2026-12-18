@@ -148,7 +148,12 @@ describe('when a running task counts as stalled', () => {
       })
     ]
     expect(check(orchestrator('building'), held, 600).actions).toEqual([])
-    const stuck = orchestrator('building', { type: 'task-stuck', at: at(1), taskId: 't' })
+    const stuck = orchestrator('building', {
+      type: 'task-stuck',
+      kind: 'other',
+      at: at(1),
+      taskId: 't'
+    })
     expect(check(stuck, idle, 600).actions).toEqual([])
   })
 })

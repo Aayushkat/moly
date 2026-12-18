@@ -1,5 +1,15 @@
+import { appendCleanupRun } from '../shared/storage'
+import { CommandStats } from './comms/command-stats'
+import { sessionKind } from './comms/session-kind'
 import { readSkillFlows } from './skills/skill-flows'
 import { InstalledBuild, readBuild } from './installed-build'
+import {
+  MIN_WINDOW_HEIGHT,
+  MIN_WINDOW_WIDTH,
+  windowPlacement,
+  type SavedWindow
+} from './window-placement'
+import { readSavedWindow, rememberWindow } from './window-memory'
 import { RUNNING_BUILD, RUNNING_COMMIT } from './written-by'
 import { openRestartWindow, type RestartWindow } from './restart-window'
 import {
@@ -11,7 +21,9 @@ import {
 } from './soft-restart'
 import { startSessionExpiry } from './session-expiry'
 import { EMPTY_IDENTITY } from '../shared/types'
-import { spaceAgents } from '../shared/start-accounts'
+import { spaceAgents, startableAgents } from '../shared/start-accounts'
+import { agentsSeeingSkills } from './skills/skill-reach'
+import type { Run } from '../shared/orchestrator/builders'
 import { gitIdentityEnv } from './git-env'
 import { SkillAgentTools } from './skills/agent-tools'
 import { SkillStats } from './work/skill-stats'
@@ -26,6 +38,7 @@ import { lastOpenedSession } from '../shared/selection'
 import { openBrowserLink } from './open-browser-link'
 import { previewSessionIds } from '../shared/session-preview'
 import { LinearAccounts } from './linear/accounts'
+import { JiraAccounts } from './jira/accounts'
 import {
   app,
   clipboard,
@@ -41,29 +54,32 @@ import {
   powerMonitor,
   powerSaveBlocker,
   protocol,
+  screen,
   shell,
   Tray,
   type NativeImage
 } from 'electron'
 import os from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { platformArg, rendererPlatform } from '../shared/platform'
 import { platform, systemSupported } from './platform'
 import { startRefusal } from './start-refusal'
 import { platformSupport } from '../shared/platform-support'
-import { appendFileSync } from 'node:fs'
+import { appendRotating } from './rotating-log'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { agentLogTarget, claudeHomes } from './agents/agent-log'
 import { deleteGrokSession } from './grok/session-delete'
 import { listClaudeAccountDirs, removeClaudeLog } from './agents/claude-log'
 import { deleteCodexThread } from './codex/thread-delete'
 import { messageOf } from '../shared/errors'
+import { openConversationIndex } from './conversations/conversation-index'
+import { registerConversationCommands } from './conversations/commands'
 import { shortCommit } from '../shared/commit'
 import type { OrchestratorEvent } from '../shared/orchestrator/state'
 import type { Journal } from './self-update/install-plan'
 import type { MolyEvent, PreviewState, ResolvedTheme, SettingsView } from '../shared/types'
-import { setCopyPlatform, setLanguage, t } from '../renderer/src/strings/t'
+import { setCopyPlatform, setLanguage, t, tEnglish } from '../renderer/src/strings/t'
 import { allowedHiggsfieldTool, finishedHiggsfieldResults } from '../shared/higgsfield'
 import { HiggsfieldConnections } from './higgsfield/connection'
 import { MEDIA_SCHEME } from './higgsfield/media'
@@ -121,20 +137,28 @@ import { buildAdvice } from './storage/advice'
 import { branchFacts } from './storage/branch-facts'
 import { freeTarget, type FreeDeps } from './storage/free-targets'
 import { installHint } from './storage/install-hint'
+import { ConsoleDigest } from './dev-server/console-digest'
+import { AgentNotes } from './dev-server/agent-notes'
+import { DevServerWatch, tcpProbe } from './dev-server/port-watch'
 import { StorageCleaner } from './storage/storage-cleaner'
 import { cleanupTask } from './finish/cleanup'
-import { localMergeAtTurnEnd, type LocalMergeDeps } from './finish/local-merge'
+import {
+  localMergeAtTurnEnd,
+  localMergeAtTurnStart,
+  type LocalMergeDeps
+} from './finish/local-merge'
 import { KeyedQueue } from './keyed-queue'
 import { stateReconciler } from './state-reconciler'
 import { FreezeExpiry } from './accounts/freeze-expiry'
-import { ClaudeUsageReader } from './limits/claude-usage'
+import { claudeSignInWorks, ClaudeUsageReader } from './limits/claude-usage'
 import { readCodexUsage } from './limits/codex-usage'
 import { usageFailure } from './limits/usage'
 import { Notifier } from './notifier'
+import { Scheduler } from './schedules/scheduler'
 import { attentionBadge } from './attention-badge'
 import { startTray, type AppTray } from './tray'
 import { onSystemShutdown } from './system-shutdown'
-import { installGuards } from './finish/git-hooks'
+import { installGuards, restoreLaunchers, type GuardLaunchers } from './finish/git-hooks'
 import { appDiagnosticsDeps } from './diagnostics/app'
 import { exportDiagnostics } from './diagnostics/export'
 import { paths } from './paths'
@@ -196,6 +220,7 @@ import { readRepositoryPulls, runGh } from './pull-requests/reader'
 import { PullRequestWatcher } from './pull-requests/watcher'
 import { projectGh } from './orchestrator/pull-request'
 import { sweepAgentProcesses } from './agents/agent-processes'
+import { responsibleBundleId, watchFolderRefusals } from './folder-access/refusal-watch'
 import { testSecretStore } from './test-secrets'
 import { installCdpGateway } from './preview/cdp/gateway'
 import { PreviewTokens } from './preview/cdp/preview-tokens'
@@ -215,9 +240,14 @@ import { byId } from '../shared/by-id'
 import { builtInSpaceRename } from './spaces'
 import { LoopbackServer } from './comms/loopback-server'
 import { Messenger, registerMessagingTools } from './comms/messenger'
-import { MolylabMcp } from './comms/molylab-mcp'
+import { isAppCaller, MolylabMcp } from './comms/molylab-mcp'
+import { OutsideAppsEndpoint } from './outside-apps/endpoint'
+import { OUTSIDE_APPS_ADDRESS_FILE } from '../shared/outside-apps'
 import { SIGN_IN_CHECK_INTERVAL_MS } from '../shared/read-cadence'
 import { readLinearTicket, registerLinearTools } from './linear/tools'
+import { registerJiraTools } from './jira/tools'
+import { registerSpaceTools } from './comms/space-tools'
+import { registerScriptTools } from './comms/script-tools'
 import { linearAccountFor } from './tickets/tickets'
 
 setCopyPlatform(platform)
@@ -233,12 +263,25 @@ function prepareWindow(window: BrowserWindow): void {
   if (hidden) hideTestWindow(window, platform)
 }
 
+function savedWindow(): SavedWindow | null {
+  try {
+    return readSavedWindow(paths.windowFile())
+  } catch (error) {
+    recordExit('Could not read the saved window place', error)
+    return null
+  }
+}
+
 function createWindow(): BrowserWindow {
+  const placement = windowPlacement(
+    savedWindow(),
+    screen.getAllDisplays(),
+    screen.getPrimaryDisplay()
+  )
   const window = new BrowserWindow({
-    width: 1280,
-    height: 820,
-    minWidth: 960,
-    minHeight: 600,
+    ...placement.bounds,
+    minWidth: MIN_WINDOW_WIDTH,
+    minHeight: MIN_WINDOW_HEIGHT,
     show: false,
     ...windowChrome(platform, nativeTheme.shouldUseDarkColors ? 'dark' : 'light'),
     title: t('app.name'),
@@ -257,6 +300,8 @@ function createWindow(): BrowserWindow {
   prepareWindow(window)
   hideMenuBar(window, platform)
   window.once('ready-to-show', () => {
+    // Not earlier: on Windows maximize() also shows the window, before its page has painted.
+    if (placement.maximized) window.maximize()
     present(window, hidden, platform)
     if (startCheckMarker)
       void writeFile(startCheckMarker, '').then(
@@ -419,18 +464,21 @@ async function start(): Promise<void> {
   // Before the window and the skills scan, so a pack deleted last run never shows again for a moment.
   await held?.recycleAll()
   const window = createWindow()
-  await installGuards({
+  const launchers: GuardLaunchers = {
     system:
       platform === 'windows'
         ? { platform, noPromptFile: paths.noPrompt(), noBrowserFile: paths.noBrowser() }
         : { platform },
-    hooksDir: paths.gitHooksDir(),
     shimsDir: paths.shimsDir(),
-    hookSource: join(app.getAppPath(), 'resources/git-hooks/molylab-hook'),
-    codexRulesSource: join(app.getAppPath(), 'resources/codex/molylab.rules'),
-    codexRulesFile: paths.codexRulesFile(),
     codexWrapperFile: paths.codexWrapper(),
     policy: { runner: process.execPath, script: join(__dirname, 'guard-policy.js') }
+  }
+  await installGuards({
+    ...launchers,
+    hooksDir: paths.gitHooksDir(),
+    hookSource: join(app.getAppPath(), 'resources/git-hooks/molylab-hook'),
+    codexRulesSource: join(app.getAppPath(), 'resources/codex/molylab.rules'),
+    codexRulesFile: paths.codexRulesFile()
   })
   const mcpSecretsRetired = await migrateMcpState(paths.stateFile())
   const store = new StateStore(paths.stateFile())
@@ -485,6 +533,12 @@ async function start(): Promise<void> {
   if (!mcpSecretsRetired) reportOnce(t('errors.mcp.migrationCleanupFailed'))
   if (install.message) reportOnce(install.message)
   store.onWriteFailed((error) => reportOnce(error.message))
+  const windowMemory = rememberWindow({
+    window,
+    file: paths.windowFile(),
+    displayIdOf: (bounds) => screen.getDisplayMatching(bounds).id,
+    failed: (error) => reportOnce(t('errors.windowPlaceNotSaved', { detail: messageOf(error) }))
+  })
   let updatePreparer: UpdatePreparer | null = null
   const orchestrators = new Orchestrators({
     dir: paths.orchestratorsDir(),
@@ -504,6 +558,7 @@ async function start(): Promise<void> {
   if (install.event) logUpdate(install.event)
   // Only a packaged app has an installed copy to update.
   if (app.isPackaged && platformSupport(platform).selfUpdate) {
+    const runningApp = installedApp(process.execPath)
     updatePreparer = new UpdatePreparer({
       running: RUNNING_COMMIT,
       updatesDir: paths.updatesDir(),
@@ -513,7 +568,7 @@ async function start(): Promise<void> {
       isAncestor,
       commitsBetween,
       env: async () => cleanAmbientEnv(await resolveShellEnv()),
-      prepare: prepareUpdate,
+      prepare: (job) => prepareUpdate({ ...job, runningApp }),
       report: reportOnce,
       offered: (tasks) => emit({ type: 'update-ready', tasks })
     })
@@ -528,6 +583,10 @@ async function start(): Promise<void> {
   } catch {
     reportOnce(t('linear.accounts.migrationFailed'))
   }
+  const jiraAccounts = new JiraAccounts({
+    store,
+    refreshIdentities: () => manager.refreshIdentities()
+  })
   const keepAwake = new KeepAwake({
     hold: platform === 'windows' ? blockerHold(powerSaveBlocker) : caffeinateHold(spawnProcess),
     onError: reportOnce
@@ -537,7 +596,7 @@ async function start(): Promise<void> {
   // Synchronous, so the line of a lid restore on Quit is written before Moly exits.
   const appendStartLog = (line: string): void => {
     try {
-      appendFileSync(startLog, `${line}\n`, { mode: 0o600 })
+      appendRotating(startLog, `${line}\n`, 0o600)
     } catch (error) {
       console.error(t('errors.startLogFailed'), error)
     }
@@ -566,23 +625,22 @@ async function start(): Promise<void> {
     powerMonitor.on('on-battery', lidOnBattery)
     powerMonitor.on('on-ac', lidOnAdapter)
   }
+  const readBusyCores = cpuLoad(os.cpus, Date.now)
   const machineReads = {
-    load: platform === 'windows' ? cpuLoad(os.cpus, Date.now) : osLoad,
+    load: platform === 'windows' ? readBusyCores : osLoad,
+    busyCores: readBusyCores,
     memoryUsedPct: () => memoryProbe.usedPct()
   }
-  // Set once emit and the orchestrator exist; a ceiling that changes before then is read from
-  // heavyWork when the window loads.
-  let ceilingChanged: (ceiling: number) => void = () => {}
   const machine = readMachine()
   const machineStatus = new MachineStatusPublisher(machine, (status) =>
     emit({ type: 'machine-status', status })
   )
-  const heavyWork = new HeavyWork(machine, machineReads, (ceiling) => ceilingChanged(ceiling))
+  const heavyWork = new HeavyWork(machine, machineReads)
   const machineProbe = new MachineProbe({
     ...machineReads,
     sampled: (reading) => {
       heavyWork.sampled(reading)
-      machineStatus.sampled(reading, heavyWork.autoCeiling())
+      machineStatus.sampled(reading)
     }
   })
   machineProbe.start()
@@ -708,6 +766,21 @@ async function start(): Promise<void> {
     language: () => summaryLanguageName(store.get().settings, systemLocale()),
     lessons: (projectId) =>
       orchestrators.canAct(projectId) ? keptLessons(orchestrators.get(projectId)) : [],
+    taskSpec: (molyTaskId) => {
+      const molyTask = store.get().tasks.find(({ id }) => id === molyTaskId)
+      if (!molyTask) return undefined
+      const board = orchestrators.all().find(({ projectId }) => projectId === molyTask.projectId)
+      if (!board) return undefined
+      const task = board.tasks.find((task) => task.molyTaskId === molyTaskId)
+      if (!task) return undefined
+      const goal = board.goals.find(({ id }) => id === task.goalId)
+      return {
+        goal: goal?.text ?? '',
+        ticket: goal?.source.kind === 'ticket' ? goal.source.ticket.id : undefined,
+        outcome: task.outcome,
+        approach: task.approach
+      }
+    },
     gh: findGh,
     ghToken: recentGhTokens(async (dir, login) =>
       ghAuthToken(await findGh(), dir, login, await resolveShellEnv())
@@ -773,7 +846,9 @@ async function start(): Promise<void> {
     skillUpdatesAbort.signal,
     resolveShellEnv
   )
+  const conversations = openConversationIndex(paths.conversationIndex())
   const manager = new SessionManager({
+    conversations,
     agentLogs: {
       target: async (state, session) =>
         agentLogTarget(state, session, {
@@ -809,6 +884,7 @@ async function start(): Promise<void> {
     store,
     notifier,
     pathValue: resolveShellPath,
+    restoreLaunchers: () => restoreLaunchers(launchers),
     worktreeRoot: paths.worktreeRoot(),
     handoffsDir: paths.handoffsDir(),
     emit,
@@ -816,6 +892,19 @@ async function start(): Promise<void> {
     launchDeps,
     startLog: appendStartLog
   })
+  if (platform === 'mac') {
+    const stopRefusalWatch = watchFolderRefusals({
+      bundleId: responsibleBundleId(app.isPackaged),
+      onRefusal: ({ service, accessingPath, loggedAt }, group) => {
+        if (group === null || !manager.folderAccessRefused(group, { service, loggedAt }))
+          console.warn('macOS refused a process outside any agent session', {
+            service,
+            program: basename(accessingPath)
+          })
+      }
+    })
+    app.on('will-quit', stopRefusalWatch)
+  }
   const loopback = new LoopbackServer()
   await loopback.start()
   const previewTokens = new PreviewTokens()
@@ -836,11 +925,34 @@ async function start(): Promise<void> {
     tokens: previewTokens,
     leases: previewLeases
   })
+  const commandStats = new CommandStats(dirname(paths.stateFile()))
+  await commandStats.load().catch((error: unknown) => reportOnce(messageOf(error)))
   const molylabMcp = new MolylabMcp({ server: loopback, store, sessions: manager })
+  molylabMcp.commands.onDispatched((event) => {
+    const caller = event.caller
+    // Counters are per session kind; an app has no session.
+    if (isAppCaller(caller)) return
+    const state = store.get()
+    const session = state.sessions.find(({ id }) => id === caller.callerSessionId)
+    const task = state.tasks.find(({ id }) => id === session?.taskId)
+    const recorded = task ? orchestrators.recordedSession(task.projectId) : null
+    commandStats.record(event, sessionKind(state, session, recorded))
+  })
   launchDeps.molylabMcp = molylabMcp
   const messenger = new Messenger({ store, sessions: manager, limits })
+  registerConversationCommands(molylabMcp, store, conversations)
   registerMessagingTools(molylabMcp, messenger)
   registerLinearTools(molylabMcp, { store })
+  registerJiraTools(molylabMcp, { store })
+  registerScriptTools(molylabMcp, join(__dirname, 'script-worker.js'))
+  const outsideApps = new OutsideAppsEndpoint({
+    server: loopback,
+    store,
+    mcp: molylabMcp,
+    addressFile: join(paths.userData(), OUTSIDE_APPS_ADDRESS_FILE),
+    failed: (error) => reportOnce(t('outsideApps.addressFailed', { error: messageOf(error) }))
+  })
+  void outsideApps.reconcile(store.get().outsideApps.enabled)
   const higgsfield = new HiggsfieldConnections({
     store,
     openBrowser: openBrowserLink,
@@ -909,7 +1021,8 @@ async function start(): Promise<void> {
     checks: {
       built: (builderId, task, recheck) => taskChecks.built(builderId, task, recheck),
       round: (builderId) => taskChecks.round(builderId),
-      testsFixed: (builderId) => taskChecks.testsFixed(builderId)
+      testsFixed: (builderId) => taskChecks.testsFixed(builderId),
+      resolved: (builderId, task, from) => taskChecks.resolved(builderId, task, from)
     },
     linear: linearSource({
       state: () => store.get(),
@@ -955,6 +1068,9 @@ async function start(): Promise<void> {
   await manager.checks
     .sweep(store.get().sessions)
     .catch((error: unknown) => console.error('Sweeping checks files failed', error))
+  void manager
+    .indexConversations()
+    .catch((error: unknown) => console.error('Indexing conversations failed', messageOf(error)))
   const skillStats = new SkillStats(store.checksDirectory)
   const continuing = (id: string): boolean =>
     manager.isContinuing(id) || switchController.isSwitching(id)
@@ -963,16 +1079,13 @@ async function start(): Promise<void> {
     sessions: manager,
     startOptions: (projectId, agent) => startOptions(store.get(), limits, { projectId, agent }),
     continuing,
-    fixingTests: (builderId: string): boolean => orchestratorWork.fixingTests(builderId)
+    fixingTests: (builderId: string): boolean => orchestratorWork.fixingTests(builderId),
+    whoReviews: (builderId): Run | null => orchestratorWork.whoReviews(builderId),
+    startableAgents: (projectId) => startableAgents(store.get(), projectId),
+    agentsSeeing: (projectId, skills) => agentsSeeingSkills(store.get(), projectId, skills)
   })
   const stopCheckTurns = manager.onTurnEnd((event) => checkSessions.turnEnded(event))
   // After the checker sessions, so a checker that gave up at this turn end no longer holds its check.
-  ceilingChanged = (ceiling) => {
-    emit({ type: 'auto-ceiling', ceiling })
-    // Under Auto, room under a raised ceiling may be what queued tasks of any project wait for.
-    if (store.get().settings.tasksOnThisMac === 'auto')
-      void orchestratorWork.checkSources(projectIds())
-  }
   const stopOrchestratorTurns = manager.onTurnEnd((event) => orchestratorWork.onTurnEnd(event))
   lateObservers.push((event) => {
     if (event.type === 'session-status' && event.status !== 'running')
@@ -990,6 +1103,9 @@ async function start(): Promise<void> {
     report: reportOnce,
     queue: new KeyedQueue()
   }
+  const stopLocalMergeStarts = manager.beforeDispatch(async (id) => {
+    localMergeAtTurnStart(localMerge, id)
+  })
   const stopLocalMergeTurns = manager.onTurnEnd((event) => {
     void localMergeAtTurnEnd(localMerge, event)
   })
@@ -1094,6 +1210,11 @@ async function start(): Promise<void> {
       void orchestratorWork.pullsRead(view)
     }
   })
+  registerSpaceTools(molylabMcp, {
+    store,
+    attention: manager,
+    pulls: () => pullRequests.current()
+  })
   const stopPullTurns = manager.onTurnEnd(({ sessionId }) => pullRequests.turnEnded(sessionId))
   const stopPullCalls = manager.onToolCall((sessionId, update) =>
     pullRequests.toolCalled(sessionId, update.rawInput)
@@ -1112,6 +1233,15 @@ async function start(): Promise<void> {
   )
   const pauseTimer = setInterval(checkPaused, PAUSE_TICK_MS)
   powerMonitor.on('resume', checkPaused)
+  const scheduler = new Scheduler({
+    store,
+    sessions: manager,
+    limits,
+    notify: (notification) => notifier.notify(notification),
+    power: powerMonitor,
+    failed: (error) => reportOnce(messageOf(error))
+  })
+  scheduler.start()
   // A reloaded renderer starts with no chats, and the append events only extend an item it holds.
   const releasePromptEdits = (): void => {
     void manager.releasePromptEdits().catch((error: unknown) => reportOnce(messageOf(error)))
@@ -1125,7 +1255,8 @@ async function start(): Promise<void> {
     store,
     pathValue: resolveShellPath,
     freshPathValue: refreshShellPath,
-    emit
+    emit,
+    molylabMcp
   })
   const cliInstall = new CliInstallService({
     platform,
@@ -1154,7 +1285,10 @@ async function start(): Promise<void> {
     sessions: manager,
     accounts,
     limits,
-    renew: renewClaudeLogin
+    renew: async (configDir, signal) => {
+      await renewClaudeLogin(configDir, signal)
+      return claudeSignInWorks(configDir, appVersion, signal)
+    }
   })
   const stopSignInRecovery = manager.onTurnEnd((event) => signInRecovery.onTurnEnd(event))
   const healthTimer = setInterval(() => {
@@ -1247,22 +1381,51 @@ async function start(): Promise<void> {
           live: manager.liveSessions(),
           now: Date.now(),
           ages,
-          folders: adviceFolders
+          folders: adviceFolders,
+          home: paths.realHome(),
+          platform
         }
       ),
     free: (kind, id, ages) => freeTarget(freeDeps, kind, id, ages),
+    label: (kind, id) =>
+      kind === 'worktrees' || kind === 'packages'
+        ? (store.get().tasks.find((task) => task.id === id)?.title ?? id)
+        : withTilde(id, paths.realHome(), platform),
     settings: () => store.get().settings.autoCleanup,
-    lastRun: () => store.get().lastCleanup,
+    lastRun: () => store.get().cleanupRuns[0] ?? null,
     record: (run) =>
       store.update((draft) => {
-        draft.lastCleanup = run
+        draft.cleanupRuns = appendCleanupRun(draft.cleanupRuns, run)
       }),
     freed: () => storage.open(),
     emit: (advice) => emit({ type: 'storage-advice', advice }),
-    now: Date.now
+    now: Date.now,
+    idleMs: () => powerMonitor.getSystemIdleTime() * 1000
   })
   window.webContents.on('did-finish-load', () => cleaner.publish())
   const stopInstallHint = manager.beforeTurn((sessionId) => installHint(store, sessionId))
+  const agentNotes = new AgentNotes(manager)
+  const consoleDigest = new ConsoleDigest({
+    state: () => store.get(),
+    notes: agentNotes
+  })
+  const stopConsoleDigest = previews.onConsoleError((id, url, message) =>
+    consoleDigest.record(id, url, message)
+  )
+  const devServers = new DevServerWatch({
+    emit: (ports) => emit({ type: 'dev-servers', ports }),
+    probe: tcpProbe,
+    stopped: (sessionIds, address) => {
+      for (const id of sessionIds)
+        agentNotes.deliver(id, tEnglish('prompts.devServerStopped', { address }))
+    },
+    answering: (sessionIds, address) => {
+      for (const id of sessionIds)
+        agentNotes.withdraw(id, tEnglish('prompts.devServerStopped', { address }))
+    }
+  })
+  window.webContents.on('did-finish-load', () => devServers.publish())
+  devServers.reconcile(store.get())
   cleaner.start()
   await skills.drain()
   const skillAgents = new SkillAgentTools({
@@ -1403,6 +1566,7 @@ async function start(): Promise<void> {
     orchestrators,
     orchestratorWork,
     workPanel,
+    commandStats,
     skillStats,
     higgsfield,
     media,
@@ -1419,6 +1583,7 @@ async function start(): Promise<void> {
     skillAgents,
     skills,
     linearAccounts,
+    jiraAccounts,
     previews,
     colorScheme,
     pins,
@@ -1433,6 +1598,7 @@ async function start(): Promise<void> {
     cleaner,
     store,
     manager,
+    scheduler,
     accounts,
     cliCheck,
     cliInstall,
@@ -1467,6 +1633,10 @@ async function start(): Promise<void> {
     storage.dispose()
     cleaner.dispose()
     stopInstallHint()
+    devServers.dispose()
+    stopConsoleDigest()
+    consoleDigest.dispose()
+    agentNotes.dispose()
     stopAuthorTurns()
     skillChecks.stop()
     skillAgents.dispose()
@@ -1476,6 +1646,7 @@ async function start(): Promise<void> {
     previews.disposeAll()
     stopSessionExpiry()
     clearInterval(pauseTimer)
+    scheduler.dispose()
     clearInterval(tickets)
     clearInterval(recoveryTimer)
     powerMonitor.removeListener('suspend', suspendRecovery)
@@ -1498,6 +1669,7 @@ async function start(): Promise<void> {
     stopSpawnedNotifications()
     stopOrchestratorTurns()
     stopFastStarts()
+    stopLocalMergeStarts()
     stopLocalMergeTurns()
     stopOrchestratorStarts()
     stopOrchestratorQuestions()
@@ -1532,8 +1704,10 @@ async function start(): Promise<void> {
       step('account-checks', () => accounts.stopHealthChecks()),
       step('self-check', () => cliCheck.cancel()),
       step('cli-install', () => cliInstall.dispose()),
+      step('outside-apps', () => outsideApps.stop()),
       step('loopback', () => loopback.stop())
     ])
+    conversations?.close()
     const unsaved = (error: unknown): StopProblem => ({
       message: t('errors.quitStateNotSaved'),
       detail: messageOf(error)
@@ -1565,6 +1739,12 @@ async function start(): Promise<void> {
       await step('orchestrators', () => orchestrators.flush())
     } catch (error) {
       problems.push({ message: messageOf(error) })
+    }
+    await step('command-stats', () => commandStats.flush())
+    try {
+      await step('window', () => windowMemory.flush())
+    } catch (error) {
+      problems.push({ message: t('errors.windowPlaceNotSaved', { detail: messageOf(error) }) })
     }
     return problems
   }
@@ -1692,6 +1872,7 @@ async function start(): Promise<void> {
     shuttingDown: () => shuttingDown
   })
   store.onChange((state) => {
+    void outsideApps.reconcile(state.outsideApps.enabled)
     const projectIds = state.projects.map(({ id }) => id)
     orchestrators.reconcile(projectIds)
     updatePreparer?.projectsAre(projectIds)
@@ -1713,6 +1894,9 @@ async function start(): Promise<void> {
     previewTokens.reconcile(sessionIds)
     previewLeases.reconcile(sessionIds)
     consoleErrors.reconcile(sessionIds)
+    consoleDigest.reconcile()
+    agentNotes.reconcile(sessionIds)
+    devServers.reconcile(state)
     edits.reconcile(sessionIds)
     frontendTurns.reconcile(sessionIds)
     previews.reconcile(sessionIds)
@@ -1741,6 +1925,13 @@ async function start(): Promise<void> {
     showWindow()
     emit({ type: 'open-settings', view })
   }
+  const safeReload = async (): Promise<void> => {
+    store.selectBoard()
+    previews.select(null)
+    // A failed write is reported by onWriteFailed; the renderer reads the in-memory state.
+    await store.flush().catch(() => undefined)
+    window.webContents.reload()
+  }
   const showAppMenu = (): void =>
     Menu.setApplicationMenu(
       Menu.buildFromTemplate(
@@ -1750,6 +1941,7 @@ async function start(): Promise<void> {
               void quit.request('restart')
             },
             goBack: goBack && (() => void goBack()),
+            safeReload: () => void safeReload(),
             resetChatTextSize: () => emit({ type: 'reset-chat-text-size' }),
             close: () => emit({ type: 'close' }),
             openSettings: showView('general'),
@@ -1769,7 +1961,15 @@ async function start(): Promise<void> {
       appTray = startTray({
         create: () => new Tray(windowsIcon('tray.ico')),
         buildMenu: (template) => Menu.buildFromTemplate(template),
-        actions: { open: showWindow, openSettings: showView('general'), quit: () => app.quit() }
+        actions: {
+          open: showWindow,
+          openSettings: showView('general'),
+          safeReload: () => {
+            showWindow()
+            void safeReload()
+          },
+          quit: () => app.quit()
+        }
       })
     } catch (error) {
       recordExit(messageOf(error), error)

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { swipeOffset } from '../src/renderer/src/sidebar-swipe'
+import { swipeOffset } from '../src/renderer/src/sidebar-swipe-model'
 import { t } from '../src/renderer/src/strings/t'
 import { close, launch, type Launched } from './launch'
 

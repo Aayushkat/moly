@@ -13,7 +13,7 @@ import {
   type Preparation,
   type UpdateOutcome
 } from './candidate'
-import type { prepareUpdate } from './prepare'
+import type { UpdateJob } from './prepare'
 
 interface Deps {
   // The commit the running app was built from.
@@ -26,7 +26,7 @@ interface Deps {
   isAncestor: typeof isAncestor
   commitsBetween: typeof commitsBetween
   env: () => Promise<NodeJS.ProcessEnv>
-  prepare: typeof prepareUpdate
+  prepare: (job: UpdateJob) => Promise<Preparation>
   report: (message: string) => void
   // The count of tasks the update ready brings; null once none is ready.
   offered: (tasks: number | null) => void

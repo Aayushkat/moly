@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { defaultState, parseState } from '../../src/main/store'
 import {
   endedCleanly,
+  hideLocalMergeOnTurnStart,
   localMergeBar,
   offersLocalMerge,
   queuePlace,
@@ -25,76 +27,127 @@ const facts: LocalMergeFacts = {
 
 describe('localMergeBar', () => {
   it('asks on Ask me while the branch has commits the default branch lacks', () => {
-    expect(localMergeBar('ask', facts)).toEqual({ kind: 'ask', ahead: 2, orchestrator: true })
-    expect(localMergeBar('ask', { ...facts, orchestrator: false })).toEqual({
+    expect(localMergeBar('s', 'ask', facts)).toEqual({ kind: 'ask', ahead: 2, orchestrator: true })
+    expect(localMergeBar('s', 'ask', { ...facts, orchestrator: false })).toEqual({
       kind: 'ask',
       ahead: 2,
       orchestrator: false
     })
-    expect(localMergeBar('ask', { ...facts, ahead: 0 })).toEqual({ kind: 'none' })
+    expect(localMergeBar('s', 'ask', { ...facts, ahead: 0 })).toEqual({ kind: 'none' })
   })
 
   it('asks about work not in the folder on every choice but Manual', () => {
     for (const policy of ['merge', 'orchestrator'] as const)
-      expect(localMergeBar(policy, facts).kind).toBe('ask')
-    expect(localMergeBar('manual', facts)).toEqual({ kind: 'none' })
+      expect(localMergeBar('s', policy, facts).kind).toBe('ask')
+    expect(localMergeBar('s', 'manual', facts)).toEqual({ kind: 'none' })
   })
 
   it('says the work is in the folder already instead of asking or refusing', () => {
     const inFolder = { ...facts, inFolder: true }
     const refused = { kind: 'clash' as const, files: ['a.txt'], tip: 'tip-1' }
-    expect(localMergeBar('ask', inFolder)).toEqual({ kind: 'in-folder' })
-    expect(localMergeBar('merge', inFolder, { refused })).toEqual({ kind: 'in-folder' })
-    expect(localMergeBar('manual', inFolder)).toEqual({ kind: 'none' })
+    expect(localMergeBar('s', 'ask', inFolder)).toEqual({ kind: 'in-folder' })
+    expect(localMergeBar('s', 'merge', inFolder, { refused })).toEqual({ kind: 'in-folder' })
+    expect(localMergeBar('s', 'manual', inFolder)).toEqual({ kind: 'none' })
   })
 
   it('hides the question after Not now until the branch moves on', () => {
-    expect(localMergeBar('ask', facts, { notNowAt: 'tip-1' })).toEqual({ kind: 'none' })
-    expect(localMergeBar('ask', { ...facts, tip: 'tip-2' }, { notNowAt: 'tip-1' }).kind).toBe('ask')
+    expect(localMergeBar('s', 'ask', facts, { notNowAt: 'tip-1' })).toEqual({ kind: 'none' })
+    expect(localMergeBar('s', 'ask', { ...facts, tip: 'tip-2' }, { notNowAt: 'tip-1' }).kind).toBe(
+      'ask'
+    )
   })
 
   it('shows the merge while the default branch stands at it, whatever the choice', () => {
-    const merge = { before: 'main-1', commit: 'merge-1', tip: 'tip-1' }
+    const merge = { before: 'main-1', commit: 'merge-1', tip: 'tip-1', sessionId: 's' }
     const merged = { ...facts, ahead: 0, targetTip: 'merge-1' }
-    expect(localMergeBar('ask', merged, { merge })).toEqual({ kind: 'merged' })
-    expect(localMergeBar('manual', merged, { merge })).toEqual({ kind: 'merged' })
-    expect(localMergeBar('ask', { ...merged, targetTip: 'main-2' }, { merge })).toEqual({
+    expect(localMergeBar('s', 'ask', merged, { merge })).toEqual({ kind: 'merged' })
+    expect(localMergeBar('s', 'manual', merged, { merge })).toEqual({ kind: 'merged' })
+    expect(localMergeBar('s', 'ask', { ...merged, targetTip: 'main-2' }, { merge })).toEqual({
       kind: 'none'
     })
   })
 
+  it('shows a merge only to its session while visible, and ignores legacy merges', () => {
+    const merge = { before: 'main-1', commit: 'merge-1', tip: 'tip-1', sessionId: 's' }
+    const merged = { ...facts, ahead: 0, targetTip: 'merge-1' }
+    expect(localMergeBar('other', 'ask', merged, { merge })).toEqual({ kind: 'none' })
+    expect(localMergeBar('s', 'ask', merged, { merge: { ...merge, hidden: true } })).toEqual({
+      kind: 'none'
+    })
+    const legacy = { before: merge.before, commit: merge.commit, tip: merge.tip }
+    expect(localMergeBar('s', 'ask', merged, { merge: legacy })).toEqual({ kind: 'none' })
+    expect(localMergeBar('other', 'ask', facts, { merge }).kind).toBe('ask')
+  })
+
   it('shows a refusal only while the branch stays at the tip it was made at', () => {
     const unsaved = { kind: 'unsaved' as const, files: ['a.txt'], tip: 'tip-1' }
-    expect(localMergeBar('ask', facts, { refused: unsaved })).toEqual({
+    expect(localMergeBar('s', 'ask', facts, { refused: unsaved })).toEqual({
       kind: 'unsaved',
       files: ['a.txt']
     })
-    expect(localMergeBar('merge', facts, { refused: { ...unsaved, kind: 'clash' } })).toEqual({
+    expect(localMergeBar('s', 'merge', facts, { refused: { ...unsaved, kind: 'clash' } })).toEqual({
       kind: 'clash',
       files: ['a.txt'],
       orchestrator: true
     })
-    expect(localMergeBar('ask', { ...facts, tip: 'tip-2' }, { refused: unsaved }).kind).toBe('ask')
-    expect(localMergeBar('manual', facts, { refused: unsaved })).toEqual({ kind: 'none' })
+    expect(localMergeBar('s', 'ask', { ...facts, tip: 'tip-2' }, { refused: unsaved }).kind).toBe(
+      'ask'
+    )
+    expect(localMergeBar('s', 'manual', facts, { refused: unsaved })).toEqual({ kind: 'none' })
   })
 
   it('drops an unsaved refusal once the folder has nothing unsaved', () => {
     const unsaved = { kind: 'unsaved' as const, files: ['a.txt'], tip: 'tip-1' }
-    expect(localMergeBar('ask', { ...facts, mainDirty: false }, { refused: unsaved }).kind).toBe(
-      'ask'
-    )
+    expect(
+      localMergeBar('s', 'ask', { ...facts, mainDirty: false }, { refused: unsaved }).kind
+    ).toBe('ask')
     const clash = { ...unsaved, kind: 'clash' as const }
-    expect(localMergeBar('ask', { ...facts, mainDirty: false }, { refused: clash }).kind).toBe(
+    expect(localMergeBar('s', 'ask', { ...facts, mainDirty: false }, { refused: clash }).kind).toBe(
       'clash'
     )
   })
 
   it('shows a given task while it is in the merge queue', () => {
-    expect(localMergeBar('ask', { ...facts, queuePlace: 2 }, { given: true })).toEqual({
+    expect(localMergeBar('s', 'ask', { ...facts, queuePlace: 2 }, { given: true })).toEqual({
       kind: 'given',
       place: 2
     })
-    expect(localMergeBar('ask', facts, { given: true })).toEqual({ kind: 'none' })
+    expect(localMergeBar('s', 'ask', facts, { given: true })).toEqual({ kind: 'none' })
+  })
+})
+
+describe('hideLocalMergeOnTurnStart', () => {
+  it('hides only the merging session’s bar and keeps it hidden through a restart', () => {
+    const state = defaultState()
+    state.tasks = [
+      taskOf('t', {
+        localMerge: { merge: { before: 'a', commit: 'b', tip: 'c', sessionId: 's' } }
+      })
+    ]
+    state.sessions = [sessionOf('s', { taskId: 't' }), sessionOf('other', { taskId: 't' })]
+    hideLocalMergeOnTurnStart(state, 'other')
+    expect(state.tasks[0].localMerge?.merge?.hidden).toBeUndefined()
+    hideLocalMergeOnTurnStart(state, 's')
+    const restored = parseState(JSON.stringify(state))
+    expect(restored?.tasks[0].localMerge?.merge?.hidden).toBe(true)
+    expect(
+      localMergeBar(
+        's',
+        'ask',
+        { ...facts, ahead: 0, targetTip: 'b' },
+        restored?.tasks[0].localMerge
+      )
+    ).toEqual({ kind: 'none' })
+  })
+
+  it('does nothing when the session, task or merge has gone', () => {
+    const state = defaultState()
+    expect(() => hideLocalMergeOnTurnStart(state, 's')).not.toThrow()
+    state.sessions = [sessionOf('s', { taskId: 't' })]
+    expect(() => hideLocalMergeOnTurnStart(state, 's')).not.toThrow()
+    state.tasks = [taskOf('t')]
+    expect(() => hideLocalMergeOnTurnStart(state, 's')).not.toThrow()
+    expect(state.tasks[0].localMerge).toBeUndefined()
   })
 })
 

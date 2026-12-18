@@ -79,7 +79,7 @@ function setup(): { state: AppState; orchestrator: OrchestratorState } {
         suggested: 'No'
       }
     },
-    { type: 'task-stuck', at: at(12), taskId: 'e' },
+    { type: 'task-stuck', kind: 'other', at: at(12), taskId: 'e' },
     { type: 'task-step-reached', at: at(10), taskId: 'f', step: 'ready' },
     {
       type: 'stop-raised',
@@ -180,6 +180,18 @@ describe('the Board with an orchestrator', () => {
     expect(menuCounts(model(state, merged, false), null).waiting).toBe(3)
   })
 
+  it('shows nothing of a goal on hold, its stuck task, question, stop and plan included', () => {
+    const { state, orchestrator } = setup()
+    const held = (['g1', 'g2'] as const).reduce(
+      (board, goalId) => reduceOrchestrator(board, { type: 'goal-held', at: at(14), goalId }),
+      orchestrator
+    )
+    const board = model(state, held, false)
+    expect(board.led.needs).toEqual([])
+    expect(board.led.groups).toEqual([])
+    expect(orchestratorRows(held, new Map(), new Date(at(14))).badge).toBeNull()
+  })
+
   it('asks to close or send back a ready task with no code changes, never to Accept it', () => {
     const { state, orchestrator } = setup()
     const events: OrchestratorEvent[] = [
@@ -229,7 +241,15 @@ describe('the Board with an orchestrator', () => {
         }
       ]
     }
+    expect(model(state, timed).led.needs.some(({ kind }) => kind === 'decided')).toBe(false)
+    expect(
+      panelSections(timed, new Date(at(14)))
+        .working.goals.flatMap(({ items }) => items)
+        .some(({ id }) => id === 'a')
+    ).toBe(true)
+    timed.settings.mergeOnItsOwn = false
     expect(model(state, timed).led.needs.some(({ kind }) => kind === 'decided')).toBe(true)
+    timed.settings.mergeOnItsOwn = true
     ready.questions = [
       {
         ...orchestrator.questions[0],

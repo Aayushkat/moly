@@ -2,14 +2,20 @@ import { placesLeft, resolveMacLimit, type TaskLimit } from '../task-limit'
 import { withinLimits, type LimitReached } from './spend'
 import type { OrchestratorState, OrchestratorTask } from './state'
 import type { MachineHold } from '../core-budget'
+import { heldGoalIds, waitsForSlot } from './hold'
 
 // A started task keeps its slot while it works or waits; it frees it once ready, stuck or put aside,
-// and while its pull request waits for GitHub, as its builder is idle then as it is once ready.
-function needsSlot(task: OrchestratorTask): boolean {
-  return (task.step === 'building' || task.step === 'checking') && task.check?.phase !== 'pull'
+// while its pull request waits for GitHub, as its builder is idle then as it is once ready, and
+// while it tests again before it merges, so one long run never stops new tasks from starting.
+export function needsSlot(task: OrchestratorTask): boolean {
+  return (
+    (task.step === 'building' || task.step === 'checking') &&
+    task.check?.phase !== 'pull' &&
+    !task.check?.mergeRetest
+  )
 }
 
-function holdsSlot(task: OrchestratorTask): boolean {
+export function holdsSlot(task: OrchestratorTask): boolean {
   return (
     needsSlot(task) &&
     task.status !== 'stuck' &&
@@ -49,80 +55,9 @@ export function roomOnThisMac(
   return placesLeft(ceiling, held)
 }
 
-// Paths written differently (./src/a.ts, src//a.ts, src\\a.ts) name the same file.
-function normalPath(path: string): string {
-  return path
-    .trim()
-    .replaceAll('\\', '/')
-    .split('/')
-    .filter((part) => part !== '' && part !== '.')
-    .join('/')
-}
-
-const UI_TEXT_FOLDERS = new Set([
-  'strings',
-  'locales',
-  'locale',
-  'i18n',
-  'l10n',
-  'lang',
-  'translations'
-])
-const UI_TEXT_FILE = /\.(po|pot|strings|stringsdict|arb|xliff|xlf)$/i
-
-// Tasks add their own entries to UI text and translation files, so sharing one rarely clashes, and a
-// clash comes back at merge as a conflict. A code folder named like one is let through the same way.
-function isUiText(path: string): boolean {
-  const folders = path.split('/').slice(0, -1)
-  return (
-    UI_TEXT_FILE.test(path) || folders.some((folder) => UI_TEXT_FOLDERS.has(folder.toLowerCase()))
-  )
-}
-
-function planFiles(task: OrchestratorTask): Set<string> {
-  return new Set((task.files ?? []).map(normalPath).filter((path) => !isUiText(path)))
-}
-
-// A task that has started keeps its files until it is merged, also while it waits for GitHub or the
-// author's Accept, so a clash never returns at merge. A task never started, even one put aside
-// before it began, holds nothing; one whose merge was undone has its work back and holds its files.
-// One with nothing to merge holds nothing either; sent back to its builder, it takes its files again
-// and a clash with work that landed meanwhile comes back at its merge as a conflict.
-function ownsItsFiles(task: OrchestratorTask): boolean {
-  if (freesDependents(task)) return false
-  return task.step !== 'planning' || task.putAside === 'merge-undone'
-}
-
-export interface FileClash {
-  owner: OrchestratorTask
-  files: string[]
-}
-
-function firstFileClash(
-  state: OrchestratorState,
-  task: OrchestratorTask,
-  alsoTaken: readonly OrchestratorTask[]
-): FileClash | undefined {
-  const files = planFiles(task)
-  if (files.size === 0) return undefined
-  for (const other of [...state.tasks.filter(ownsItsFiles), ...alsoTaken]) {
-    if (other.id === task.id) continue
-    const shared = files.intersection(planFiles(other))
-    if (shared.size > 0) return { owner: other, files: [...shared].sort() }
-  }
-  return undefined
-}
-
-// The started task whose files a queued task shares and that must be merged first, with the files
-// they share; tasks without a file list never clash.
-export function fileClash(state: OrchestratorState, task: OrchestratorTask): FileClash | undefined {
-  return firstFileClash(state, task, [])
-}
-
 // The queued tasks to start now, best first: urgent goals, then goals in order, then plan order.
 // A task waits until every task it depends on is done for it, and for room under the Mac's ceiling.
 // A task of a goal at its limit, or any task at the day limit, is left out before the slots are filled.
-// A task whose files another unmerged task or an earlier pick shares is skipped; later tasks go on.
 export function tasksToStart(
   state: OrchestratorState,
   room: number,
@@ -130,30 +65,54 @@ export function tasksToStart(
   reached: readonly LimitReached[] = []
 ): OrchestratorTask[] {
   const free = Math.min(freeSlots(state, autoCeiling), room)
-  const picked: OrchestratorTask[] = []
-  for (const task of startable(state, reached).sort(byGoal(state))) {
-    if (picked.length >= free) break
-    if (!firstFileClash(state, task, picked)) picked.push(task)
-  }
-  return picked
+  return startable(state, reached).sort(byGoal(state)).slice(0, Math.max(0, free))
 }
+
+// A queued task of a held goal stays where it is until the goal is resumed. heldGoals: heldGoalIds.
+export function mayStart(task: OrchestratorTask, heldGoals: ReadonlySet<string>): boolean {
+  return isQueued(task) && !heldGoals.has(task.goalId)
+}
+
+export const isQueued = (task: OrchestratorTask | undefined): boolean =>
+  task?.step === 'planning' && task.status === 'queued'
 
 function startable(state: OrchestratorState, reached: readonly LimitReached[]): OrchestratorTask[] {
   const done = doneForDependents(state)
+  const held = heldGoalIds(state)
   return state.tasks.filter(
     (task) =>
-      task.step === 'planning' &&
-      task.status === 'queued' &&
+      mayStart(task, held) &&
       task.dependsOn.every((id) => done.has(id)) &&
       withinLimits(task, reached)
   )
 }
 
+// The held tasks of resumed goals that go on now, in goal order: one at a step that works takes a
+// free slot, so it waits for one; the rest go on at once. A task at its goal's or the day's limit
+// waits and takes no slot.
+export function heldToContinue(
+  state: OrchestratorState,
+  room: number,
+  autoCeiling: number,
+  reached: readonly LimitReached[] = []
+): OrchestratorTask[] {
+  const held = heldGoalIds(state)
+  let free = Math.min(freeSlots(state, autoCeiling), room)
+  return state.tasks
+    .filter((task) => waitsForSlot(task, held) && withinLimits(task, reached))
+    .sort(byGoal(state))
+    .filter((task) => {
+      if (!needsSlot(task)) return true
+      if (free <= 0) return false
+      free -= 1
+      return true
+    })
+}
+
 export type HeldBy = 'tasksAtOnce' | 'thisMac' | MachineHold
 
-// What keeps the queued tasks that could start from starting, when anything does; a task that waits
-// for another's files is not held by a limit. The project's own limit is named before the Mac's, as
-// freeing a place on the Mac would not start them while it holds.
+// The project's limit is named before the Mac's: freeing a place on the Mac cannot start a task
+// while its project is at its limit.
 export function heldBy(
   state: OrchestratorState,
   room: number,
@@ -161,7 +120,7 @@ export function heldBy(
   reached: readonly LimitReached[],
   autoCeiling: number
 ): HeldBy | null {
-  const waiting = startable(state, reached).filter((task) => !fileClash(state, task))
+  const waiting = startable(state, reached)
   if (state.setAside || waiting.length === 0) return null
   if (freeSlots(state, autoCeiling) <= 0) return 'tasksAtOnce'
   if (room <= 0) return 'thisMac'

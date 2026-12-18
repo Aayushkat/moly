@@ -1,4 +1,5 @@
 import { textOf } from '../../shared/content'
+import { isRecord } from '../../shared/record'
 import type { ChatItem } from '../../shared/types'
 
 // The saved chat is written at turn end, quit or dormancy, so the agent's history can be ahead of
@@ -58,6 +59,11 @@ export function mergeReplay(saved: readonly ChatItem[], replayed: readonly ChatI
     .filter((item) => later.length > 0 || item.kind !== 'turn-end')
     .map((item): ChatItem => {
       const recovered = { ...item, turnId: last.turnId }
+      if (recovered.kind === 'tool') {
+        const previous = saved.find((entry) => entry.kind === 'tool' && entry.id === recovered.id)
+        if (previous?.kind === 'tool')
+          recovered.input = replayInput(previous.input, recovered.input)
+      }
       if (recovered.kind !== 'agent') return recovered
       const savedReply = savedReplies[replyIndex++]
       if (savedReply?.kind !== 'agent' || !savedReply.createdAt) return recovered
@@ -83,6 +89,17 @@ export function mergeReplay(saved: readonly ChatItem[], replayed: readonly ChatI
   return first < 0
     ? [...saved, ...sameTurn, ...later]
     : [...kept.slice(0, first), ...sameTurn, ...kept.slice(first), ...later]
+}
+
+function replayInput(saved: unknown, replayed: unknown): unknown {
+  if (replayed === undefined || replayed === null) return saved ?? replayed
+  if (!isRecord(saved) || !isRecord(replayed)) return replayed
+  return Object.fromEntries(
+    Object.keys({ ...saved, ...replayed }).map((key) => [
+      key,
+      replayInput(saved[key], replayed[key])
+    ])
+  )
 }
 
 const IDENTITY_KEYS = new Set([

@@ -1,25 +1,13 @@
+import { isWatched } from '../../shared/folder-access'
 import { isRecord } from '../../shared/record'
-
-/** TCC service names as `tccutil reset` takes them. */
-export type WatchedService =
-  | 'SystemPolicyDesktopFolder'
-  | 'SystemPolicyDocumentsFolder'
-  | 'SystemPolicyDownloadsFolder'
-  | 'SystemPolicyAllFiles'
-
-export type ProtectedFolder = 'Desktop' | 'Documents' | 'Downloads'
+import type { WatchedService } from '../../shared/types'
 
 export interface AccessRefusal {
   service: WatchedService
   accessingPid: number
   accessingPath: string
-}
-
-const FOLDER_OF_SERVICE: Readonly<Record<WatchedService, ProtectedFolder | null>> = {
-  SystemPolicyDesktopFolder: 'Desktop',
-  SystemPolicyDocumentsFolder: 'Documents',
-  SystemPolicyDownloadsFolder: 'Downloads',
-  SystemPolicyAllFiles: null
+  // When tccd logged the refusal, in ms; null when the line carries no time.
+  loggedAt: number | null
 }
 
 const AUTH_DENIED = 0
@@ -33,7 +21,7 @@ interface TccProcess {
 type TccEvent =
   | { kind: 'context'; msgId: string; service: string; preflight: boolean }
   | { kind: 'attribution'; msgId: string; responsibleId: string; accessing: TccProcess }
-  | { kind: 'result'; msgId: string; authValue: number }
+  | { kind: 'result'; msgId: string; authValue: number; loggedAt: number | null }
 
 interface PendingRequest {
   service: WatchedService
@@ -43,26 +31,28 @@ interface PendingRequest {
 const CONTEXT = /^AUTHREQ_CTX: msgID=([^,]+), .*\bservice=kTCCService(\w+), preflight=(yes|no),/
 const ATTRIBUTION = /^AUTHREQ_ATTRIBUTION: msgID=([^,]+), attribution=\{(.*)\},?$/
 const RESULT = /^AUTHREQ_RESULT: msgID=([^,]+), authValue=(\d+),/
+// `log --style ndjson` times entries like 2026-12-10 12:02:21.790524+0400.
+const LOG_TIME = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)(\.\d{1,3})?\d*([+-]\d\d)(\d\d)$/
 const PROCESS =
   /(responsible|accessing|requesting)=\{TCCDProcess: identifier=([^,]*), pid=(\d+),[^}]*?\bbinary_path=([^}]*)\}/g
 
-function isWatched(service: string): service is WatchedService {
-  return Object.hasOwn(FOLDER_OF_SERVICE, service)
+function timeOf(timestamp: unknown): number | null {
+  const parts = typeof timestamp === 'string' ? LOG_TIME.exec(timestamp) : null
+  if (!parts) return null
+  const [, day, time, fraction = '', zoneHours, zoneMinutes] = parts
+  const at = Date.parse(`${day}T${time}${fraction}${zoneHours}:${zoneMinutes}`)
+  return Number.isNaN(at) ? null : at
 }
 
-/** null for Full Disk Access, which guards no single folder. */
-export function folderOf(service: WatchedService): ProtectedFolder | null {
-  return FOLDER_OF_SERVICE[service]
-}
-
-function messageOf(line: string): string | null {
+function entryOf(line: string): { message: string; loggedAt: number | null } | null {
   let entry: unknown
   try {
     entry = JSON.parse(line)
   } catch {
     return null
   }
-  return isRecord(entry) && typeof entry.eventMessage === 'string' ? entry.eventMessage : null
+  if (!isRecord(entry) || typeof entry.eventMessage !== 'string') return null
+  return { message: entry.eventMessage, loggedAt: timeOf(entry.timestamp) }
 }
 
 // tccd names up to three processes. `requesting` sent the request: the process itself, or sandboxd
@@ -83,8 +73,9 @@ function attributionOf(msgId: string, body: string): TccEvent | null {
 }
 
 function parseTccEvent(line: string): TccEvent | null {
-  const message = messageOf(line)
-  if (message === null) return null
+  const entry = entryOf(line)
+  if (entry === null) return null
+  const { message } = entry
   const context = CONTEXT.exec(message)
   if (context)
     return {
@@ -96,7 +87,13 @@ function parseTccEvent(line: string): TccEvent | null {
   const attribution = ATTRIBUTION.exec(message)
   if (attribution) return attributionOf(attribution[1], attribution[2])
   const result = RESULT.exec(message)
-  if (result) return { kind: 'result', msgId: result[1], authValue: Number(result[2]) }
+  if (result)
+    return {
+      kind: 'result',
+      msgId: result[1],
+      authValue: Number(result[2]),
+      loggedAt: entry.loggedAt
+    }
   return null
 }
 
@@ -135,7 +132,8 @@ export function createTccRefusalReader(bundleId: string): (line: string) => Acce
     return {
       service: request.service,
       accessingPid: request.accessing.pid,
-      accessingPath: request.accessing.path
+      accessingPath: request.accessing.path,
+      loggedAt: event.loggedAt
     }
   }
 }

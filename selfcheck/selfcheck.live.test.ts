@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { resolveShellPath } from '../src/main/agents/shell-path'
 import { paths } from '../src/main/paths'
+import { SELF_CHECKS } from '../src/main/selfcheck/checks'
 import { runSelfCheck } from '../src/main/selfcheck/run'
 import { defaultState, parseState } from '../src/main/store'
 import type { AppState } from '../src/shared/types'
@@ -29,7 +30,9 @@ describe.skipIf(!process.env['MOLY_SELFCHECK'])('self-check', () => {
     async () => {
       const { results } = await runSelfCheck({
         pathValue: await resolveShellPath(),
-        state: readState
+        state: readState,
+        // The moly command answers only through a running app's tool server.
+        checks: SELF_CHECKS.filter(({ id }) => !id.startsWith('moly-answers-'))
       })
       for (const { id, ok, detail } of results) {
         process.stdout.write(`${ok ? 'PASS' : 'FAIL'} ${id}: ${detail}\n`)

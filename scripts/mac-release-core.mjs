@@ -27,6 +27,14 @@ export function parseIdentities(output) {
 }
 
 /**
+ * @param {SigningIdentity[]} identities
+ * @returns {SigningIdentity[]} the Developer ID Application ones
+ */
+function developerIds(identities) {
+  return identities.filter((identity) => identity.name.startsWith(DEVELOPER_ID))
+}
+
+/**
  * The one Developer ID Application identity to sign with; `wanted` (CSC_NAME) picks among several.
  * Messages count identities and never name one.
  * @param {SigningIdentity[]} identities
@@ -34,8 +42,8 @@ export function parseIdentities(output) {
  * @returns {SigningIdentity}
  */
 export function pickIdentity(identities, wanted) {
-  const developerIds = identities.filter((identity) => identity.name.startsWith(DEVELOPER_ID))
-  if (developerIds.length === 0) {
+  const signers = developerIds(identities)
+  if (signers.length === 0) {
     const others =
       identities.length === 0
         ? ''
@@ -46,10 +54,10 @@ export function pickIdentity(identities, wanted) {
   }
   const want = wanted?.trim()
   const matching = want
-    ? developerIds.filter(
+    ? signers.filter(
         (identity) => identity.hash === want.toUpperCase() || identity.name.includes(want)
       )
-    : developerIds
+    : signers
   const [only] = matching
   if (matching.length === 1 && only) return only
   if (want)
@@ -137,6 +145,15 @@ export function secretsOf(identity) {
   ]
     .filter((secret) => secret.length > 0)
     .sort((a, b) => b.length - a.length)
+}
+
+/**
+ * What identifies each valid Developer ID Application certificate in the keychain, for privacy-scan.
+ * @param {string} output of `security find-identity -v -p codesigning`
+ * @returns {string[]}
+ */
+export function developerIdSecrets(output) {
+  return developerIds(parseIdentities(output)).flatMap(secretsOf)
 }
 
 /**

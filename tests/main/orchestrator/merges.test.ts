@@ -12,6 +12,7 @@ import { TASK_PLAN } from '../../fixtures/orchestrator'
 import { sessionOf } from '../../fixtures/session'
 import { PROCESS_STATE_TIMEOUT_MS } from '../../fixtures/timeouts'
 import { READY_BRANCH } from '../../../src/shared/orchestrator/landing'
+import { MAX_MERGE_ATTEMPTS } from '../../../src/shared/orchestrator/merge-queue'
 import {
   builder,
   builderCommits,
@@ -27,6 +28,7 @@ import {
   promptsTo,
   readyTask,
   repo,
+  resolved,
   reported,
   resumeQuitWork,
   sendPrompt,
@@ -357,13 +359,109 @@ it('Accept of a task that conflicts with main sends it back to its builder and c
   await work.accept('p', task().id)
   expect(await runGit(env, repo, 'rev-parse', 'HEAD')).toBe(head)
   expect(await runGit(env, repo, 'status', '--porcelain')).toBe('')
-  expect(task()).toMatchObject({ step: 'checking', status: 'running', check: { phase: 'fixing' } })
+  expect(task()).toMatchObject({
+    step: 'checking',
+    status: 'running',
+    check: { phase: 'fixing', resolving: { target: 'main', commit: head } }
+  })
   expect(sendPrompt).toHaveBeenLastCalledWith(
     'builder',
-    t('orchestrator.agent.mergeMain', { target: 'main' })
+    t('orchestrator.agent.mergeMain', {
+      target: 'main',
+      files: 'hello.txt',
+      commits: await runGit(env, repo, 'log', '-1', '--format=%h %s')
+    })
   )
   expect(existsSync(worktree())).toBe(true)
   expect(unlock).toHaveBeenCalled()
+})
+
+it('a conflict at the last merge try leaves the task waiting for the author with the reason, not its builder', async () => {
+  await readyTask()
+  await writeFile(join(repo, 'hello.txt'), 'other\n')
+  await runGit(env, repo, 'add', 'hello.txt')
+  await runGit(env, repo, 'commit', '-m', 'Other hello')
+  const at = new Date().toISOString()
+  for (let tries = 1; tries < MAX_MERGE_ATTEMPTS; tries += 1) {
+    orchestrators.dispatch('p', {
+      type: 'task-merge-conflict',
+      taskId: task().id,
+      target: 'main',
+      at
+    })
+    orchestrators.dispatch('p', { type: 'task-step-reached', taskId: task().id, step: 'ready', at })
+  }
+  const prompts = promptsTo('builder').length
+  await work.accept('p', task().id)
+  expect(task()).toMatchObject({
+    step: 'ready',
+    status: 'stuck',
+    mergeAttempts: { count: MAX_MERGE_ATTEMPTS, target: 'main' }
+  })
+  expect(promptsTo('builder')).toHaveLength(prompts)
+
+  // Try once more starts the count again, so the task merges once main no longer conflicts.
+  await runGit(env, repo, 'reset', '--hard', 'HEAD~1')
+  await work.retry('p', task().id)
+  expect(task()).toMatchObject({ step: 'ready', status: 'idle' })
+  expect(task().mergeAttempts).toBeUndefined()
+  await work.accept('p', task().id)
+  expect(task()).toMatchObject({ step: 'merged' })
+})
+
+describe('a builder sent back to resolve a conflict', () => {
+  async function conflicted(): Promise<string> {
+    await readyTask()
+    await writeFile(join(repo, 'hello.txt'), 'other\n')
+    await runGit(env, repo, 'add', 'hello.txt')
+    await runGit(env, repo, 'commit', '-m', 'Other hello')
+    await work.accept('p', task().id)
+    return runGit(env, repo, 'rev-parse', 'HEAD')
+  }
+
+  it('has only its resolution checked once it merged main in', async () => {
+    const main = await conflicted()
+    builder().skillFlow = { name: 'Build flow', skills: ['alpha'], fresh: {} }
+    await runGit(env, worktree(), 'merge', '-X', 'ours', '--no-edit', main)
+    const merge = await runGit(env, worktree(), 'rev-parse', 'HEAD')
+    await work.onTurnEnd(turn())
+    expect(resolved).toHaveBeenCalledWith(
+      'builder',
+      expect.objectContaining({ title: 'Add hello' }),
+      {
+        commit: merge,
+        remarks: [],
+        merge: true
+      }
+    )
+    expect(task()).toMatchObject({ step: 'checking', check: { phase: 'checks' } })
+    expect(task().check?.resolving).toBeUndefined()
+  })
+
+  it('without a skill flow goes to its tests and is ready again once it merged main in', async () => {
+    const main = await conflicted()
+    await runGit(env, worktree(), 'merge', '-X', 'ours', '--no-edit', main)
+    await work.onTurnEnd(turn())
+    await vi.waitFor(() => expect(task().step).toBe('ready'), GIT_STEP)
+    await work.accept('p', task().id)
+    expect(task()).toMatchObject({ step: 'merged', merge: { before: main } })
+  })
+
+  it('counts a merge left open when it stopped as unresolved: a failed try, and the conflict again', async () => {
+    const main = await conflicted()
+    await expect(runGit(env, worktree(), 'merge', main)).rejects.toThrow()
+    await work.onTurnEnd(turn())
+    expect(task()).toMatchObject({
+      step: 'checking',
+      check: { phase: 'fixing', resolving: { target: 'main', commit: main } },
+      mergeAttempts: { count: 2, failure: 'conflict' }
+    })
+    expect(await runGit(env, worktree(), 'status', '--porcelain')).toBe('')
+    expect(promptsTo('builder').slice(-2)).toEqual([
+      ['builder', expect.stringContaining('conflict with this branch')],
+      ['builder', expect.stringContaining('conflict with this branch')]
+    ])
+  })
 })
 
 it('Accept merges over a file outside git that equals what the task adds, which git then keeps', async () => {
@@ -445,8 +543,30 @@ describe('merging into main', () => {
   const head = (): Promise<string> => runGit(env, repo, 'rev-parse', 'HEAD')
 
   // A task whose builder commits hello.txt and a test script, so it is ready once its tests pass.
-  async function testedReady(): Promise<void> {
+  async function testedReady(timerAnswered = false): Promise<void> {
     await goal()
+    if (timerAnswered) {
+      vi.useFakeTimers({
+        now: new Date(2026, 10, 16, 10, 0),
+        toFake: ['Date', 'setTimeout', 'clearTimeout']
+      })
+      work.questionAsked('builder', {
+        id: 'q1',
+        text: 'Greet in English?',
+        options: ['Yes', 'No'],
+        suggested: 'Yes'
+      })
+      await vi.advanceTimersByTimeAsync(4 * 60 * 60_000)
+      expect(orchestrators.get('p').questions[0].answer).toMatchObject({
+        by: 'timeout',
+        text: 'Yes'
+      })
+      expect(notice).toHaveBeenCalledWith('builder', expect.stringContaining('Yes'))
+      expect(
+        notice.mock.calls.some((call) => String(call[1]).includes('waits for your Accept'))
+      ).toBe(false)
+      vi.useRealTimers()
+    }
     await writeFile(join(worktree(), 'package.json'), JSON.stringify({ scripts: { test: 'x' } }))
     await runGit(env, worktree(), 'add', 'package.json')
     await builderCommits()
@@ -463,14 +583,13 @@ describe('merging into main', () => {
   }
 
   // A second ready task, b, that depends on the first, in a worktree of its own.
-  async function dependentReady(): Promise<OrchestratorTask> {
-    const a = task()
+  async function dependentReady(dependsOn = [task().id]): Promise<OrchestratorTask> {
     await work.addGoal('p', { text: 'Add bye' })
     orchestrators.dispatch('p', {
       type: 'tasks-planned',
       at: new Date().toISOString(),
       goalId: goals()[1].id,
-      tasks: [{ id: 'b', title: 'Add bye', dependsOn: [a.id], ...TASK_PLAN }]
+      tasks: [{ id: 'b', title: 'Add bye', dependsOn, ...TASK_PLAN }]
     })
     const { task: molyTask } = await deps().sessions.createTask(
       { projectId: 'p', title: 'Add bye', agent: 'claude', orchestrated: true },
@@ -540,6 +659,89 @@ describe('merging into main', () => {
     )
   })
 
+  async function moveMain(): Promise<string> {
+    await writeFile(join(repo, 'README.md'), 'moved\n')
+    await runGit(env, repo, 'commit', '-qam', 'Move main')
+    return head()
+  }
+
+  // Test runs wait for the gate while it is closed.
+  function gatedTests(): { close: () => void; open: () => void } {
+    let gate: Promise<void> = Promise.resolve()
+    let open = (): void => {}
+    setWork(
+      newWork({
+        runTests: async (command, options) => {
+          await gate
+          return deps().runTests(command, options)
+        }
+      })
+    )
+    return {
+      close: () => (gate = new Promise((resolve) => (open = resolve))),
+      open: () => open()
+    }
+  }
+
+  it('Accept of a task main moved past takes main in and tests it again first, then merges by the author', async () => {
+    const gate = gatedTests()
+    await testedReady()
+    const moved = await moveMain()
+    gate.close()
+    expect(await work.accept('p', task().id)).toBeNull()
+    expect(task()).toMatchObject({
+      step: 'checking',
+      status: 'running',
+      check: { phase: 'tests', mergeRetest: { target: 'main' } }
+    })
+    expect(await head()).toBe(moved)
+    await runGit(env, worktree(), 'merge-base', '--is-ancestor', moved, 'HEAD')
+
+    gate.open()
+    await vi.waitFor(
+      () =>
+        expect(task()).toMatchObject({ step: 'merged', merge: { by: 'author', before: moved } }),
+      GIT_STEP
+    )
+  })
+
+  it('a clean update with main that breaks the tests goes back to the builder with the failure, as a failed merge try', async () => {
+    await testedReady()
+    const moved = await moveMain()
+    tests.queue.push({ passed: false, code: 1, output: 'broken by main' })
+    await work.accept('p', task().id)
+    await vi.waitFor(() =>
+      expect(task()).toMatchObject({
+        step: 'checking',
+        check: { phase: 'fixing', fixingTests: true },
+        mergeAttempts: { count: 1, target: 'main', failure: 'tests' }
+      })
+    )
+    expect(sendPrompt).toHaveBeenLastCalledWith(
+      'builder',
+      expect.stringContaining('broken by main')
+    )
+    expect(task().acceptAskedAt).toBeUndefined()
+    expect(await head()).toBe(moved)
+  })
+
+  it('merges nothing else while the head of the queue tests again after taking main in', async () => {
+    const gate = gatedTests()
+    await testedReady()
+    await dependentReady([])
+    const b = (): OrchestratorTask => byId(orchestrators.get('p').tasks, 'b', 'orchestratorTask')
+    await moveMain()
+    gate.close()
+    mergeOnItsOwn()
+    await work.checkSources(['p'])
+    expect(task().check?.mergeRetest).toEqual({ target: 'main' })
+    expect(b().step).toBe('ready')
+
+    gate.open()
+    await vi.waitFor(() => expect([task().step, b().step]).toEqual(['merged', 'merged']), GIT_STEP)
+    expect(b().merge?.before).toBe(task().merge?.commit)
+  })
+
   it('Accept names the dependency whose files are in the way, and Set copies aside applies to it alone', async () => {
     await readyTask()
     const a = task()
@@ -571,6 +773,14 @@ describe('merging into main', () => {
     expect(await head()).toBe(before)
   })
 
+  it('a timer-answered tested task waits for Accept when merging on its own is off', async () => {
+    await testedReady(true)
+    await work.checkSources(['p'])
+    expect(task().step).toBe('ready')
+    await work.accept('p', task().id)
+    expect(task().step).toBe('merged')
+  })
+
   it('never merges an untested task on its own', async () => {
     mergeOnItsOwn()
     await readyTask()
@@ -578,17 +788,32 @@ describe('merging into main', () => {
     expect(task()).toMatchObject({ step: 'ready', untested: true })
   })
 
-  it('a tested task merges on its own and says so as merged by the autopilot', async () => {
-    mergeOnItsOwn()
+  it.each([false, true])(
+    'a tested task merges on its own, timer answered: %s',
+    async (timerAnswered) => {
+      mergeOnItsOwn()
+      await testedReady(timerAnswered)
+      await vi.waitFor(() => expect(task().step).toBe('merged'), {
+        timeout: PROCESS_STATE_TIMEOUT_MS
+      })
+      // Its turn, cleanup included, is done once a turn queued after it runs.
+      await work.checkSources(['p'])
+      expect(task().merge?.by).toBe('autopilot')
+      expect(await readFile(join(repo, 'hello.txt'), 'utf8')).toBe('hello\n')
+      expect(existsSync(worktree())).toBe(false)
+    }
+  )
+
+  it('merges the queue one task at a time, then a task the last merge freed, in the same pass', async () => {
     await testedReady()
-    await vi.waitFor(() => expect(task().step).toBe('merged'), {
-      timeout: PROCESS_STATE_TIMEOUT_MS
-    })
-    // Its turn, cleanup included, is done once a turn queued after it runs.
+    const b = await dependentReady()
+    mergeOnItsOwn()
     await work.checkSources(['p'])
-    expect(task().merge?.by).toBe('autopilot')
-    expect(await readFile(join(repo, 'hello.txt'), 'utf8')).toBe('hello\n')
-    expect(existsSync(worktree())).toBe(false)
+    const merges = [task(), byId(orchestrators.get('p').tasks, b.id, 'orchestratorTask')].map(
+      ({ step, merge }) => ({ step, before: merge?.before, commit: merge?.commit })
+    )
+    expect(merges[0].step).toBe('merged')
+    expect(merges[1]).toMatchObject({ step: 'merged', before: merges[0].commit })
   })
 
   it('never moves files outside git on its own: it names them and waits for Accept', async () => {
@@ -626,65 +851,6 @@ describe('merging into main', () => {
     await runGit(env, repo, 'checkout', 'README.md')
     await work.checkSources(['p'])
     expect(task().step).toBe('merged')
-  })
-
-  // The tested task a waits while holder, which conflicted with main, merges next.
-  async function heldByMergesNext(): Promise<void> {
-    withHome()
-    await work.openSession('p')
-    await testedReady()
-    await work.addGoal('p', { text: 'Add other' })
-    const at = new Date().toISOString()
-    orchestrators.dispatch('p', {
-      type: 'tasks-planned',
-      at,
-      goalId: goals()[1].id,
-      tasks: [{ id: 'holder', title: 'Add other', dependsOn: [], ...TASK_PLAN }]
-    })
-    orchestrators.dispatch('p', {
-      type: 'task-started',
-      taskId: 'holder',
-      molyTaskId: 'holder-task',
-      at
-    })
-    orchestrators.dispatch('p', { type: 'task-step-reached', taskId: 'holder', step: 'ready', at })
-    orchestrators.dispatch('p', {
-      type: 'task-merge-conflict',
-      taskId: 'holder',
-      target: 'main',
-      at
-    })
-    mergeOnItsOwn()
-    await work.checkSources(['p'])
-    expect(task()).toMatchObject({ step: 'ready' })
-    const waits = t('orchestrator.autoMergeWaits', {
-      title: 'Add hello',
-      reason: t('orchestrator.mergesNextHold', { title: 'Add other' })
-    })
-    expect(notice.mock.calls.filter((call: unknown[]) => call[1] === waits)).toHaveLength(1)
-  }
-
-  it('merges the tasks that waited once the task that merges next is put aside', async () => {
-    await heldByMergesNext()
-    await work.putAside('p', 'holder')
-    await vi.waitFor(() => expect(task().step).toBe('merged'), {
-      timeout: PROCESS_STATE_TIMEOUT_MS
-    })
-  })
-
-  it('merges the tasks that waited at the 45-minute mark when the task that merges next does not merge', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
-    try {
-      await heldByMergesNext()
-      await vi.advanceTimersByTimeAsync(45 * 60_000 - 60_000)
-      expect(task().step).toBe('ready')
-      await vi.advanceTimersByTimeAsync(60_000)
-      await vi.waitFor(() => expect(task().step).toBe('merged'), {
-        timeout: PROCESS_STATE_TIMEOUT_MS
-      })
-    } finally {
-      vi.useRealTimers()
-    }
   })
 
   it('leaves merging to the author where the merge policy is manual only', async () => {

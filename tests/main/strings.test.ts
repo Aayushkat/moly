@@ -147,6 +147,7 @@ describe('appMenuTemplate', () => {
       {
         softRestart: () => {},
         goBack: () => {},
+        safeReload: () => {},
         resetChatTextSize: () => {},
         openSettings: () => actions.push('settings'),
         openChangelog: () => actions.push('changelog'),
@@ -184,6 +185,7 @@ describe('appMenuTemplate', () => {
       {
         softRestart: () => {},
         goBack: () => {},
+        safeReload: () => {},
         resetChatTextSize: () => {},
         openSettings: () => {},
         openChangelog: () => {},
@@ -207,6 +209,7 @@ describe('appMenuTemplate', () => {
     const actions = {
       softRestart: () => {},
       goBack: () => {},
+      safeReload: () => {},
       resetChatTextSize: () => {},
       openSettings: () => {},
       openChangelog: () => {},
@@ -245,7 +248,7 @@ describe('worktree terminology', () => {
   })
 
   it('keeps Linear tickets distinct from worktrees', () => {
-    expect(t('linear.source.open')).toBe('New worktree from ticket')
+    expect(t('ticketSource.open')).toBe('New worktree from ticket')
     expect(t('tickets.linkedRule', { id: 'ENG-1', url: 'ticket-url' })).toBe(
       'This worktree is linked to Linear ticket ENG-1: ticket-url'
     )
@@ -260,6 +263,11 @@ describe('worktree terminology', () => {
     expect(outsideOrchestrator).toEqual({
       'status.backgroundTasks.one': '{count} background task running',
       'status.backgroundTasks.many': '{count} background tasks running',
+      'chat.toolTitles.accept_task': 'Accepted task',
+      'chat.toolTitles.explain_task': 'Explained task',
+      'chat.toolTitles.put_aside_task': 'Put aside task',
+      'chat.toolTitles.resume_task': 'Resumed task',
+      'chat.toolTitles.retry_task': 'Retried task',
       'background.kind.task': 'task',
       'background.tasks': 'Background tasks',
       'background.taskCount.one': '1 task',
@@ -281,8 +289,14 @@ describe('worktree terminology', () => {
       'errors.restartBusy':
         'Wait for the current turn, helpers and background tasks to finish, then restart the session.',
       'errors.unknown.planTask': 'The plan has no task {id}',
-      'settings.machineAutoChoice.one': ' · Auto chose {count} task',
-      'settings.machineAutoChoice.many': ' · Auto chose {count} tasks',
+      'jira.tools.createDescription': en.jira.tools.createDescription,
+      'newTask.presetOff.one': '{skills} is off in {space} · Moly turns it on when the task starts',
+      'newTask.presetOff.many':
+        '{skills} are off in {space} · Moly turns them on when the task starts',
+      'settings.machineAutoChoice.one':
+        ' · Auto: {count} task · one per core, up to 90% of this machine’s cores',
+      'settings.machineAutoChoice.many':
+        ' · Auto: {count} tasks · one per core, up to 90% of this machine’s cores',
       'settings.tasksOnThisMac': 'Tasks at the same time on this Mac',
       'settings.tasksOnThisMacHelp':
         'Each orchestrator builds up to its own number of tasks at once; together they never build more than this.'

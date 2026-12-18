@@ -8,6 +8,7 @@ import type {
   SkillsScope,
   SkillsSnapshot
 } from '../../../../shared/types'
+import { failure } from '../../format'
 import { t } from '../../strings/t'
 import { isNamedSkillsPage, openSkillsPage, useMoly } from '../../store'
 import { ErrorBanner } from '../ErrorBanner'
@@ -20,10 +21,8 @@ import { ScopeView } from './ScopeView'
 import { PresetEditor } from './PresetEditor'
 import { PresetView } from './PresetView'
 import { PresetApply } from './PresetApply'
-import { SkillFlowEditor } from './SkillFlowEditor'
-import { SkillFlowView } from './SkillFlowView'
-import { SkillFlowsView } from './SkillFlowsView'
-import { scopeKey, failure, presetResult } from './view-model'
+import { ReviewPresetsView } from './ReviewPresetsView'
+import { scopeKey, presetResult } from './view-model'
 import { useLoaded, useSkillUsage } from './hooks'
 import { SkillDetail } from './SkillDetail'
 import { HistoryReading } from './HistoryReading'
@@ -58,7 +57,6 @@ type TooBig = { space: SkillsScope; name: string; size: number } & (
 
 export function SkillsScreen({ notices }: { notices?: ReactNode }): React.JSX.Element {
   const [creatingPreset, setCreatingPreset] = useState(false)
-  const [creatingFlow, setCreatingFlow] = useState(false)
   const [applying, setApplying] = useState<{ preset: SkillPreset; scope?: SkillsScope } | null>(
     null
   )
@@ -263,13 +261,9 @@ export function SkillsScreen({ notices }: { notices?: ReactNode }): React.JSX.El
     if (isDeletable(pack)) setDeleting(pack)
   }
   const preset = data?.presets.find((preset) => page === `preset:${preset.id}`)
-  const flow = data?.skillFlows.find((flow) => page === `flow:${flow.id}`)
   const skill = data?.skills.find((skill) => skill.name === detail && !skill.error)
-  // A flow deleted since its page was opened leaves the reader on the list of flows.
-  const flowsPage = page === 'flows' || (page.startsWith('flow:') && !flow)
   const overview =
-    page === 'overview' ||
-    (data !== null && !isNamedSkillsPage(page) && !flowsPage && !scope && !preset && !flow)
+    page === 'overview' || (data !== null && !isNamedSkillsPage(page) && !scope && !preset)
   return (
     <>
       <SkillsSidebar
@@ -285,7 +279,6 @@ export function SkillsScreen({ notices }: { notices?: ReactNode }): React.JSX.El
         updateCount={updates?.updates.length ?? 0}
         addSkill={data && (() => setAdding(true))}
         newPreset={() => setCreatingPreset(true)}
-        newFlow={() => setCreatingFlow(true)}
       />
       <main className="working-card flex min-h-0 min-w-0 flex-col bg-bg">
         {notices}
@@ -346,16 +339,8 @@ export function SkillsScreen({ notices }: { notices?: ReactNode }): React.JSX.El
                     apply={() => setApplying({ preset })}
                     openScope={openSkillsPage}
                   />
-                ) : flow ? (
-                  <SkillFlowView
-                    key={flow.id}
-                    flow={flow}
-                    data={data}
-                    refresh={refresh}
-                    deleted={() => openSkillsPage('flows')}
-                  />
-                ) : flowsPage ? (
-                  <SkillFlowsView flows={data.skillFlows} newFlow={() => setCreatingFlow(true)} />
+                ) : page === 'flows' ? (
+                  <ReviewPresetsView data={data} refresh={refresh} />
                 ) : page === 'tidy' ? (
                   world && (
                     <TidyView
@@ -490,16 +475,6 @@ export function SkillsScreen({ notices }: { notices?: ReactNode }): React.JSX.El
           saved={async (id) => {
             await refresh()
             openSkillsPage(`preset:${id}`)
-          }}
-        />
-      )}
-      {data && creatingFlow && (
-        <SkillFlowEditor
-          skills={data.skills}
-          close={() => setCreatingFlow(false)}
-          saved={async (id) => {
-            await refresh()
-            openSkillsPage(`flow:${id}`)
           }}
         />
       )}

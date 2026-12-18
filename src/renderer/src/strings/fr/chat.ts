@@ -215,6 +215,71 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
     handoff: 'Passation'
   },
   chat: {
+    toolRawName: 'Outil',
+    toolCommands: 'Commandes : {commands}',
+    toolInput: 'Entrée',
+    toolResult: 'Résultat',
+    toolError: 'Erreur',
+    toolSession: 'Session',
+    toolCalls: 'Appels',
+    toolLastCall: 'Dernier appel sur {count}',
+    toolNoResult: 'Aucun résultat',
+    toolTitles: {
+      list_sessions: 'A listé les sessions',
+      read_session: 'A lu la session',
+      send_message: 'A envoyé un message à',
+      create_task: 'A créé la copie de travail',
+      create_session: 'A créé la session',
+      wait_for_session: 'En attente de',
+      list_skills: 'A listé les compétences',
+      skill_status: 'A lu l’état de la compétence',
+      request_skill: 'A demandé la compétence',
+      start_work: 'A commencé le travail',
+      work_built: 'A terminé la réalisation',
+      report_check: 'A transmis la vérification',
+      report_fixes: 'A transmis les corrections',
+      work_status: 'A lu l’état du travail',
+      orchestrator_status: 'A lu l’état de l’orchestrateur',
+      add_goal: 'A ajouté l’objectif',
+      reprioritise: 'A changé la priorité de l’objectif',
+      hold_goals: 'A mis des objectifs en pause',
+      resume_goals: 'A repris des objectifs',
+      put_aside_task: 'A mis la tâche de côté',
+      cancel_goal: 'A annulé l’objectif',
+      delete_goal: 'A supprimé l’objectif',
+      resume_task: 'A repris la tâche',
+      retry_task: 'A relancé la tâche',
+      stop_full_run: 'A arrêté tous les tests',
+      run_full_run: 'A lancé tous les tests',
+      accept_task: 'A accepté la tâche',
+      explain_goal: 'A expliqué l’objectif',
+      explain_task: 'A expliqué la tâche',
+      change_plan: 'A changé le plan',
+      propose_pull_requests: 'A proposé des demandes de fusion',
+      open_pull_requests: 'A ouvert des demandes de fusion',
+      merge_pull_request: 'A fusionné la demande',
+      fix_pull_request: 'A commencé à corriger la demande de fusion',
+      change_setting: 'A changé le réglage',
+      update_moly: 'A mis à jour Moly',
+      submit_plan: 'A soumis le plan',
+      give_to_orchestrator: 'A confié à l’orchestrateur',
+      linear_read_issue: 'a lu',
+      linear_image: 'a lu l’image',
+      linear_team: 'a lu l’équipe',
+      linear_find_issues: 'a cherché des tickets',
+      linear_create_issue: 'a créé',
+      linear_update_issue: 'a mis à jour',
+      linear_comment: 'a commenté',
+      linear_edit_comment: 'a modifié le commentaire',
+      linear_delete_comment: 'a supprimé le commentaire',
+      linear_relate: 'a lié des tickets',
+      linear_unrelate: 'a supprimé le lien entre les tickets',
+      linear_attach_link: 'a joint un lien à',
+      moly_search: 'A cherché des commandes Moly',
+      moly_read: 'A lu avec un script',
+      moly_run: 'A lancé un script',
+      failed: 'échec'
+    },
     find: {
       label: 'Rechercher dans le chat',
       count: '{current} sur {total}',
@@ -234,7 +299,9 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
       stuck: {
         one: '{count} bloquée en vérification',
         many: '{count} bloquées en vérification'
-      }
+      },
+      days: { one: '{count} jour', many: '{count} jours' },
+      busiest: 'Jour le plus chargé {day} : {count} fusionnées'
     },
     archivedBar: 'Cette session est archivée.',
     failed: {
@@ -550,5 +617,27 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
     noConsoleErrors: 'Aucune erreur de console à envoyer',
     sendConsoleErrors: 'Envoyer à l’agent',
     dismissConsoleErrors: 'Ignorer'
+  },
+  folderAccess: {
+    refused: 'macOS a bloqué l’accès à votre dossier {folder}',
+    refusedAllFiles: 'macOS a bloqué l’accès complet au disque',
+    askedAgain:
+      'macOS redemandera la prochaine fois que l’agent ouvrira votre dossier {folder}. Cliquez sur Autoriser.',
+    stillRefused:
+      'macOS bloque toujours l’accès à votre dossier {folder}. Autorisez-le dans Réglages Système › Confidentialité et sécurité › Fichiers et dossiers.',
+    openSettings: 'Ouvrir les réglages',
+    askAgain: 'Redemander',
+    openSettingsFailed:
+      'Impossible d’ouvrir les Réglages Système. Ouvrez-les depuis le menu Apple, puis allez dans Confidentialité et sécurité.',
+    askAgainFailed:
+      'macOS n’a pas réinitialisé l’accès à votre dossier {folder}, il ne redemandera donc pas. Autorisez-le dans les Réglages Système.',
+    askAgainNotOffered:
+      'Redemander ne fonctionne que pour les dossiers Bureau, Documents et Téléchargements.',
+    noticeGone: 'Cet avis n’est plus dans la conversation.',
+    folders: {
+      Desktop: 'Bureau',
+      Documents: 'Documents',
+      Downloads: 'Téléchargements'
+    }
   }
 }

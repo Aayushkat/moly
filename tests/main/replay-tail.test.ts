@@ -4,6 +4,38 @@ import type { ChatItem } from '../../src/shared/types'
 
 const text = (value: string): { type: 'text'; text: string }[] => [{ type: 'text', text: value }]
 
+it.each([undefined, null, { arguments: { count: 2 } }])(
+  'keeps saved tool input when replay supplies only part of it: %j',
+  (input) => {
+    const tool: Extract<ChatItem, { kind: 'tool' }> = {
+      kind: 'tool',
+      id: 'call',
+      turnId: 'saved-turn-0',
+      title: 'Read',
+      toolName: null,
+      status: 'in_progress',
+      startedAt: '2026-12-10T00:00:00Z',
+      content: [],
+      input: { server: 'molylab', tool: 'read_session', arguments: { session: 'worker', count: 1 } }
+    }
+    const saved = [...turn(0, '', false), tool]
+    const replayed = [
+      ...turn(0, '', false, 'replay'),
+      { ...tool, turnId: 'replay-turn-0', status: 'completed' as const, input }
+    ]
+    const merged = mergeReplay(saved, replayed)
+    expect(merged.find((item) => item.kind === 'tool')).toMatchObject({
+      status: 'completed',
+      input: {
+        server: 'molylab',
+        tool: 'read_session',
+        arguments: { session: 'worker', count: input ? 2 : 1 }
+      }
+    })
+    expect(mergeReplay(merged, replayed)).toEqual(merged)
+  }
+)
+
 function turn(n: number, reply: string, finished: boolean, run = 'saved'): ChatItem[] {
   const turnId = `${run}-turn-${n}`
   return [

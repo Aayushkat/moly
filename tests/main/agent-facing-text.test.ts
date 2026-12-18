@@ -17,12 +17,15 @@ import {
   turnEndReport,
   type Messenger
 } from '../../src/main/comms/messenger'
-import { MolylabMcp, readSession } from '../../src/main/comms/molylab-mcp'
+import { MolylabMcp, readSession, type MolylabContext } from '../../src/main/comms/molylab-mcp'
 import { installGuards } from '../../src/main/finish/git-hooks'
 import { linkedTicketRule, taskPreamble } from '../../src/main/finish/merge-policy'
 import { HiggsfieldError } from '../../src/main/higgsfield/errors'
 import { enrichHiggsfieldResult } from '../../src/main/higgsfield/results'
 import { registerLinearTools } from '../../src/main/linear/tools'
+import { registerSpaceTools } from '../../src/main/comms/space-tools'
+import type { PullsSnapshot } from '../../src/shared/pull-requests'
+import type { SessionManager } from '../../src/main/agents/session-manager'
 import { agentErrorText, LocalizedError } from '../../src/shared/localized-error'
 import { putAsideRefusal } from '../../src/main/orchestrator/commands'
 import {
@@ -77,11 +80,11 @@ const continuation = {
 }
 function fixture(): {
   state: ReturnType<typeof defaultState>
-  ctx: { callerSessionId: string; spaceId: string; linear: boolean }
+  ctx: MolylabContext
   items: ChatItem[]
 } {
   const state = defaultState()
-  const ctx = { callerSessionId: 'a', spaceId: state.spaces[0].id, linear: false }
+  const ctx = { callerSessionId: 'a', spaceId: state.spaces[0].id, linear: false, jira: false }
   state.projects = [
     { id: 'p', spaceId: ctx.spaceId, name: 'Repo', slug: 'repo', repoPath: '/repo', overrides: {} }
   ]
@@ -174,8 +177,8 @@ it('the linked-ticket rule mentions no account, usage or limit', () => {
   expect(rule).not.toMatch(/account|usage|limit|switch|another agent/i)
 })
 
-it('the linear tool descriptions and errors mention no account, usage or limit', () => {
-  const texts = Object.values(en.linear.tools)
+it('the Linear and conversation search descriptions and errors mention no account, usage or limit', () => {
+  const texts = [...Object.values(en.linear.tools), ...Object.values(en.comms.searchConversations)]
   expect(texts).toEqual(
     expect.arrayContaining([
       en.linear.tools.noKey,
@@ -228,10 +231,20 @@ describe('with Moly in another language', () => {
       const mcp = {
         registerTool: (name: string, _shape: unknown, _run: unknown, description?: string) => {
           described[name] = description
+        },
+        commands: {
+          add: ({ name, description }: { name: string; description?: string }) => {
+            described[name] = description
+          }
         }
       }
       registerMessagingTools(mcp, unused<Messenger>())
       registerLinearTools(mcp, { store: unused<StateStore>() })
+      registerSpaceTools(mcp, {
+        store: unused<StateStore>(),
+        attention: unused<SessionManager>(),
+        pulls: unused<() => PullsSnapshot>()
+      })
       new WorkTools(unused<WorkToolsDeps>()).register(mcp)
       new OrchestratorTools(unused<OrchestratorToolsDeps>()).register(mcp)
       new SkillAgentTools(unused<ConstructorParameters<typeof SkillAgentTools>[0]>()).register(mcp)
@@ -465,13 +478,13 @@ describe('with Moly in another language', () => {
       explainTask(board, 'a', null, now, builds),
       orchestratorStatus(board, now, builds),
       explainTask(board, 'b', null, now, builds),
-      putAsideRefusal(findTask(board, 'a'), board, now),
+      putAsideRefusal(findTask(board, 'a'), now),
       checkPlan([draft, draft]),
       planDocument('Goal', board.tasks),
       fixGoalText(board, ['parser test'], null)
     ])
     expect(JSON.stringify(merged)).toContain(en.orchestrator.landed.main)
-    expect(JSON.stringify(queued)).toContain('a.ts, b.ts, c.ts and 2 more')
+    expect(queued).toMatchObject({ state: 'queued' })
   })
 
   it('tells an agent the author’s answer and a refused direct edit in English', async () => {

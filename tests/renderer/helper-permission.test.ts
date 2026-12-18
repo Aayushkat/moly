@@ -140,3 +140,34 @@ it("names the helper's agent on its permission card", () => {
   const { container } = render(createElement(ChatView, { state, sessionId: 'parent' }))
   expect(container.textContent).toContain('Moly App Icon Prototypes (Grok) wants to run a command')
 })
+
+it('names the script on its permission card and the whole tool on always allow', () => {
+  const { container } = render(
+    createElement(PermissionCard, {
+      request: {
+        type: 'permission-request',
+        askedAt: '2026-01-01T00:00:00.000Z',
+        sessionId: 's',
+        acpSessionId: 'a',
+        requestId: 'r',
+        toolKind: 'execute',
+        title: 'Update open tickets',
+        toolCall: {
+          toolCallId: 't',
+          title: 'mcp__molylab__moly_run',
+          kind: 'execute',
+          rawInput: { description: 'Update open tickets', code: 'return 1' }
+        },
+        options: [{ optionId: 'always', name: 'Always allow', kind: 'allow_always' }]
+      },
+      agent: 'Agent',
+      kind: 'claude',
+      space: null,
+      policy: 'ask',
+      shortcuts: false
+    })
+  )
+  expect(container.textContent).toContain('Update open tickets')
+  expect(container.textContent).not.toContain('return 1')
+  expect(button(container, 'Always allow moly_run in this project')).toBeTruthy()
+})

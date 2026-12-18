@@ -1,5 +1,5 @@
 import { ChevronRight, Rocket } from 'lucide-react'
-import { Fragment, useId, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { dayOf } from '../../../shared/day'
 import type {
   OrchestratorGoal,
@@ -14,9 +14,11 @@ import { isWebUrl } from '../../../shared/web-url'
 import { errorMessage, usdLabel } from '../format'
 import { agentSessionIds } from '../fast-mode-view'
 import { useAccept, useNow, useWorkChecks } from '../hooks'
+import { useSkillFlows } from './skills/hooks'
 import {
   offersTestsGoal,
   REACHED_CHECKING,
+  stuckAutoTryLines,
   stuckText,
   taskRounds,
   testsGoalText
@@ -30,24 +32,37 @@ import {
   doneLine,
   goalFoldsIntoTask,
   goalProgress,
+  heldProgress,
   needLine,
   panelSections,
   taskAgent,
   taskKey,
   taskSteps,
   testsRanText,
+  timerDecisionLine,
   waitsFor,
   workLine,
+  type GoalBar,
   type GoalGroup
 } from '../orchestrator-task-view'
-import { worktreePull } from '../pull-requests'
+import type { HeldGoal } from '../../../shared/orchestrator/hold'
+import { worktreePull } from '../../../shared/pull-requests'
 import { run, select, selectTask, useMoly, type OrchestratorPanelState } from '../store'
 import { plural, t } from '../strings/t'
 import { FilesInTheWayChoice } from './AcceptInTheWay'
 import { AgentLogo } from './AgentLogo'
 import { AskActions, AskBody, AskPlace, type CardPlace } from './AskParts'
 import { FastTaskMark } from './FastMode'
-import { Fold, GoalBars, RowHead, RowLine, Section, UrgentDot } from './OrchestratorPanelRows'
+import { GoalActions } from './OrchestratorGoalActions'
+import {
+  ConfirmAsk,
+  Fold,
+  GoalBars,
+  RowHead,
+  RowLine,
+  Section,
+  UrgentDot
+} from './OrchestratorPanelRows'
 import { AllTestsRow } from './OrchestratorAllTests'
 import { CheckRounds } from './OrchestratorCheckRounds'
 import { LessonCards } from './OrchestratorLessons'
@@ -84,9 +99,10 @@ export function OrchestratorTasks({
 }): React.JSX.Element {
   const { projectId } = orchestrator
   const now = useNow()
-  const { needsYou, working, done, putAside, dropped } = panelSections(orchestrator, now)
+  const { needsYou, working, done, putAside, onHold, dropped } = panelSections(orchestrator, now)
   const forgotten = forgottenAside(orchestrator, now)
   const destination = useWorkDestination(projectId)
+  const flows = useSkillFlows()
   const github = destination.value && destination.value.kind === 'github'
   const offerTests = offersTestsGoal(orchestrator)
   const [openGoalId, setOpenGoalId] = useState<string | null>(null)
@@ -151,14 +167,15 @@ export function OrchestratorTasks({
   )
   const goalRows = <Item,>(
     groups: GoalGroup<Item>[],
-    rowOf: (item: Item, summary?: ReactNode) => React.JSX.Element
+    rowOf: (item: Item, summary?: ReactNode, goalActions?: ReactNode) => React.JSX.Element
   ): React.JSX.Element[] =>
     groups.map(({ goal, lead, items }, index) =>
       goal && goalFoldsIntoTask(orchestrator, goal) ? (
         <Fragment key={goal.id}>
           {rowOf(
             items[0],
-            <GoalProgressLine orchestrator={orchestrator} goal={goal} lead={lead} />
+            <ProgressLine goal={goal} {...goalProgress(orchestrator, goal.id, lead)} />,
+            <GoalActions projectId={projectId} goal={goal} />
           )}
         </Fragment>
       ) : goal ? (
@@ -202,10 +219,15 @@ export function OrchestratorTasks({
           >
             <Rocket className="lucide size-3.5 shrink-0 text-muted" aria-hidden="true" />
             <span className="min-w-0 flex-1 break-words text-balance">
-              {autopilotSummary(orchestrator.settings)}
+              {autopilotSummary(orchestrator.settings, flows.value)}
             </span>
             <ChevronRight className="lucide size-3.5 shrink-0 text-muted" aria-hidden="true" />
           </button>
+          {flows.error && (
+            <p role="alert" className="mb-1 px-2.5 text-xs text-st-error">
+              {flows.error}
+            </p>
+          )}
           <AllTestsRow orchestrator={orchestrator} />
           <LessonCards orchestrator={orchestrator} />
           {needCount + workCount === 0 && (
@@ -219,33 +241,43 @@ export function OrchestratorTasks({
           {needCount > 0 && (
             <Section title={t('orchestrator.section.needsYou')} count={needCount}>
               {needsYou.plans.map(plan)}
-              {goalRows(needsYou.goals, ({ task, ask }, summary) =>
+              {goalRows(needsYou.goals, ({ task, ask }, summary, goalActions) =>
                 ask.kind === 'stuck' ? (
                   <li key={task.id} aria-label={task.title} data-orchestrator-task={task.id}>
-                    <StuckCard state={state} projectId={projectId} task={task} summary={summary} />
+                    <StuckCard
+                      state={state}
+                      projectId={projectId}
+                      task={task}
+                      summary={summary}
+                      goalActions={goalActions}
+                    />
                   </li>
                 ) : (
                   row(task, <span title={needLine(ask)}>{needLine(ask)}</span>, {
-                    actions:
-                      ask.kind === 'put-aside' ? (
-                        asideActions(task, true)
-                      ) : ask.kind === 'no-change' ? (
-                        <NoChangeActions projectId={projectId} taskId={task.id} />
-                      ) : (
-                        ask.kind !== 'accept' && (
-                          <button
-                            type="button"
-                            className="btn relative h-[22px] px-2"
-                            onClick={onTalk}
-                          >
-                            {t(
-                              ask.kind === 'answer'
-                                ? 'orchestrator.now.answer'
-                                : 'orchestrator.now.decide'
-                            )}
-                          </button>
-                        )
-                      ),
+                    actions: (
+                      <>
+                        {ask.kind === 'put-aside' ? (
+                          asideActions(task, true)
+                        ) : ask.kind === 'no-change' ? (
+                          <NoChangeActions projectId={projectId} taskId={task.id} />
+                        ) : (
+                          ask.kind !== 'accept' && (
+                            <button
+                              type="button"
+                              className="btn relative h-[22px] px-2"
+                              onClick={onTalk}
+                            >
+                              {t(
+                                ask.kind === 'answer'
+                                  ? 'orchestrator.now.answer'
+                                  : 'orchestrator.now.decide'
+                              )}
+                            </button>
+                          )
+                        )}
+                        {goalActions}
+                      </>
+                    ),
                     summary,
                     asksAccept: ask.kind === 'accept',
                     showTaskKey: false
@@ -257,9 +289,40 @@ export function OrchestratorTasks({
           {workCount > 0 && (
             <Section title={t('orchestrator.section.working')} count={workCount}>
               {working.plans.map(plan)}
-              {goalRows(working.goals, (task, summary) =>
-                row(task, workLine(task, orchestrator, now), { showTaskKey: false, summary })
+              {goalRows(working.goals, (task, summary, goalActions) =>
+                row(task, workLine(task, orchestrator), {
+                  showTaskKey: false,
+                  summary,
+                  actions: goalActions
+                })
               )}
+            </Section>
+          )}
+          {onHold.length > 0 && (
+            <Section
+              title={t('orchestrator.section.onHold')}
+              count={onHold.length}
+              aside={
+                onHold.length > 1 && (
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => run(window.moly.resumeAllOrchestratorGoals(projectId))}
+                  >
+                    {t('orchestrator.hold.resumeAll')}
+                  </button>
+                )
+              }
+            >
+              {onHold.map((goal) => (
+                <HeldGoalRow
+                  key={goal.id}
+                  orchestrator={orchestrator}
+                  goal={goal}
+                  now={now}
+                  onOpen={() => setOpenGoalId(goal.id)}
+                />
+              ))}
             </Section>
           )}
           <div className="pt-2 pb-5">
@@ -341,7 +404,7 @@ function GoalRow({
   return (
     <li aria-label={headline} className="border-t border-line pb-1 first:border-t-0">
       <RowHead
-        glyph={taskWord(lead)[1]}
+        glyph={taskWord(lead, orchestrator)[1]}
         title={
           <button
             type="button"
@@ -351,25 +414,68 @@ function GoalRow({
             {headline}
           </button>
         }
+        actions={<GoalActions projectId={orchestrator.projectId} goal={goal} />}
       >
-        <GoalProgressLine orchestrator={orchestrator} goal={goal} lead={lead} />
+        <ProgressLine goal={goal} {...goalProgress(orchestrator, goal.id, lead)} />
       </RowHead>
       <ul className="grid gap-0.5 pl-6">{children}</ul>
     </li>
   )
 }
 
-function GoalProgressLine({
+// A held goal reads as held by its two-bar glyph, not its colour; its tasks stay folded in it.
+function HeldGoalRow({
   orchestrator,
   goal,
-  lead
+  now,
+  onOpen
 }: {
   orchestrator: OrchestratorState
+  goal: HeldGoal
+  now: Date
+  onOpen: () => void
+}): React.JSX.Element {
+  const { headline } = goalHeadline(goal)
+  return (
+    <li aria-label={headline} className="border-t border-line first:border-t-0">
+      <RowHead
+        glyph="paused"
+        title={
+          <button
+            type="button"
+            className="min-w-0 text-left break-words after:absolute after:inset-0 after:content-['']"
+            onClick={onOpen}
+          >
+            {headline}
+          </button>
+        }
+        actions={
+          <button
+            type="button"
+            className="btn btn-ghost relative h-[22px] px-2"
+            aria-label={t('orchestrator.hold.resumeGoal', { title: headline })}
+            onClick={() => run(window.moly.resumeOrchestratorGoal(orchestrator.projectId, goal.id))}
+          >
+            {t('orchestrator.hold.resume')}
+          </button>
+        }
+      >
+        <ProgressLine goal={goal} {...heldProgress(orchestrator, goal, now)} />
+      </RowHead>
+    </li>
+  )
+}
+
+function ProgressLine({
+  goal,
+  bars,
+  where
+}: {
   goal: OrchestratorGoal
-  lead: OrchestratorTask
+  bars: GoalBar[]
+  where: string
 }): React.JSX.Element {
   const { key } = goalHeadline(goal)
-  const { bars, where } = goalProgress(orchestrator, goal.id, lead)
   return (
     <p className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-muted">
       {goal.urgent && <UrgentDot />}
@@ -442,29 +548,32 @@ function DeleteWithAsk({
   onDelete: () => void
 }): React.JSX.Element {
   const [confirming, setConfirming] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const kept = useRef(false)
+  useEffect(() => {
+    if (confirming || !kept.current) return
+    kept.current = false
+    trigger.current?.focus()
+  }, [confirming])
   if (!confirming)
     return (
-      <button type="button" className="link" onClick={() => setConfirming(true)}>
+      <button ref={trigger} type="button" className="link" onClick={() => setConfirming(true)}>
         {label}
       </button>
     )
   return (
-    <span className="flex items-center gap-2">
-      {t('orchestrator.section.clearAsk', { count })}
-      <button
-        type="button"
-        className="link text-st-error"
-        onClick={() => {
-          setConfirming(false)
-          onDelete()
-        }}
-      >
-        {t('orchestrator.aside.delete')}
-      </button>
-      <button type="button" className="link" onClick={() => setConfirming(false)}>
-        {t('orchestrator.section.keep')}
-      </button>
-    </span>
+    <ConfirmAsk
+      ask={t('orchestrator.section.clearAsk', { count })}
+      confirm={t('orchestrator.aside.delete')}
+      onConfirm={() => {
+        setConfirming(false)
+        onDelete()
+      }}
+      onKeep={() => {
+        kept.current = true
+        setConfirming(false)
+      }}
+    />
   )
 }
 
@@ -486,7 +595,13 @@ function PlanRow({
   const [word, glyph] = PLAN_WORDS[plan.state]
   return (
     <li aria-label={title} className="-mx-1.5 grid gap-1.5 px-1.5 pb-1.5">
-      <RowHead glyph={glyph} title={<span className="truncate font-medium">{title}</span>}>
+      <RowHead
+        glyph={glyph}
+        title={<span className="truncate font-medium">{title}</span>}
+        actions={
+          plan.state !== 'failed' && <GoalActions projectId={orchestrator.projectId} goal={goal} />
+        }
+      >
         <RowLine taskKey={key}>{t(`orchestrator.word.${word}`)}</RowLine>
       </RowHead>
       {plan.state !== 'planning' && (
@@ -535,6 +650,7 @@ function TaskRow({
   const acceptance = useAccept(projectId, task.id)
   const detailId = useId()
   const builderId = state.tasks.find(({ id }) => id === task.molyTaskId)?.builderSessionId
+  const timerDecision = timerDecisionLine(orchestrator, task.id)
   const { tryAt } = task
   // A builder's own saved page wins; a fresh builder opens the project's address.
   const tryIt = (sessionId: string, address: string): Promise<unknown> => {
@@ -554,7 +670,7 @@ function TaskRow({
       className={`-mx-1.5 rounded-md px-1.5 ${open ? 'bg-fill' : 'hover:bg-fill'}`}
     >
       <RowHead
-        glyph={taskWord(task)[1]}
+        glyph={taskWord(task, orchestrator)[1]}
         title={
           <button
             type="button"
@@ -616,6 +732,7 @@ function TaskRow({
       >
         {summary}
         <RowLine taskKey={taskKey}>{line}</RowLine>
+        {timerDecision && <RowLine taskKey={null}>{timerDecision}</RowLine>}
       </RowHead>
       {task.step === 'ready' && task.untested && (
         <div className="flex min-w-0 flex-wrap items-center pb-1 pl-6 text-xs text-muted">
@@ -666,7 +783,6 @@ function TaskDetail({
   task: OrchestratorTask
   github: boolean | null
 }): React.JSX.Element {
-  const now = useNow()
   const [technical, setTechnical] = useState(false)
   const [checksOpen, setChecksOpen] = useState(true)
   const checksId = useId()
@@ -696,7 +812,7 @@ function TaskDetail({
           {t('orchestrator.task.steps')}
         </h4>
         <ul aria-label={t('orchestrator.task.steps')} className="grid gap-0.5">
-          {taskSteps(task).map((line) => {
+          {taskSteps(task, orchestrator).map((line) => {
             const foldable = line.step === 'checking' && rounds.length > 0
             return (
               <li
@@ -757,7 +873,7 @@ function TaskDetail({
           )}
         </dd>
         <dt className="text-muted">{t('orchestrator.task.waitsFor')}</dt>
-        <dd className="break-words">{waitsFor(task, orchestrator, github, now)}</dd>
+        <dd className="break-words">{waitsFor(task, orchestrator, github)}</dd>
         {task.tests && (
           <>
             <dt className="text-muted">{t('orchestrator.task.tests')}</dt>
@@ -860,16 +976,19 @@ export function StuckCard({
   projectId,
   task,
   place,
-  summary
+  summary,
+  goalActions
 }: {
   state: AppState
   projectId: string
   task: OrchestratorTask
   place?: CardPlace
   summary?: ReactNode
+  goalActions?: ReactNode
 }): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  const now = useNow()
   const molyTask = state.tasks.find(({ id }) => id === task.molyTaskId)
   const act = (action: (projectId: string, taskId: string) => Promise<void>): void => {
     setBusy(true)
@@ -880,14 +999,20 @@ export function StuckCard({
   }
   return (
     <article className="ask" aria-label={t('orchestrator.stuck.label', { title: task.title })}>
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="group flex min-w-0 items-center gap-2">
         <StatusGlyph state="error" />
         <b className="shrink-0 font-medium">{t('orchestrator.stuck.title')}</b>
         <AskPlace place={place} title={task.title} />
+        {goalActions && <span className="ml-auto flex items-center gap-2">{goalActions}</span>}
       </div>
       {summary}
       <AskBody>
         <p className="max-w-[68ch] text-fg-2">{stuckText(task)}</p>
+        {stuckAutoTryLines(task, now).map((line) => (
+          <p key={line} className="mt-1 max-w-[68ch] text-xs text-muted">
+            {line}
+          </p>
+        ))}
         <p className="mt-1 text-xs text-muted">{t('orchestrator.stuck.others')}</p>
       </AskBody>
       <AskActions>

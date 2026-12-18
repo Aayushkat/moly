@@ -82,7 +82,8 @@ describe('runScript', () => {
     const outcome = await runScript(
       `const a = []; while (true) a.push('x'.repeat(1000) + a.length)`,
       echo,
-      { ...SCRIPT_LIMITS, memoryBytes: 8 * 1024 * 1024 }
+      { ...SCRIPT_LIMITS, memoryBytes: 8 * 1024 * 1024 },
+      () => 0
     )
     expect(outcome).toEqual({
       ok: false,

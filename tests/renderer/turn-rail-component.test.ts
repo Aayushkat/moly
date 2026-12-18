@@ -171,8 +171,8 @@ function pointer(target: Element, type: string, tick: number): void {
 // The chat column's top padding, which jsdom only computes from inline style.
 const COLUMN_PAD = 24
 
-function renderChat(): HTMLElement {
-  const { container } = render(createElement(Chat))
+function renderChat(component: () => React.JSX.Element = Chat): HTMLElement {
+  const { container } = render(createElement(component))
   const column = get(container, 'div[role="region"]').firstElementChild
   if (column instanceof HTMLElement) column.style.paddingTop = `${COLUMN_PAD}px`
   return container
@@ -293,6 +293,8 @@ const folded: ThreadMessageLike[] = [
           last: 'Ship the fix',
           from: '2026-11-16T08:00:00Z',
           to: '2026-11-16T18:00:00Z',
+          events: 0,
+          messages: 3,
           merged: 22,
           stuck: 4
         },
@@ -343,4 +345,87 @@ it('shows a folded block as a bar with its summary on hover and opens it on a cl
   expect(get(container, 'div[data-turn-card]').textContent).toContain('2 of 2')
   at('pointerdown', barY)
   expect(toggled).toEqual(['t0:fold'])
+})
+
+const dayMarker = (id: string, day: string, merged: number): ThreadMessageLike => ({
+  id,
+  role: 'system',
+  content: [text('')],
+  metadata: {
+    custom: {
+      fold: {
+        id,
+        day,
+        label: day,
+        size: 2,
+        first: '',
+        last: '',
+        events: 10,
+        messages: 2,
+        merged,
+        stuck: 0
+      },
+      foldOpen: false
+    }
+  }
+})
+
+it('folds past months into one bar that jumps to its first day and opens nothing', () => {
+  vi.setSystemTime(new Date(2026, 11, 10, 12))
+  turnCount = 5
+  const toggled: string[] = []
+  const months: ThreadMessageLike[] = [
+    { id: 't1:u', role: 'user', content: [text('Question one')] },
+    dayMarker('t2:fold', '2026-11-18', 4),
+    dayMarker('t3:fold', '2026-11-19', 9),
+    dayMarker('t4:fold', '2026-12-01', 1),
+    dayMarker('t5:fold', '2026-12-02', 2)
+  ]
+  function Months(): React.JSX.Element {
+    const runtime = useExternalStoreRuntime({
+      messages: months,
+      convertMessage: (message) => message,
+      isRunning: false,
+      onNew: async () => undefined
+    })
+    return createElement(
+      AssistantRuntimeProvider,
+      { runtime },
+      createElement(Thread, {
+        agent: 'claude',
+        streaming: false,
+        handoverFile: null,
+        chatTextSize: 100,
+        onToggleFold: (id: string) => toggled.push(id)
+      })
+    )
+  }
+  const container = renderChat(Months)
+  expect(
+    [...container.querySelectorAll('[data-rail-month]')].map((month) =>
+      month.getAttribute('data-rail-month')
+    )
+  ).toEqual(['t2:fold'])
+  expect(
+    [...container.querySelectorAll('[data-rail-bar]')].map((bar) =>
+      bar.getAttribute('data-rail-bar')
+    )
+  ).toEqual(['t4:fold', 't5:fold'])
+  expect(get(container, 'span[data-rail-label]').textContent).toBe('Dec')
+  const rail = get(container, 'div[data-chat-rail]')
+  const monthY = RAIL_PAD + PITCH + 6
+  const at = (type: string): void =>
+    act(() => {
+      rail.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: 12, clientY: monthY }))
+    })
+  at('pointermove')
+  const card = get(container, 'div[data-turn-card]').textContent
+  expect(card).toContain('November · 2 days · 20 events · 4 messages')
+  expect(card).toContain('13 tasks merged')
+  expect(card).toContain('Busiest day Nov 19: 9 merged')
+  expect(card).toContain('Nov 18 – Nov 19')
+  at('pointerdown')
+  at('pointerup')
+  expect(get(container, 'div[role="region"]').scrollTop).toBe(TURN - COLUMN_PAD)
+  expect(toggled).toEqual([])
 })

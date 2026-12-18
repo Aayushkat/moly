@@ -1,3 +1,5 @@
+import { MAX_MISSES } from '../../../shared/schedule-time'
+import { pauseOffscreen } from '../offscreen-motion'
 import { ClearPreviousSessionsDialog } from './ClearPreviousSessionsDialog'
 import { deletionDaysLeft } from '../../../shared/sessions'
 import { placeLabel, shortcutTooltip } from '../shortcut-tooltip'
@@ -16,6 +18,7 @@ import { SidebarDragContext, useSidebarDragProvider } from '../sidebar-drag'
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   Archive,
+  CalendarClock,
   ChevronRight,
   Copy,
   Eraser,
@@ -39,6 +42,8 @@ import { RowMenu } from './RowMenu'
 import { RemoveSessionDialog } from './RemoveSessionDialog'
 import { DeleteDialog } from './DeleteDialog'
 import { SpaceDialog } from './SpaceDialog'
+import { NextRunLabel } from './NextRunLabel'
+import { ScheduleDialog } from './ScheduleDialog'
 import type { AppState, DeletionTarget, Project, Session, Task, Space } from '../../../shared/types'
 import {
   sessionMark,
@@ -50,6 +55,7 @@ import {
 } from '../board-model'
 import { agentName, badgeLabel, monogram } from '../format'
 import { useShallow } from 'zustand/react/shallow'
+import { createPortal } from 'react-dom'
 import { sessionGlyph, sessionGlyphLabel } from '../glyphs'
 import {
   archiveSession,
@@ -510,7 +516,10 @@ function OrchestratorRow({
   return (
     <li>
       <div className={`side-row group relative pl-6 ${talking ? 'is-selected' : ''}`}>
-        <OrchestratorIcon className={working ? 'lucide orchestrator-turning' : 'lucide'} />
+        <OrchestratorIcon
+          ref={working ? pauseOffscreen : undefined}
+          className={working ? 'lucide orchestrator-turning' : 'lucide'}
+        />
         <span className="truncate">{t('orchestrator.title')}</span>
         {rows.badge && <RowCount badge={rows.badge} />}
         <button
@@ -549,10 +558,11 @@ function stepText(led: TaskRow): string {
     : word
 }
 
-function foldLabel({ queued, putAside }: FoldedTasks): string {
-  if (putAside === 0) return t('orchestrator.row.folded.queued', { queued })
-  if (queued === 0) return t('orchestrator.row.folded.putAside', { putAside })
-  return t('orchestrator.row.folded.both', { queued, putAside })
+function foldLabel(folded: FoldedTasks): string {
+  return (['queued', 'putAside', 'onHold'] as const)
+    .filter((kind) => folded[kind] > 0)
+    .map((kind) => t(`orchestrator.row.folded.${kind}`, { count: folded[kind] }))
+    .join(' · ')
 }
 
 // Keyed by the project in view, so it folds again once the author views another project.
@@ -631,11 +641,18 @@ function TaskTree({
 }: TreeProps & { task: Task; led?: TaskRow }): React.JSX.Element {
   const drag = useContext(SidebarDragContext)
   const rowRef = useRef<HTMLDivElement>(null)
+  const ports = useMoly((store) => store.devServers[task.id])
   const word = led && t(`orchestrator.word.${led.word}`)
   const builder = state.sessions.find(({ id }) => id === task.builderSessionId)
   const leader = led && state.projects.find(({ id }) => id === led.orchestratorProjectId)
   const foreign = led && led.orchestratorProjectId !== task.projectId
   const [chevronOpen, setChevronOpen] = useState(false)
+  const [scheduling, setScheduling] = useState(false)
+  const schedule = state.schedules.find(({ taskId }) => taskId === task.id)
+  const pausedHint =
+    schedule && schedule.pausedAt !== null
+      ? t('schedules.pausedHint', { count: MAX_MISSES })
+      : undefined
   const holdsSelected = task.id === viewedTaskId
   const sessionsShown = !led || holdsSelected || chevronOpen
   const hasSessions = state.sessions.some(({ taskId }) => taskId === task.id)
@@ -644,6 +661,12 @@ function TaskTree({
   )
   return (
     <li {...drag({ kind: 'tasks', id: task.id })}>
+      {scheduling &&
+        // Outside the draggable row, so selecting prompt text does not start a row drag.
+        createPortal(
+          <ScheduleDialog state={state} taskId={task.id} onClose={() => setScheduling(false)} />,
+          document.body
+        )}
       <div
         ref={rowRef}
         className={`side-row group relative ${led && !foreign ? 'h-[26px] pl-10' : 'pl-6'}`}
@@ -669,8 +692,16 @@ function TaskTree({
           <GitBranch />
         )}
         <span className="truncate group-hover:mr-14 group-focus-within:mr-14">{task.title}</span>
-        {word && (
-          <span className="ml-auto flex flex-none items-center gap-1 text-[11px] text-muted group-hover:hidden group-focus-within:hidden">
+        {(word || !!ports?.length || schedule) && (
+          <span className="ml-auto flex max-w-[45%] shrink-0 items-center gap-1 overflow-hidden text-[11px] text-muted group-hover:hidden group-focus-within:hidden">
+            {ports?.map((port) => {
+              const text = `:${port}`
+              return (
+                <span key={port} className="truncate" aria-label={t('sidebar.devServer', { port })}>
+                  {text}
+                </span>
+              )
+            })}
             {foreign && leader && (
               <OrchestratorIcon
                 className="lucide size-3"
@@ -679,13 +710,15 @@ function TaskTree({
                 <title>{t('orchestrator.row.ledBy', { project: leader.name })}</title>
               </OrchestratorIcon>
             )}
-            {led && stepText(led)}
+            {schedule && <NextRunLabel schedule={schedule} pausedHint={pausedHint} />}
+            {led && <span className="truncate">{stepText(led)}</span>}
           </span>
         )}
         <button
           type="button"
           className="row-open rounded-md"
           aria-label={task.title}
+          title={pausedHint}
           onClick={() => selectTask(task.id)}
         />
         <RowMenu
@@ -695,6 +728,17 @@ function TaskTree({
         >
           <CopyMenuItem value={task.branch} label={t('sidebar.copyBranch')} />
           <CopyMenuItem value={task.worktreePath} label={t('sidebar.copyFolderPath')} />
+          {!task.orchestratorHome && (
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item"
+              onClick={() => setScheduling(true)}
+            >
+              <CalendarClock className="lucide size-3.5" />
+              {t('schedules.menu')}
+            </button>
+          )}
           <div role="separator" className="my-1 border-t border-line" />
           {task.adopted && (
             <button
@@ -941,7 +985,7 @@ function SessionNode(props: {
             role="img"
             aria-label={t(`work.dot.${dot}`)}
             title={t(`work.dot.${dot}`)}
-            className={`relative z-[1] size-1.5 flex-none rounded-full ${dot === 'stuck' ? 'bg-st-wait' : 'bg-st-error'}`}
+            className={`relative z-[1] size-1.5 flex-none ${dot === 'stuck' ? 'rounded-full bg-st-wait' : 'rotate-45 bg-st-error'}`}
           />
         )}
       </span>

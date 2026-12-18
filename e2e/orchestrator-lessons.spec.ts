@@ -95,7 +95,7 @@ test('a kept tests lesson is in the preamble of the next task', async () => {
     await openOrchestrator(page)
     // A task with a commit waits for Accept, so its session is still there to ask.
     await giveGoal(page, GOAL)
-    await tasks.getByRole('button', { name: GOAL }).click({ timeout: 30_000 })
+    await tasks.getByRole('button', { name: GOAL, exact: true }).click({ timeout: 30_000 })
     await tasks.getByRole('button', { name: t('orchestrator.task.openChat') }).click()
     const composer = page.getByRole('textbox', { name: t('chat.composerLabel') })
     await composer.fill('RULES')

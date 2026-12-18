@@ -1,3 +1,4 @@
+import { heldGoalIds } from './hold'
 import type {
   OrchestratorEvent,
   OrchestratorQuestion,
@@ -50,10 +51,14 @@ export function questionDeadline(
   }
 }
 
-// Questions of a task put aside wait for it to resume; none runs out of time meanwhile.
+// Questions of a task put aside, or of any task of a held goal, wait for it to go on; none runs out
+// of time meanwhile.
 function open(state: OrchestratorState): OrchestratorQuestion[] {
+  const held = heldGoalIds(state)
   const aside = new Set(
-    state.tasks.filter(({ status }) => status === 'put-aside').map(({ id }) => id)
+    state.tasks
+      .filter(({ status, goalId }) => status === 'put-aside' || held.has(goalId))
+      .map(({ id }) => id)
   )
   return state.questions.filter(({ answer, taskId }) => answer === null && !aside.has(taskId))
 }
@@ -92,9 +97,14 @@ export function timeoutEvent(
   }
 }
 
-// A task one of whose questions the clock decided waits for the author's Accept.
-export function decidedByTimer(state: OrchestratorState, taskId: string): boolean {
-  return state.questions.some(
-    (question) => question.taskId === taskId && question.answer?.by === 'timeout'
+export function timerAnswer(state: OrchestratorState, taskId: string): string | null {
+  return (
+    state.questions.findLast(
+      (question) => question.taskId === taskId && question.answer?.by === 'timeout'
+    )?.answer?.text ?? null
   )
+}
+
+export function decidedByTimer(state: OrchestratorState, taskId: string): boolean {
+  return timerAnswer(state, taskId) !== null
 }

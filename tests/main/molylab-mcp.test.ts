@@ -230,6 +230,13 @@ it('rejects wrong, foreign, replaced and revoked tokens, and a bad Host', async 
   mcp.revoke('b')
   expect(await statusOf(b.url, { Authorization: `Bearer ${b.token}` })).toBe(401)
 })
+it('serves a session missing from the state in the space its token is bound to, until revoked', async () => {
+  const auth = mcp.issueToken('probe', { spaceId: 'other' })
+  const listed = (await call('list_sessions', {}, await connect(auth))) as { id: string }[]
+  expect(listed.map(({ id }) => id)).toEqual(['foreign'])
+  mcp.revoke('probe')
+  expect(await statusOf(auth.url, { Authorization: `Bearer ${auth.token}` })).toBe(401)
+})
 it('keeps tokens out of captured console output and persisted state', async () => {
   const output = ['log', 'warn', 'error', 'info', 'debug'].map((name) =>
     vi.spyOn(console, name as 'log').mockImplementation(() => {})

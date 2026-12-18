@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { X } from 'lucide-react'
 import { offersLocalMerge, queuePlace } from '../../../shared/local-merge'
 import type { AppState, LocalMergeBar as Bar, Session, Task } from '../../../shared/types'
 import type { GlyphState } from '../glyphs'
@@ -109,7 +110,7 @@ export function LocalMergeBar({
     'ghost'
   )
   const tryAgain = button(t('localMerge.bar.tryAgain'), () =>
-    window.moly.mergeIntoLocal(task.id, false)
+    window.moly.mergeIntoLocal(session.id, false)
   )
   const files = 'files' in bar && bar.files.length > 0 && (
     <ul
@@ -133,11 +134,13 @@ export function LocalMergeBar({
             <>
               {button(
                 t('localMerge.bar.merge'),
-                () => window.moly.mergeIntoLocal(task.id, false),
+                () => window.moly.mergeIntoLocal(session.id, false),
                 'primary'
               )}
               {give}
-              {button(t('localMerge.bar.always'), () => window.moly.mergeIntoLocal(task.id, true))}
+              {button(t('localMerge.bar.always'), () =>
+                window.moly.mergeIntoLocal(session.id, true)
+              )}
               {savePatch}
               {button(
                 t('localMerge.bar.notNow'),
@@ -154,6 +157,16 @@ export function LocalMergeBar({
             <>
               {button(t('localMerge.bar.undo'), () => window.moly.undoLocalMerge(task.id))}
               {openFolder}
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={t('localMerge.bar.hide')}
+                title={t('localMerge.bar.hide')}
+                disabled={busy}
+                onClick={() => perform(() => window.moly.hideLocalMerge(task.id))}
+              >
+                <X />
+              </button>
             </>
           )
         }

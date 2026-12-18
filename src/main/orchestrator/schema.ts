@@ -18,9 +18,17 @@ import { DAY_PATTERN } from '../../shared/orchestrator/archive'
 import { CLOCK_TIME } from '../../shared/orchestrator/questions'
 import { LANDED } from '../../shared/orchestrator/landing'
 import { TEST_STAGE_NAMES } from '../../shared/orchestrator/test-progress'
-import { GOAL_DROP_REASONS, NO_LEFTOVERS_REMOVED } from '../../shared/orchestrator/state'
+import { MAX_AUTO_TRIES } from '../../shared/orchestrator/auto-retry'
+import {
+  AUTO_RETRY_CAUSES,
+  AUTO_RETRY_FROM_MAIN,
+  GOAL_DROP_REASONS,
+  NO_LEFTOVERS_REMOVED,
+  STOP_KINDS
+} from '../../shared/orchestrator/state'
+import { MACHINE_HOLDS } from '../../shared/core-budget'
 import { isRecord } from '../../shared/record'
-import { AGENT_KINDS } from '../../shared/types'
+import { AGENT_KINDS, TICKET_PROVIDERS } from '../../shared/types'
 import { finishedGoals } from '../../shared/orchestrator/summaries'
 import {
   ANSWERED_BY,
@@ -28,6 +36,7 @@ import {
   AUTOPILOT_LEVELS,
   DEFAULT_QUIET_HOURS,
   CHECK_PHASES,
+  MERGE_FAILURES,
   MERGED_BY,
   UNDO_STEPS,
   ORCHESTRATOR_VERSION,
@@ -83,7 +92,7 @@ const goalSource: z.ZodType<GoalSource> = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('ticket'),
     ticket: z.object({
-      provider: z.enum(['linear', 'github']),
+      provider: z.enum(TICKET_PROVIDERS),
       id: z.string(),
       title: z.string(),
       url: z.string()
@@ -280,7 +289,10 @@ const task = plannedTask.extend({
   waitsUntil: time.nullable(),
   putAsideAt: time.optional(),
   putAside: z
-    .union([z.enum(['author', 'merge-undone']), z.object({ reason: z.enum(STALL_REMEDIES) })])
+    .union([
+      z.enum(['author', 'merge-undone', 'held']),
+      z.object({ reason: z.enum(STALL_REMEDIES) })
+    ])
     .optional(),
   check: z
     .object({
@@ -292,7 +304,11 @@ const task = plannedTask.extend({
 
       fixingTests: z.literal(true).optional(),
       failure: roundFailure.optional(),
-      waitsForRoom: z.literal(true).optional()
+      waitsForRoom: z
+        .union([z.enum(MACHINE_HOLDS), z.literal(true).transform(() => 'load' as const)])
+        .optional(),
+      mergeRetest: z.object({ target: z.string() }).optional(),
+      resolving: z.object({ target: z.string(), commit: z.string() }).optional()
     })
     .optional(),
   tests: taskTestsRan.optional(),
@@ -305,10 +321,20 @@ const task = plannedTask.extend({
   noChange: z.literal(true).optional(),
   noChangeFound: z.object({ reason: z.string(), at: time }).optional(),
   stuckReason: z.string().optional(),
+  stop: z.object({ kind: z.enum(STOP_KINDS), at: time, main: z.string().optional() }).optional(),
+  autoTries: z.int().positive().max(MAX_AUTO_TRIES).optional(),
+  lastAutoTry: z.object({ cause: z.enum(AUTO_RETRY_CAUSES), at: time }).optional(),
   merge: taskMerge.optional(),
   pull: taskPull.optional(),
   onGithub: z.literal(true).optional(),
-  mergesNextSince: time.optional(),
+  readyAt: time.optional(),
+  mergeAttempts: z
+    .object({
+      count: z.int().positive(),
+      target: z.string(),
+      failure: z.enum(MERGE_FAILURES).default('conflict')
+    })
+    .optional(),
   acceptAskedAt: time.optional(),
   handedOver: z.literal(true).optional()
 })
@@ -345,6 +371,7 @@ export const settingsShape = {
   taskChecks: z.string().nullable(),
   recheckAfterFixes: z.enum(RECHECK_AFTER_FIXES),
   whoBuilds,
+  whoReviews: run.strict(),
   runAllTests: z.enum(RUN_ALL_TESTS),
   testsPerTask: z.enum(TESTS_PER_TASK),
   taskTestCommand: z.string().min(1).nullable(),
@@ -368,6 +395,7 @@ const settingsObject = z.object({
   recheckAfterFixes: settingsShape.recheckAfterFixes.default(
     defaultOrchestratorSettings([]).recheckAfterFixes
   ),
+  whoReviews: settingsShape.whoReviews.default(() => defaultOrchestratorSettings([]).whoReviews),
   linearLabel: linearLabel.default(READY_LABEL),
   goalLimitUsd: limitUsd.default(null),
   dayLimitUsd: limitUsd.default(null),
@@ -493,6 +521,8 @@ const currentEvent = z.discriminatedUnion('type', [
     goalId: z.string(),
     index: z.int().nonnegative()
   }),
+  z.object({ ...stamped, type: z.literal('goal-held'), goalId: z.string() }),
+  z.object({ ...stamped, type: z.literal('goal-resumed'), goalId: z.string() }),
   z.object({
     ...stamped,
     type: z.literal('planner-started'),
@@ -598,7 +628,7 @@ const currentEvent = z.discriminatedUnion('type', [
     ...stamped,
     type: z.literal('task-room-wait'),
     taskId: z.string(),
-    waits: z.boolean()
+    hold: z.enum(MACHINE_HOLDS).nullable()
   }),
   z.object({
     ...stamped,
@@ -624,17 +654,44 @@ const currentEvent = z.discriminatedUnion('type', [
     stuck: z.literal(true).optional(),
     failure: roundFailure.optional()
   }),
-  z.object({ ...stamped, type: z.literal('task-retried'), taskId: z.string() }),
+  z.object({
+    ...stamped,
+    type: z.literal('task-retried'),
+    taskId: z.string(),
+    byAuthor: z.literal(true).optional()
+  }),
+  z.object({
+    ...stamped,
+    type: z.literal('task-stop-noted'),
+    taskId: z.string(),
+    main: z.string()
+  }),
+  z.object({
+    ...stamped,
+    type: z.literal('task-auto-retried'),
+    taskId: z.string(),
+    cause: z.enum(AUTO_RETRY_CAUSES),
+    fromMain: z.enum(AUTO_RETRY_FROM_MAIN).optional(),
+    resolving: z.object({ target: z.string(), commit: z.string() }).optional()
+  }),
   z.object({
     ...stamped,
     type: z.literal('task-updated-from-main'),
     taskId: z.string(),
     dependencyId: z.string(),
-    conflict: z.boolean()
+    conflict: z.boolean(),
+    resolving: z.object({ target: z.string(), commit: z.string() }).optional()
   }),
   z.object({
     ...stamped,
     type: z.literal('task-merge-conflict'),
+    taskId: z.string(),
+    target: z.string(),
+    commit: z.string().optional()
+  }),
+  z.object({
+    ...stamped,
+    type: z.literal('task-updated-for-merge'),
     taskId: z.string(),
     target: z.string()
   }),
@@ -737,6 +794,8 @@ const currentEvent = z.discriminatedUnion('type', [
     ...stamped,
     type: z.literal('task-stuck'),
     taskId: z.string(),
+    // Absent from an event logged before stops had kinds.
+    kind: z.enum(STOP_KINDS).default('other'),
     reason: z.string().optional()
   }),
   z.object({
@@ -886,7 +945,18 @@ function asPutAsideEvent(value: unknown): unknown {
     : value
 }
 
-const event: z.ZodType<OrchestratorEvent> = z.preprocess(asPutAsideEvent, currentEvent)
+// A room wait logged as a flag read as the machine being busy.
+function asRoomHoldEvent(value: unknown): unknown {
+  if (!isRecord(value) || value.type !== 'task-room-wait' || typeof value.waits !== 'boolean')
+    return value
+  const { waits, ...rest } = value
+  return { ...rest, hold: waits ? 'load' : null }
+}
+
+const event: z.ZodType<OrchestratorEvent> = z.preprocess(
+  (value) => asRoomHoldEvent(asPutAsideEvent(value)),
+  currentEvent
+)
 
 const fullRun: z.ZodType<FullRun, unknown> = z.object({
   running: z.object({ commit: z.string(), covers: z.array(z.string()) }).nullable(),
@@ -933,7 +1003,8 @@ const orchestrator: z.ZodType<BacklogFile> = z.object({
       plan: goalPlan.default({ state: 'planned' }),
       plainSummary: planSummary.optional(),
       finishedAt: time.optional(),
-      dropped: z.object({ at: time, ...goalDrop.shape }).optional()
+      dropped: z.object({ at: time, ...goalDrop.shape }).optional(),
+      heldAt: time.optional()
     })
   ),
   cancelledTickets: z.array(z.string()).default([]),

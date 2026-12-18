@@ -49,7 +49,9 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
     bridgeConfiguration:
       'Скопируйте полную конфигурацию подключения из настроек Moly, затем повторите попытку.',
     bridgeParseError: 'Приложение отправило некорректный JSON.',
-    bridgeInvalidRequest: 'Приложение отправило некорректный запрос MCP.'
+    bridgeInvalidRequest: 'Приложение отправило некорректный запрос MCP.',
+    addressFailed:
+      'Подключённые приложения не могут найти Moly: не удалось сохранить её адрес ({error}). Выключите и снова включите «Приложения» в настройках.'
   },
   limits: {
     startWindow: 'Автозапуск 5-часового лимита',
@@ -335,9 +337,9 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
       many: 'Этот Mac: {cores} ядер, {memoryGB} ГБ · сейчас занят на {busyPct}%'
     },
     machineAutoChoice: {
-      one: ' · Авто выбрал {count} задачу',
-      few: ' · Авто выбрал {count} задачи',
-      many: ' · Авто выбрал {count} задач'
+      one: ' · Авто: {count} задача · по одной на ядро, до 90% ядер этого компьютера',
+      few: ' · Авто: {count} задачи · по одной на ядро, до 90% ядер этого компьютера',
+      many: ' · Авто: {count} задач · по одной на ядро, до 90% ядер этого компьютера'
     },
     tasksOnThisMacHelp:
       'Каждый оркестратор собирает одновременно до своего числа задач; вместе они никогда не собирают больше этого.',
@@ -351,12 +353,17 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
     permissionsAgentLine: '{agent}: {line}',
     appearance: 'Оформление',
     light: 'Светлое',
+    aurora: 'Aurora',
+    mono: 'Mono',
+    languages: 'Языки',
+    behavior: 'Поведение',
     dark: 'Тёмное',
     system: 'Как в системе',
     notifications: 'Уведомления',
     waiting: 'Ждут вас',
     limits: 'Лимиты',
     spawned: 'Сессии, запущенные агентами',
+    scheduled: 'Запуски по расписанию',
     finished: 'Завершённые',
     offerClipboardScreenshots: 'Предлагать скриншоты из буфера обмена',
     keepAwake: 'Не давать компьютеру засыпать',
@@ -570,6 +577,7 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
     grok: 'Grok',
     github: 'GitHub',
     linear: 'Linear',
+    jira: 'Jira',
     higgsfield: 'Higgsfield'
   },
   spaceCommits: {
@@ -584,8 +592,8 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
     pluginsNone: 'Только Claude · ничего не установлено',
     pluginsFailed: 'Не удалось прочитать плагины: {error}',
     manage: 'Управлять',
-    linearOn: 'Подключено · {account}',
-    linearOff: 'Не подключено',
+    connected: 'Подключено · {account}',
+    notConnected: 'Не подключено',
     prompts: 'Промпты',
     setUp: 'Настроить'
   },
@@ -596,6 +604,53 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
     stoppedTitle: '{session}: остановлена с ошибкой',
     ellipsis: '…',
     errorBody: '{task} · {error}'
+  },
+  schedules: {
+    startedTitle: 'Запуск по расписанию начался в {task}',
+    pausedTitle: 'Расписание в {task} приостановлено',
+    pausedBody:
+      '{count} запуска подряд завершились ошибкой или остались непрочитанными. Возобновите его в меню рабочей копии.',
+    invalid: 'Для расписания нужны запрос, хотя бы один день и время',
+    orchestratorWorktree: 'Рабочую копию оркестратора нельзя запускать по расписанию',
+    notFound: 'У этой рабочей копии нет расписания',
+    menu: 'Запускать по расписанию…',
+    title: 'Запуск по расписанию · {task}',
+    prompt: 'Запрос',
+    promptPlaceholder: 'Проверь открытые pull request и напиши, что требует моего внимания',
+    agent: 'Агент',
+    noAgent: 'В этом пространстве нет агента для запуска.',
+    days: 'Дни',
+    time: 'Время',
+    awake:
+      'Запуски идут, только пока Mac не спит и Moly открыта. Пропущенный за это время запуск не догоняется.',
+    next: 'Следующий запуск {when}',
+    pausedWord: 'Пауза',
+    pausedHint:
+      'Расписание приостановлено: {count} запуска подряд завершились ошибкой или не были открыты. Откройте «Запускать по расписанию», чтобы возобновить.',
+    paused: 'На паузе с {when}: {count} запуска подряд завершились ошибкой или не были открыты.',
+    resume: 'Возобновить',
+    save: 'Сохранить',
+    remove: 'Удалить расписание',
+    runNow: 'Запустить сейчас',
+    runNowUnsaved: 'Сохраните изменения, прежде чем запускать',
+    runStarted: 'Запуск начался.',
+    runRefused: {
+      working: 'Не запущено: прошлый запуск ещё работает.',
+      cap: 'Не запущено: сегодня расписание уже сработало {count} раз — это дневной предел.',
+      'no-account': 'Не запущено: сейчас нет свободного аккаунта {agent}.',
+      failed: 'Запуск не начался. Попробуйте ещё раз или проверьте агента в этой рабочей копии.'
+    },
+    recent: 'Последние запуски',
+    noRuns: 'Запусков ещё не было.',
+    outcome: {
+      started: 'Запущен',
+      unopened: 'Не открыт',
+      failed: 'Ошибка',
+      missed: 'Пропущен: Mac спал или Moly была закрыта',
+      working: 'Пропущен: прошлый запуск ещё работал',
+      cap: 'Пропущен: достигнут дневной предел',
+      'no-account': 'Пропущен: нет свободного аккаунта'
+    }
   },
   shortcuts: {
     chatTextIncrease: 'Увеличить текст чата',

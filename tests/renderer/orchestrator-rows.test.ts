@@ -7,6 +7,7 @@ import {
   keepInView,
   orchestratorRows,
   orchestratorWorking,
+  taskWord,
   type BuilderWorks
 } from '../../src/renderer/src/orchestrator-rows'
 import {
@@ -23,7 +24,7 @@ import { doneItem, workItem, workOf } from '../fixtures/work-item'
 
 const NOW = new Date('2026-11-16T15:00:00')
 const NO_WORK: BuilderWorks = new Map()
-const NO_FOLDED = { queued: 0, putAside: 0, tasks: [] }
+const NO_FOLDED = { queued: 0, putAside: 0, onHold: 0, tasks: [] }
 
 function task(overrides: Partial<OrchestratorTask>): OrchestratorTask {
   return {
@@ -242,6 +243,35 @@ describe('orchestratorRows', () => {
     expect(rows.folded.queued).toBe(2)
     expect(rows.folded.putAside).toBe(1)
     expect(rows.folded.tasks.map(({ id }) => id)).toEqual(['wait', 'next', 'later'])
+  })
+
+  it("folds a held goal's tasks as on hold, a resumed goal's stopped ones as queued and a dropped one's as put aside", () => {
+    const heldAt = '2026-11-16T10:42:00Z'
+    const board = orchestrator(
+      [
+        task({ id: 'stopped', goalId: 'held', status: 'put-aside', putAside: 'held' }),
+        task({ id: 'stuck', goalId: 'held', status: 'stuck' }),
+        task({ id: 'slot', goalId: 'resumed', status: 'put-aside', putAside: 'held' }),
+        task({ id: 'left', goalId: 'gone', status: 'put-aside', putAside: 'held' })
+      ],
+      {
+        goals: [
+          { ...goal('held'), heldAt },
+          goal('resumed'),
+          { ...goal('gone'), heldAt, dropped: { at: heldAt, reason: 'ticket-closed', detail: '' } }
+        ]
+      }
+    )
+    const rows = orchestratorRows(board, NO_WORK, NOW)
+    expect(rows.tasks).toEqual([])
+    expect(rows.folded).toMatchObject({ queued: 1, putAside: 1, onHold: 2 })
+    expect(rows.folded.tasks.map(({ id, word, glyph }) => [id, word, glyph])).toEqual([
+      ['slot', 'queued', 'queued'],
+      ['left', 'putAside', 'idle'],
+      ['stopped', 'onHold', 'paused'],
+      ['stuck', 'onHold', 'paused']
+    ])
+    expect(taskWord(board.tasks[0], board)).toEqual(['onHold', 'paused'])
   })
 
   it('keeps folded tasks in the order of the Tasks panel: goal by goal, in plan order', () => {

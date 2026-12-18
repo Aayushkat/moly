@@ -11,6 +11,7 @@ import {
   NOTARY_PROFILE_VAR,
   RELEASE_DIR,
   developerIdConfig,
+  developerIdSecrets,
   gatekeeperAccepts,
   identityFor,
   notaryProfile,
@@ -50,6 +51,21 @@ describe('parseIdentities', () => {
 
   it('finds nothing in an empty keychain', () => {
     expect(parseIdentities('     0 valid identities found\n')).toEqual([])
+  })
+})
+
+describe('developerIdSecrets', () => {
+  it("gives each Developer ID certificate's hash, name, holder and Team ID, and nothing else", () => {
+    const output = [
+      `  1) ${HASH_DEV} "${appleDevelopment.name}"`,
+      `  2) ${HASH_A} "${developerId.name}"`,
+      `  3) ${HASH_B} "${secondDeveloperId.name}"`,
+      '     3 valid identities found'
+    ].join('\n')
+    expect(developerIdSecrets(output)).toEqual([
+      ...secretsOf(developerId),
+      ...secretsOf(secondDeveloperId)
+    ])
   })
 })
 

@@ -4,10 +4,14 @@ import {
   accountLimits,
   decideSwitch,
   earliestReset,
+  sessionSwitchInput,
+  switchOrder,
   type AccountLimits,
   type SwitchInput
 } from '../../src/main/limits/switch-policy'
-import { defaultLimitId, type SwitchSettings } from '../../src/shared/types'
+import { defaultLimitId, type LimitSnapshot, type SwitchSettings } from '../../src/shared/types'
+import { startState } from '../fixtures/start-accounts'
+import { sessionOf, taskOf } from '../fixtures/session'
 
 const settings: SwitchSettings = {
   thresholdPct: 2,
@@ -15,6 +19,11 @@ const settings: SwitchSettings = {
   autoContinueAtReset: false
 }
 const reset = new Date(2026, 10, 9, 14, 5).getTime()
+const DAY = 86_400_000
+
+const weekly = (resets: Record<string, number>): Pick<SwitchInput, 'weeklyResetAt'> => ({
+  weeklyResetAt: (id: string) => resets[id] ?? null
+})
 
 function limits(
   remaining: Record<string, number | null> = {},
@@ -35,6 +44,7 @@ function input(overrides: Partial<SwitchInput> = {}): SwitchInput {
     currentId: 'A',
     candidates: ['A', 'B'],
     ...limits({ A: 2, B: 50 }),
+    weeklyResetAt: () => null,
     needsSignIn: () => false,
     settings,
     ...overrides
@@ -141,6 +151,31 @@ describe('decideSwitch', () => {
     ).toEqual({ kind: 'offer', toAccountId: 'unknown' })
   })
 
+  it('prefers the account whose weekly limit resets soonest over the one with more left', () => {
+    expect(
+      decideSwitch(
+        input({
+          currentId: 'X',
+          candidates: ['A', 'B'],
+          ...limits({ X: 2, A: 80, B: 30 }),
+          ...weekly({ A: 5 * DAY, B: DAY })
+        })
+      )
+    ).toEqual({ kind: 'offer', toAccountId: 'B' })
+  })
+
+  it('does not prefer a sooner reset on an account at the threshold', () => {
+    expect(
+      decideSwitch(
+        input({
+          candidates: ['A', 'B', 'C'],
+          ...limits({ A: 2, B: 80, C: 2 }),
+          ...weekly({ B: 5 * DAY, C: DAY })
+        })
+      )
+    ).toEqual({ kind: 'offer', toAccountId: 'B' })
+  })
+
   it('preserves candidate order among known usable accounts', () => {
     expect(
       decideSwitch(input({ candidates: ['B', 'C'], ...limits({ A: 2, B: 3, C: 90 }) }))
@@ -159,6 +194,24 @@ describe('decideSwitch', () => {
     expect(
       decideSwitch(input({ currentId, candidates: [], ...limits({ [currentId]: 2 }) }))
     ).toEqual({ kind: 'none' })
+  })
+})
+
+describe('switchOrder', () => {
+  it.each([
+    [
+      'soonest weekly reset first',
+      ['A', 'B'],
+      { A: 5 * DAY, B: DAY },
+      { A: 80, B: 30 },
+      ['B', 'A']
+    ],
+    ['list order for equal resets', ['A', 'B'], { A: DAY, B: DAY }, { A: 80, B: 30 }, ['A', 'B']],
+    ['no reset after a known one', ['A', 'B'], { B: 9 * DAY }, { A: 80, B: 30 }, ['B', 'A']],
+    ['list order when no reset is known', ['B', 'A'], {}, { A: 80, B: 30 }, ['B', 'A']],
+    ['unknown usage after known', ['U', 'A'], { U: DAY, A: 5 * DAY }, { A: 80 }, ['A', 'U']]
+  ])('%s', (_name, ids, resets, remaining, expected) => {
+    expect(switchOrder(ids, { ...limits(remaining), ...weekly(resets) })).toEqual(expected)
   })
 })
 
@@ -206,4 +259,40 @@ it('checks account freezes in the session space and observes expiry', () => {
   now = 2000
   expect(first.frozen('a')).toBe(false)
   expect(second.frozen('a')).toBe(false)
+})
+
+it('fills the weekly reset of each candidate from its limit snapshot', () => {
+  const now = Date.parse('2026-01-02T00:00:00Z')
+  const state = startState()
+  state.tasks = [taskOf('task', { projectId: 'p' })]
+  const snapshots: Record<string, LimitSnapshot> = {
+    a: {
+      accountId: 'a',
+      fiveHour: null,
+      weekly: { usedPct: 10, resetsAt: '2026-01-03T00:00:00Z' },
+      fetchedAt: '',
+      source: 'live-event',
+      stale: false
+    },
+    b: {
+      accountId: 'b',
+      fiveHour: null,
+      weekly: { usedPct: 10, resetsAt: '2026-01-01T00:00:00Z' },
+      fetchedAt: '',
+      source: 'live-event',
+      stale: false
+    }
+  }
+  const limits = { snapshot: (id: string) => snapshots[id] ?? null, exhaustedUntil: () => null }
+  const { weeklyResetAt } = sessionSwitchInput(
+    state,
+    limits,
+    () => now,
+    sessionOf('s', { taskId: 'task', accountId: 'a' }),
+    'turn-end',
+    () => false
+  )
+  expect(weeklyResetAt('a')).toBe(Date.parse('2026-01-03T00:00:00Z'))
+  expect(weeklyResetAt('b')).toBeNull()
+  expect(weeklyResetAt('missing')).toBeNull()
 })

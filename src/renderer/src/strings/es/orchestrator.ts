@@ -51,6 +51,7 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
       always: 'Fusionar siempre',
       notNow: 'Ahora no',
       merged: 'Fusionado en tu carpeta local.',
+      hide: 'Ocultar',
       inFolder: 'Este trabajo ya está en tu carpeta local.',
       undo: 'Deshacer',
       openFolder: 'Abrir carpeta',
@@ -73,6 +74,10 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
   },
   board: {
     title: 'Tablero',
+    failed: {
+      title: 'No se pudo mostrar el tablero',
+      body: 'El resto de Moly sigue funcionando.'
+    },
     needYou: '{count} te necesitan',
     countCapped: '{count}+',
     running: '{count} en marcha',
@@ -216,6 +221,7 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
       },
       idle: 'Nada en marcha',
       putAside: '{count} apartadas',
+      onHold: '{count} en pausa',
       show: 'Mostrar tareas',
       hide: 'Ocultar tareas'
     },
@@ -245,8 +251,27 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
         needsYou: 'te necesita',
         waits: 'espera',
         putAside: 'apartada',
+        onHold: 'en pausa',
         idle: 'sin trabajo'
       }
+    },
+    hold: {
+      since: 'en pausa desde {time}',
+      resume: 'Reanudar',
+      resumeGoal: 'Reanudar {title}',
+      resumeAll: 'Reanudar todo',
+      hold: 'Pausar',
+      holdGoal: 'Pausar {title}',
+      holdHint: 'Se detiene en un punto seguro y libera su plaza y sus archivos. No se pierde nada.'
+    },
+    goalMenu: {
+      label: 'Acciones de {title}',
+      takeNext: 'Hacer que sea la siguiente',
+      takeNextHint: 'Empieza antes que cualquier otro objetivo en cola.',
+      moveToEnd: 'Mover al final',
+      drop: 'Descartar el objetivo…',
+      dropAsk: '¿Descartarlo y eliminar sus worktrees?',
+      dropConfirm: 'Descartar'
     },
     section: {
       needsYou: 'Te necesita',
@@ -254,6 +279,7 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
       done: 'Hechas hace poco',
       doneNote: 'cada una se va {hours} h después de llegar',
       putAside: 'Apartadas',
+      onHold: 'En pausa',
       dropped: 'Salieron de la cola',
       putAsideNote: 'Sin trabajo. Reanudar para seguir, Eliminar para descartarla.',
       clearAll: 'Borrar todo',
@@ -267,9 +293,9 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
       stopped: 'Detenida: {text}',
       waitsUntil: 'Espera · sigue a las {time}',
       waitsConnection: 'Espera · a la conexión',
+      waitsForSlot: 'Espera un hueco libre',
       mergesOnItsOwn: 'Lista · se fusiona sola',
       mergesNext: 'Se fusiona ahora · las demás esperan',
-      mergesNextAfter: '{doing} · se fusiona ahora · las demás esperan',
       waitsForMerge: 'Espera a que se fusione {title}',
       doneAt: '{at} · se va {leaves}',
       answer: 'Responder',
@@ -337,6 +363,7 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
       testsNone: 'este proyecto no tiene pruebas',
       testsAfterChecks: 'después de las verificaciones',
       testsRunning: 'en marcha',
+      testsWaitsForRoom: 'esperando hueco',
       testsRound: 'en marcha · ronda {round}',
       testsFixing: 'la ronda {round} falló · se está corrigiendo',
       testsFixingCounted: 'ronda {round}: fallaron {failed} de {total} · se está corrigiendo',
@@ -389,9 +416,9 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
         connection: 'La conexión; lo reintenta sola',
         after: '{titles}: hasta estar {where}',
         afterFirst: '{titles}: terminar antes',
-        sameFiles: '“{title}”: {files}',
         merge: 'Que se fusione {title}',
-        slotAuto: 'Hueco para otra tarea · Auto sigue lo que el Mac puede asumir ahora',
+        slotAuto:
+          'Hueco para otra tarea · Auto ejecuta una tarea por núcleo, hasta el 90% de los núcleos de este equipo',
         slot: 'Un hueco libre · {count} a la vez',
         slotUnlimited: 'Empieza en cuanto el Mac tenga hueco'
       },
@@ -440,7 +467,7 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
       steadyTest:
         'Todas las pruebas pasaron, pero {test} necesitó un segundo intento, así que abrí una tarea para estabilizarla',
       tasksAtOnceAuto:
-        'Tareas a la vez pasó del antiguo valor predeterminado de 3 a Auto. Moly usa ahora tantas tareas como este Mac puede asumir.',
+        'Tareas a la vez pasó del antiguo valor predeterminado de 3 a Auto. Moly ejecuta ahora una tarea por núcleo, hasta el 90% de los núcleos de este equipo.',
       fastModeLapsed:
         'Modo rápido desactivado: los límites semanales se reiniciaron a las {time}. El trabajo sigue a velocidad normal.',
       backlogSwitched:
@@ -476,6 +503,11 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
         passedInRound: 'Las pruebas de {title} pasaron en la ronda {round}'
       },
       retried: '{title} lo intenta otra vez',
+      autoRetried: {
+        'main-moved': '{title} lo intenta otra vez por sí sola tras avanzar main',
+        waited: '{title} lo intenta otra vez por sí sola tras una espera',
+        cleared: '{title} lo intenta otra vez por sí sola ahora que la causa desapareció'
+      },
       updated:
         '{dependency} ya está {where}, así que {title} lo incorporó y vuelve a ejecutar sus pruebas',
       updatedConflict:
@@ -530,6 +562,7 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
       },
       mergeConflict:
         '{title} choca con {target}, así que su constructor fusiona {target} en la tarea y se vuelve a verificar',
+      updatedForMerge: '{title} tomó {target} y vuelve a ejecutar sus pruebas antes de fusionarse',
       undone: {
         restore:
           'Saqué {title} de {target}: {target} volvió a como estaba antes. Su trabajo sigue en la rama {branch} y la tarea queda apartada',
@@ -564,8 +597,7 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
         '{builder} construye “{title}”, porque puede ejecutar las pruebas e2e que fallaron',
       asked: '{title} te pregunta: {text}',
       answered: 'Respondiste a {title}: {answer}',
-      decided:
-        'Nadie respondió a {title} a tiempo, así que siguió su sugerencia: {answer}. Espera tu “Aceptar”'
+      decided: 'Nadie respondió a {title} a tiempo, así que siguió su sugerencia: {answer}'
     },
     story: {
       decided: {
@@ -737,7 +769,9 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
       testsRound: 'Ejecutando las pruebas · ronda {round}',
       waitsForRoom: 'Espera hueco en este Mac',
       fixing: 'Corrigiendo · ronda {round}',
-      pull: 'Pull request #{number} · comprobaciones de GitHub'
+      pull: 'Pull request #{number} · comprobaciones de GitHub',
+      mergeRetest: 'Tomó {target} · vuelve a ejecutar sus pruebas antes de fusionarse',
+      resolving: 'Resolviendo un conflicto con {target}'
     },
     question: {
       label: '{agent} pregunta sobre {title}',
@@ -750,8 +784,8 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
         'Solo espera esta tarea. Si no respondes, {agent} sigue su propio criterio a las {time} y lo anota en la tarea.',
       waits: 'Solo esta tarea espera hasta que respondas.',
       ownChoice: 'Su propio criterio',
-      decidedNotice:
-        'Nadie respondió a tiempo, así que {agent} siguió su sugerencia: {answer}. Esta tarea espera tu “Aceptar”.',
+      timerAnswer: 'Decidido por el temporizador: {answer}',
+      decidedNotice: 'Nadie respondió a tiempo, así que {agent} siguió su sugerencia: {answer}',
       decidedLine:
         'Moly eligió por ti en una pregunta que no respondiste. Revísalo y luego pulsa “Aceptar”.'
     },
@@ -813,6 +847,11 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
       },
       body: 'Paradas: {stalled}. En espera: {waiting}.'
     },
+    autoTried: {
+      'main-moved': 'Lo intentó otra vez por sí sola tras avanzar main ({count} de {max})',
+      waited: 'Lo intentó otra vez por sí sola tras una espera ({count} de {max})',
+      cleared: 'Lo intentó otra vez por sí sola al desaparecer la causa ({count} de {max})'
+    },
     stuck: {
       title: 'Atascada',
       label: 'Atascada: {title}',
@@ -829,6 +868,11 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
       },
       other: 'Se detuvo y no puede seguir sola. Muestra la tarea para ver por qué.',
       others: 'Las demás tareas siguen.',
+      autoNext: {
+        now: 'Lo intentará otra vez por sí sola en cualquier momento',
+        at: 'Lo intentará otra vez por sí sola a las {time}',
+        mainMoves: 'Lo intentará otra vez por sí sola cuando main avance'
+      },
       retry: 'Intentar otra vez',
       show: 'Mostrar la tarea',
       putAside: 'Apartar'
@@ -846,6 +890,8 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
       worktreeFailed:
         'No se pudo hacer una copia temporal del proyecto para la actualización: {reason}',
       noApp: 'El empaquetado terminó sin dejar la app en {path}',
+      packageTimedOut:
+        'El empaquetado no terminó y se detuvo. Si macOS preguntó si codesign puede usar la clave de Developer ID, elige «Permitir siempre», o en Acceso a Llaveros abre Obtener información de la clave > Control de acceso y añade /usr/bin/codesign',
       copyFailed: 'No se pudo copiar la app empaquetada a la carpeta de actualizaciones: {reason}',
       startTimedOut: 'La app empaquetada no abrió su ventana en {seconds} segundos',
       install: {
@@ -919,6 +965,7 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
       needsYou: 'Te necesita',
       waits: 'Espera',
       putAside: 'Apartada',
+      onHold: 'En pausa',
       idle: 'Sin trabajo'
     },
     row: {
@@ -935,9 +982,9 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
       checks: '{word} · {done}/{total}',
       sessions: 'Sesiones de {task}',
       folded: {
-        queued: '{queued} en cola',
-        putAside: '{putAside} apartadas',
-        both: '{queued} en cola · {putAside} apartadas'
+        queued: '{count} en cola',
+        putAside: '{count} apartadas',
+        onHold: '{count} en pausa'
       },
       more: '… {count} más — abre el panel Tareas'
     },
@@ -998,9 +1045,13 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
     checksStuck:
       'Una verificación de esta tarea se detuvo antes de terminar, así que la tarea está atascada.',
     checksFlowGone:
-      'el flujo de habilidades “{name}” para verificar tareas ya no está en Skill Manager',
+      'el preajuste de verificación “{name}” para las tareas ya no está en Skill Manager',
     planChecksFlowGone:
-      'el flujo de habilidades “{name}” para verificar planes ya no está en Skill Manager',
+      'el preajuste de verificación “{name}” para los planes ya no está en Skill Manager',
+    checksFlowWrongKind:
+      '“{name}” no es un preajuste de verificación de código, así que no puede verificar tareas',
+    planChecksFlowWrongKind:
+      '“{name}” no es un preajuste de verificación de plan, así que no puede verificar planes',
     changesNotRead:
       'Moly Lab no pudo leer los cambios de la tarea, así que la tarea está atascada: {message}',
     noHome: 'El worktree base del orquestador ya no existe',
@@ -1108,7 +1159,11 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
     acceptAskedBackToChecks: 'volvió a sus comprobaciones. Acéptala de nuevo cuando esté lista',
     manualPolicy:
       'la política de fusión de este proyecto es solo manual, así que espera tu “Aceptar”',
-    mergesNextHold: '{title} se fusiona primero, porque su fusión tuvo un conflicto',
+    mergeFailure: {
+      conflict: 'La fusión en {target} tuvo un conflicto',
+      tests: 'Tomar {target} rompió sus pruebas',
+      outOfTries: 'No se fusionó tras {count} intentos. El último: {lastFailure}'
+    },
     undo: {
       action: 'Deshacer esta fusión',
       undoing: 'Deshaciendo…',
@@ -1265,13 +1320,18 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
       summary: 'Verificaciones: {flow}',
       none: 'Sin verificaciones',
       noFlow: 'Ninguna',
-      gone: 'Ya no está en Skill Manager',
-      beforePlan: 'Antes de que empiece un plan',
-      beforePlanLine: 'Lee cada plan antes de que los agentes lo construyan.',
+      gone: '“{name}” ya no está en Skill Manager. Elige otro preajuste, o Ninguna.',
+      wrongKind: {
+        plan: '“{name}” no es un preajuste de verificación de planes. Elige otro preajuste, o Ninguna.',
+        code: '“{name}” no es un preajuste de verificación de código. Elige otro preajuste, o Ninguna.'
+      },
+      beforePlan: 'Verificación del plan',
+      beforePlanLine:
+        'Cuando el planificador escribe el plan, antes de que los agentes lo construyan.',
       beforePlanNone: 'Los planes empiezan sin verificación',
-      afterTask: 'Después de construir una tarea',
+      afterTask: 'Verificación de la tarea',
       afterTaskLine:
-        'Revisa el código, hace corregir las observaciones y luego ejecuta las pruebas del proyecto.',
+        'Cuando se construye una tarea: revisa el código, hace corregir las observaciones y luego ejecuta las pruebas del proyecto.',
       afterTaskNone: 'Solo las pruebas del proyecto',
       recheckAfterFixes: 'Nueva verificación tras correcciones',
       recheckAfterFixesLine:
@@ -1350,7 +1410,7 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
       atOnce: '{count} a la vez',
       auto: 'Auto',
       autoLine:
-        'Elige el número según los núcleos y la memoria de este Mac, y lo baja mientras el Mac siga sobrecargado.',
+        'Ejecuta una tarea por núcleo, hasta el 90% de los núcleos de este equipo, redondeando hacia abajo, con un mínimo de una tarea.',
       oneAtOnce: 'Una tras otra, lo que menos gasta de tu plan',
       unlimited: 'Sin límite',
       unlimitedLine:
@@ -1422,6 +1482,11 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
     },
     run: {
       withEffort: '{name} · {effort}'
+    },
+    whoReviews: {
+      title: 'Quién revisa',
+      lead: 'El agente, modelo y esfuerzo para las comprobaciones.',
+      missingSkill: '{agent} no puede ver {skill}.'
     },
     whoBuilds: {
       title: 'Quién construye qué',

@@ -13,6 +13,7 @@ import { reorderSidebar } from './sidebar-order'
 import { listConfigScopes, readConfig } from './config/readers'
 import { readSkillActivity } from './skills/activity'
 import { readSkills } from './skills/screen-data'
+import { readSkillFlows } from './skills/skill-flows'
 import { skillsScanCache } from './skills/scan-cache'
 import { forgetPackSizes, type PackRoots } from './skills/pack-scan'
 import { freeOldPluginVersions } from './skills/plugin-cache'
@@ -27,19 +28,25 @@ import type { SkillAgentTools } from './skills/agent-tools'
 import type { placementService } from './skills/placement-service'
 import { readClipboardFile } from './clipboard-file'
 import { peekClipboardImage, readClipboardImage } from './clipboard-image'
+import { rememberClipboardImage } from '../shared/clipboard-image'
 import { cleanupTask } from './finish/cleanup'
 import type { HiggsfieldConnections } from './higgsfield/connection'
 import type { MediaStore } from './higgsfield/media-store'
 import { deleteTarget, deletionPreview } from './deletion'
 import { linearSetup } from './linear/setup'
+import { jiraSetup, setJiraFilter } from './jira/setup'
 import type { LinearAccounts } from './linear/accounts'
+import type { JiraAccounts } from './jira/accounts'
 import { listTickets, createTaskFromTicket } from './tickets/tickets'
 import { setOverrides } from '../shared/overrides'
 import type { AppState, InstalledPlugin, MolyApi, MolyMethod, PluginOverlay } from '../shared/types'
 import { startOptions } from './start-options'
 import { t } from '../renderer/src/strings/t'
+import { askAccessAgain, openAccessSettings } from './folder-access/access-actions'
+import { responsibleBundleId } from './folder-access/refusal-watch'
 import type { AccountService } from './accounts/account-service'
 import type { SessionManager } from './agents/session-manager'
+import type { Scheduler } from './schedules/scheduler'
 import { cleanAmbientEnv } from './env-hygiene'
 import { addProject, createSpace, existingProject, renameSpace, moveProject } from './spaces'
 import type { SleepSwitch } from './lid/sleep-switch'
@@ -49,9 +56,10 @@ import { readSecret } from './secrets/owned'
 import type { McpChanges } from './mcp-changes'
 import { ownedMcpSecretRef, HEADER_SECRET_ACCOUNT, envSecretAccount } from './identity'
 import { listInstalledPlugins, validateOverlay, withPlugin } from './plugins'
+import { pluginsOfSpace } from './space-plugins'
 import { byId } from '../shared/by-id'
-import { clearFlowDefault } from '../shared/skill-flows'
-import { setRootsFor } from './config/own-set'
+import { messageOf } from '../shared/errors'
+import { checksAfterFlowChange, clearFlowDefault } from '../shared/skill-flows'
 import { commitAuthor, createProjectRepo, findRepoRoot, hasRemote } from './git'
 import { gitIdentityEnv } from './git-env'
 import { assertAppSender } from './ipc-sender'
@@ -78,6 +86,7 @@ import {
   askSessionToFix,
   giveLocalMergeToOrchestrator,
   handToOrchestrator,
+  hideLocalMerge,
   mergeIntoLocal,
   notNowLocalMerge,
   openProjectFolder,
@@ -94,6 +103,7 @@ import type { Orchestrators } from './orchestrator/orchestrators'
 import type { OrchestratorWork } from './orchestrator/work'
 import { openBrowserLink } from './open-browser-link'
 import { replyGoal } from '../shared/orchestrator/goal-text'
+import type { CommandStats } from './comms/command-stats'
 import type { SkillStats } from './work/skill-stats'
 import type { WorkPanel } from './work/work-panel'
 import { platform } from './platform'
@@ -123,6 +133,10 @@ export interface IpcDeps {
     | 'resume'
     | 'deleteTask'
     | 'cancelGoal'
+    | 'holdGoal'
+    | 'moveGoal'
+    | 'resumeGoal'
+    | 'resumeAllGoals'
     | 'clearPutAside'
     | 'deleteForgottenAside'
     | 'keepAside'
@@ -149,6 +163,7 @@ export interface IpcDeps {
     | 'testProgress'
   >
   workPanel: WorkPanel
+  commandStats: Pick<CommandStats, 'today'>
   skillStats: Pick<SkillStats, 'totals'>
   higgsfield: HiggsfieldConnections
   media: Pick<MediaStore, 'load'>
@@ -164,6 +179,7 @@ export interface IpcDeps {
   skillAgents: Pick<SkillAgentTools, 'pending' | 'resolve'>
   skills: ReturnType<typeof placementService>
   linearAccounts: LinearAccounts
+  jiraAccounts: JiraAccounts
   previews: PreviewManager
   colorScheme: ColorSchemeOverride
   pins: PinBoard
@@ -180,6 +196,7 @@ export interface IpcDeps {
   mcp: McpChanges
   theme: ThemeService
   manager: SessionManager
+  scheduler: Pick<Scheduler, 'save' | 'remove' | 'resume' | 'runNow'>
   accounts: AccountService
   cliCheck: CliCheckService
   cliInstall: CliInstallService
@@ -208,6 +225,7 @@ function molyHandlers({
   orchestrators,
   orchestratorWork,
   workPanel,
+  commandStats,
   skillStats,
   higgsfield,
   media,
@@ -223,6 +241,7 @@ function molyHandlers({
   skillAgents,
   skills,
   linearAccounts,
+  jiraAccounts,
   previews,
   colorScheme,
   pins,
@@ -238,6 +257,7 @@ function molyHandlers({
   store,
   mcp,
   manager,
+  scheduler,
   accounts,
   cliCheck,
   cliInstall,
@@ -265,14 +285,8 @@ function molyHandlers({
     refreshIdentities: () => manager.refreshIdentities(),
     platform
   }
-  // A space with its own set launches with that set's plugins; any other with ~/.claude's.
-  const spacePlugins = async (spaceId: string): Promise<InstalledPlugin[]> => {
-    const space = byId(store.get().spaces, spaceId, 'space')
-    if (space.configMode !== 'own') return listInstalledPlugins()
-    const roots = setRootsFor(space)
-    if (roots === null) throw new Error(t('isolatedSpace.noOwnSet'))
-    return listInstalledPlugins(roots.claude)
-  }
+  const spacePlugins = (spaceId: string): Promise<InstalledPlugin[]> =>
+    pluginsOfSpace(byId(store.get().spaces, spaceId, 'space'))
   const setSpacePlugins = async (spaceId: string, overlay: PluginOverlay): Promise<AppState> => {
     const installed = await spacePlugins(spaceId)
     validateOverlay(
@@ -306,10 +320,32 @@ function molyHandlers({
     sources: () => claudeHistoryRoots(store.get()),
     installed: async () => installedSkillNames(await skillsScan.refresh())
   })
+  const storedFlowName = async (id: string): Promise<string | undefined> =>
+    (await readSkillFlows(paths.skillsLibrary())).find((flow) => flow.id === id)?.name
+  const repointChecks = async (name: string, to: string | null): Promise<void> => {
+    if (name === to) return
+    const failures: string[] = []
+    for (const { projectId, settings, readOnly } of orchestrators.all()) {
+      const change = readOnly ? null : checksAfterFlowChange(settings, name, to)
+      if (change)
+        await orchestratorWork.changeSettings(projectId, change).catch((error: unknown) => {
+          failures.push(messageOf(error))
+        })
+    }
+    if (failures.length > 0) throw new Error(failures.join('\n'))
+  }
   const tidyKept = tidyKeptStore({ file: paths.tidyKeptFile, now: Date.now })
   return {
     ...skills.api,
+    saveSkillFlow: async (flow) => {
+      const before = await storedFlowName(flow.id)
+      await skills.api.saveSkillFlow(flow)
+      if (before !== undefined) await repointChecks(before, flow.name.trim())
+    },
     deleteSkillFlow: async (id) => {
+      // A check that refuses None keeps the preset; read-only boards are never changed.
+      const before = await storedFlowName(id)
+      if (before !== undefined) await repointChecks(before, null)
       await skills.api.deleteSkillFlow(id)
       store.update((draft) => clearFlowDefault(draft, id))
     },
@@ -385,6 +421,8 @@ function molyHandlers({
     openPreview: (sessionId) => previews.open(sessionId),
     closePreview: (sessionId) => previews.close(sessionId),
     readWorkChecks: (sessionId) => workPanel.read(sessionId),
+    searchConversations: (spaceId, query) => manager.searchConversations(spaceId, query),
+    readCommandCounts: () => commandStats.today(),
     readSkillFlowTotals: () => skillStats.totals(),
     fixRemarkAnyway: (sessionId, itemId, findingId) =>
       workPanel.fixAnyway(sessionId, itemId, findingId),
@@ -433,6 +471,11 @@ function molyHandlers({
     },
     addLinearAccount: (key) => linearAccounts.add(key),
     removeLinearAccount: (id) => linearAccounts.remove(id),
+    addJiraAccount: (site, email, token) => jiraAccounts.add(site, email, token),
+    removeJiraAccount: (id) => jiraAccounts.remove(id),
+    jiraSetup: (spaceId) => jiraSetup({ store }, spaceId),
+    setJiraFilter: (spaceId, filter) =>
+      store.update((draft) => setJiraFilter(draft, spaceId, filter)),
     saveMcpServer: ({ server, secrets }) =>
       mcp.change((draft, write) => saveMcpServer(draft, server, secrets ?? {}, write)),
     removeMcpServer: (serverId) => mcp.change((draft) => removeMcpServer(draft, serverId)),
@@ -701,9 +744,14 @@ function molyHandlers({
       orchestratorWork.sendBackUnchanged(projectId, taskId),
     undoOrchestratorMerge: (projectId, taskId, revert) =>
       orchestratorWork.undoMerge(projectId, taskId, revert),
-    retryOrchestratorTask: (projectId, taskId) => orchestratorWork.retry(projectId, taskId),
+    retryOrchestratorTask: (projectId, taskId) => orchestratorWork.retry(projectId, taskId, true),
     orchestratorTaskPutAside: (projectId, taskId) => orchestratorWork.putAside(projectId, taskId),
     cancelOrchestratorGoal: (projectId, goalId) => orchestratorWork.cancelGoal(projectId, goalId),
+    holdOrchestratorGoal: (projectId, goalId) => orchestratorWork.holdGoal(projectId, goalId),
+    moveOrchestratorGoal: (projectId, goalId, move) =>
+      orchestratorWork.moveGoal(projectId, goalId, move),
+    resumeOrchestratorGoal: (projectId, goalId) => orchestratorWork.resumeGoal(projectId, goalId),
+    resumeAllOrchestratorGoals: (projectId) => orchestratorWork.resumeAllGoals(projectId),
     resumeOrchestratorTask: (projectId, taskId) => orchestratorWork.resume(projectId, taskId),
     deleteOrchestratorTask: (projectId, taskId) => orchestratorWork.deleteTask(projectId, taskId),
     clearOrchestratorPutAside: (projectId) => orchestratorWork.clearPutAside(projectId),
@@ -722,6 +770,12 @@ function molyHandlers({
       const { title, details } = replyGoal(reply)
       await orchestratorWork.handOverGoal(sessionId, title, details)
     },
+    openFolderAccessSettings: async (sessionId, noticeId) =>
+      openAccessSettings(manager.folderAccessOf(sessionId, noticeId).service),
+    askFolderAccessAgain: (sessionId, noticeId) =>
+      manager.askFolderAccessAgain(sessionId, noticeId, (service) =>
+        askAccessAgain(service, responsibleBundleId(app.isPackaged))
+      ),
     openOrchestrator: (projectId) => orchestratorWork.openSession(projectId),
     approveOrchestratorPlan: (projectId, goalId) => orchestratorWork.approvePlan(projectId, goalId),
     editOrchestratorPlan: async (projectId, edit) => orchestratorWork.editPlan(projectId, edit),
@@ -753,7 +807,8 @@ function molyHandlers({
     projectHasRemote: async (projectId) =>
       hasRemote(byId(store.get().projects, projectId, 'project').repoPath, await gitEnv(projectId)),
     readLocalMerge: (sessionId) => readLocalMerge(localMerge, sessionId),
-    mergeIntoLocal: (taskId, always) => mergeIntoLocal(localMerge, taskId, always),
+    mergeIntoLocal: (sessionId, always) => mergeIntoLocal(localMerge, sessionId, always),
+    hideLocalMerge: (taskId) => hideLocalMerge(localMerge, taskId),
     undoLocalMerge: (taskId) => undoLocalMerge(localMerge, taskId),
     notNowLocalMerge: (taskId) => notNowLocalMerge(localMerge, taskId),
     giveLocalMergeToOrchestrator: (sessionId, way) =>
@@ -784,6 +839,10 @@ function molyHandlers({
     archiveSession: (sessionId) => manager.archiveSession(sessionId),
     restoreSession: (sessionId) => manager.restoreSession(sessionId),
     clearPreviousSessions: (taskId) => manager.clearPreviousSessions(taskId),
+    saveSchedule: (input) => scheduler.save(input),
+    removeSchedule: (taskId) => scheduler.remove(taskId),
+    resumeSchedule: (taskId) => scheduler.resume(taskId),
+    runScheduleNow: (taskId) => scheduler.runNow(taskId),
     removeSession: (sessionId) => manager.removeSession(sessionId),
     openSession: async (sessionId) => {
       await manager.openSession(sessionId)
@@ -804,6 +863,11 @@ function molyHandlers({
     restartSession: (sessionId) => manager.restartSession(sessionId),
     getSessionIdentity: (sessionId) => manager.identity(sessionId),
     readClipboardFile: () => readClipboardFile(clipboard),
+    rememberClipboardImage: (key) => {
+      store.update((state) => {
+        state.offeredClipboardImages = rememberClipboardImage(state.offeredClipboardImages, key)
+      })
+    },
     peekClipboardImage: () => peekClipboardImage(clipboard),
     readClipboardImage: (key) => readClipboardImage(clipboard, key),
     dismissQuickReplies: (sessionId, id) => manager.dismissQuickReplies(sessionId, id),

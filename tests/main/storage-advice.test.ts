@@ -2,7 +2,12 @@ import { expect, it, vi } from 'vitest'
 import { buildAdvice, type AdviceInput, type BranchFacts } from '../../src/main/storage/advice'
 import type { DiskEntry, StorageFs } from '../../src/main/storage/measure'
 import { defaultState } from '../../src/main/store'
-import { ADVICE_AGES, type FreeItem } from '../../src/shared/storage'
+import {
+  ADVICE_AGES,
+  KEPT_LABEL_LIMIT,
+  type AdviceResult,
+  type FreeItem
+} from '../../src/shared/storage'
 import type { AppState, Task } from '../../src/shared/types'
 import { sessionOf, taskOf } from '../fixtures/session'
 
@@ -108,13 +113,21 @@ async function advise(
     live?: string[]
     ages?: AdviceInput['ages']
   } = {}
-): Promise<{ items: FreeItem[]; branch: ReturnType<typeof vi.fn> }> {
+): Promise<AdviceResult & { branch: ReturnType<typeof vi.fn> }> {
   const branch = vi.fn(async (task: Task) => o.facts?.[task.id] ?? null)
-  const items = await buildAdvice(
+  const result = await buildAdvice(
     { fs: fakeFs(tree), branch },
-    { state, live: new Set(o.live), now: NOW, ages: o.ages ?? ADVICE_AGES, folders }
+    {
+      state,
+      live: new Set(o.live),
+      now: NOW,
+      ages: o.ages ?? ADVICE_AGES,
+      folders,
+      home: '/moly',
+      platform: 'mac'
+    }
   )
-  return { items, branch }
+  return { ...result, branch }
 }
 
 const item = (items: FreeItem[], kind: FreeItem['kind']): FreeItem | undefined =>
@@ -144,11 +157,12 @@ it('counts a squash-merged branch as merged: its commits are only in the merged 
 
 it('keeps a worktree with uncommitted files and advises only its packages', async () => {
   const state = stateWith([worktreeTask('a')])
-  const { items } = await advise(worktreeTree(['a']), state, {
+  const { kept, items } = await advise(worktreeTree(['a']), state, {
     facts: { a: { ...merged(), uncommitted: 2 } }
   })
   expect(item(items, 'worktrees')).toBeUndefined()
   expect(item(items, 'packages')?.targets).toEqual([{ id: 'a', bytes: 900 }])
+  expect(kept).toEqual([{ kind: 'worktrees', reason: 'uncommitted', count: 1, labels: ['a'] }])
 })
 
 it('keeps a worktree with commits missing from the remote', async () => {
@@ -158,13 +172,14 @@ it('keeps a worktree with commits missing from the remote', async () => {
     pr: { state: 'MERGED', head: 'older' },
     uncommitted: 0
   }
-  const { items } = await advise(worktreeTree(['a']), state, { facts: { a: unpushed } })
+  const { kept, items } = await advise(worktreeTree(['a']), state, { facts: { a: unpushed } })
   expect(item(items, 'worktrees')).toBeUndefined()
+  expect(kept).toEqual([{ kind: 'worktrees', reason: 'unpushed', count: 1, labels: ['a'] }])
 })
 
 it('keeps a worktree whose pull request is open, closed, missing or unknown', async () => {
   const tasks = ['open', 'closed', 'none', 'unknown'].map((id) => worktreeTask(id))
-  const { items } = await advise(worktreeTree(tasks.map(({ id }) => id)), stateWith(tasks), {
+  const { kept, items } = await advise(worktreeTree(tasks.map(({ id }) => id)), stateWith(tasks), {
     facts: {
       open: { tip: 'x', pr: { state: 'OPEN', head: 'x' }, uncommitted: 0 },
       closed: { tip: 'x', pr: { state: 'CLOSED', head: 'x' }, uncommitted: 0 },
@@ -173,14 +188,23 @@ it('keeps a worktree whose pull request is open, closed, missing or unknown', as
     }
   })
   expect(item(items, 'worktrees')).toBeUndefined()
+  expect(kept).toEqual([
+    { kind: 'worktrees', reason: 'notMerged', count: 3, labels: ['open', 'closed', 'none'] },
+    { kind: 'worktrees', reason: 'noGithub', count: 1, labels: ['unknown'] }
+  ])
 })
 
 it('keeps a merged worktree someone opened in the last 14 days', async () => {
   const task = worktreeTask('a')
   const state = stateWith([task], [sessionOf('s', { taskId: 'a', lastActiveAt: daysAgo(3) })])
-  const { items, branch } = await advise(worktreeTree(['a']), state, { facts: { a: merged() } })
+  const { kept, items, branch } = await advise(worktreeTree(['a']), state, {
+    facts: { a: merged() }
+  })
   expect(items).toEqual([])
   expect(branch).not.toHaveBeenCalled()
+  expect(kept).toEqual(
+    ['worktrees'].map((kind) => ({ kind, reason: 'recent', count: 1, labels: ['a'] }))
+  )
 })
 
 it('never advises anything of a live session: its worktree, packages or rewind points', async () => {
@@ -210,9 +234,18 @@ it('never advises anything of a live session: its worktree, packages or rewind p
     data: { cp: { a: { 'turn.json': new File(50) } } }
   }
   const facts = { a: merged(), b: merged(), c: merged() }
-  const { items, branch } = await advise(tree, state, { facts, live: ['live'] })
+  const { kept, items, branch } = await advise(tree, state, { facts, live: ['live'] })
   expect(items).toEqual([])
   expect(branch).not.toHaveBeenCalled()
+  expect(kept).toEqual([
+    ...['worktrees'].map((kind) => ({
+      kind,
+      reason: 'openSession',
+      count: 3,
+      labels: ['a', 'b', 'c']
+    })),
+    { kind: 'checkpoints', reason: 'onBoard', count: 1, labels: ['/data/cp/a'] }
+  ])
 })
 
 it('never advises a worktree Moly did not create: adopted, or outside its worktree folder', async () => {
@@ -237,10 +270,13 @@ it('never advises a worktree Moly did not create: adopted, or outside its worktr
 it('removes merged worktrees only under a pull request merge policy', async () => {
   const state = stateWith([worktreeTask('a')])
   state.settings.mergePolicy = 'direct'
-  const { items, branch } = await advise(worktreeTree(['a']), state, { facts: { a: merged() } })
+  const { kept, items, branch } = await advise(worktreeTree(['a']), state, {
+    facts: { a: merged() }
+  })
   expect(item(items, 'worktrees')).toBeUndefined()
   expect(item(items, 'packages')?.targets).toEqual([{ id: 'a', bytes: 900 }])
   expect(branch).not.toHaveBeenCalled()
+  expect(kept).toEqual([{ kind: 'worktrees', reason: 'noPrPolicy', count: 1, labels: ['a'] }])
 })
 
 it('advises downloaded packages of idle worktrees, never a linked or missing package folder', async () => {
@@ -260,11 +296,14 @@ it('advises downloaded packages of idle worktrees, never a linked or missing pac
 
 it('uses the age it is given for worktrees and packages', async () => {
   const state = stateWith([worktreeTask('a')])
-  const { items } = await advise(worktreeTree(['a']), state, {
+  const { kept, items } = await advise(worktreeTree(['a']), state, {
     ages: { worktrees: 30, packages: 30, chats: 30 },
     facts: { a: merged() }
   })
   expect(items).toEqual([])
+  expect(kept).toEqual(
+    ['worktrees'].map((kind) => ({ kind, reason: 'recent', count: 1, labels: ['a'] }))
+  )
 })
 
 it("advises Moly's old chat logs of sessions it no longer shows, in its accounts and isolated spaces", async () => {
@@ -363,7 +402,7 @@ it('advises rewind points only of chats that are gone', async () => {
       }
     }
   }
-  const { items } = await advise(tree, state)
+  const { kept, items } = await advise(tree, state)
   expect(item(items, 'checkpoints')).toEqual({
     kind: 'checkpoints',
     bytes: 90,
@@ -372,9 +411,119 @@ it('advises rewind points only of chats that are gone', async () => {
       { id: '/data/cp/deleted', bytes: 70 }
     ]
   })
+  expect(kept).toContainEqual({
+    kind: 'checkpoints',
+    reason: 'onBoard',
+    count: 1,
+    labels: ['/data/cp/kept']
+  })
 })
 
 it('leaves out a kind with nothing to free', async () => {
   const { items } = await advise({}, stateWith([]))
   expect(items).toEqual([])
+})
+
+it('reports the first refusal in removal order when branch checks overlap', async () => {
+  const tasks = ['notMerged', 'unpushed', 'dirty'].map((id) => worktreeTask(id))
+  const { kept } = await advise(worktreeTree(tasks.map(({ id }) => id)), stateWith(tasks), {
+    facts: {
+      notMerged: { tip: 'new', pr: { state: 'OPEN', head: 'old' }, uncommitted: 1 },
+      unpushed: { tip: 'new', pr: { state: 'MERGED', head: 'old' }, uncommitted: 1 },
+      dirty: { ...merged(), uncommitted: 1 }
+    }
+  })
+  expect(kept.map(({ reason }) => reason)).toEqual(['notMerged', 'unpushed', 'uncommitted'])
+})
+
+it('counts thousands of recent logs with only the first labels, and checks board presence first', async () => {
+  const count = 2000
+  const logs = Object.fromEntries(
+    Array.from({ length: count }, (_, n) => [
+      `${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000.jsonl`,
+      new File(1, 1)
+    ])
+  )
+  const state = stateWith([])
+  state.sessions = [sessionOf('s', { acpSessionId: Object.keys(logs)[0].slice(0, -6) })]
+  const { items, kept } = await advise(
+    { moly: { accounts: { claude: { acct: { projects: { repo: logs } } } } } },
+    state
+  )
+  expect(items).toEqual([])
+  expect(kept).toEqual([
+    {
+      kind: 'chats',
+      reason: 'onBoard',
+      count: 1,
+      labels: [`~/accounts/claude/acct/projects/repo/${Object.keys(logs)[0]}`]
+    },
+    {
+      kind: 'chats',
+      reason: 'recent',
+      count: count - 1,
+      labels: Object.keys(logs)
+        .slice(1, 1 + KEPT_LABEL_LIMIT)
+        .map((name) => `~/accounts/claude/acct/projects/repo/${name}`)
+    }
+  ])
+})
+
+it('does not list active or recent worktree folders to discover kept packages', async () => {
+  const fs = { entries: vi.fn(async () => null) }
+  const branch = vi.fn(async () => merged())
+  const state = stateWith(
+    [worktreeTask('recent'), worktreeTask('active')],
+    [
+      sessionOf('recent', { taskId: 'recent', lastActiveAt: daysAgo(1) }),
+      sessionOf('active', { taskId: 'active', status: 'running', lastActiveAt: daysAgo(1) })
+    ]
+  )
+  const { kept } = await buildAdvice(
+    { fs, branch },
+    { state, live: new Set(), now: NOW, ages: ADVICE_AGES, folders, home: '/moly', platform: 'mac' }
+  )
+  expect(kept.map(({ reason }) => reason)).toEqual(['recent', 'openSession'])
+  expect(fs.entries.mock.calls.flat()).not.toContain(state.tasks[0].worktreePath)
+  expect(fs.entries.mock.calls.flat()).not.toContain(state.tasks[1].worktreePath)
+  expect(branch).not.toHaveBeenCalled()
+})
+
+it('keeps only known packages when their age is longer than the worktree age', async () => {
+  const { items, kept, branch } = await advise(
+    worktreeTree(['a']),
+    stateWith([worktreeTask('a', { title: 'Task title' })]),
+    {
+      ages: { worktrees: 14, packages: 30, chats: 30 },
+      facts: { a: null }
+    }
+  )
+  expect(kept).toEqual([
+    { kind: 'worktrees', reason: 'noGithub', count: 1, labels: ['Task title'] },
+    { kind: 'packages', reason: 'recent', count: 1, labels: ['Task title'] }
+  ])
+  expect(items).toEqual([])
+  expect(branch).toHaveBeenCalledTimes(1)
+})
+
+it('advises packages without branch facts when only the worktree is recent', async () => {
+  const { items, kept, branch } = await advise(
+    worktreeTree(['a']),
+    stateWith([worktreeTask('a', { title: 'Task title' })]),
+    {
+      ages: { worktrees: 30, packages: 14, chats: 30 }
+    }
+  )
+  expect(kept).toEqual([{ kind: 'worktrees', reason: 'recent', count: 1, labels: ['Task title'] }])
+  expect(branch).not.toHaveBeenCalled()
+  expect(item(items, 'packages')?.targets).toEqual([{ id: 'a', bytes: 900 }])
+})
+
+it('omits empty package folders because they free no storage', async () => {
+  const tree = worktreeTree(['a'])
+  const repo = (((tree.moly as Tree).worktrees as Tree).default as Tree).repo as Tree
+  repo.a = { node_modules: {} }
+  const { items, kept } = await advise(tree, stateWith([worktreeTask('a')]))
+  expect(items).toEqual([])
+  expect(kept).toEqual([{ kind: 'worktrees', reason: 'noGithub', count: 1, labels: ['a'] }])
 })

@@ -2,6 +2,11 @@ import type { Translation } from '../t'
 
 // The Spanish wording of the English Windows twins in `windowsCopy`.
 export const windowsEs: Translation<'es'> = {
+  schedules: {
+    awake:
+      'Las ejecuciones solo ocurren mientras el PC está despierto y Moly abierta. Una ejecución perdida mientras tanto se salta.',
+    outcome: { missed: 'Saltada: el PC estaba en reposo o Moly cerrada' }
+  },
   apps: {
     title: 'Apps en este PC',
     enable: 'Permitir que las apps de este PC usen Moly',
@@ -113,6 +118,9 @@ export const windowsEs: Translation<'es'> = {
       'Elimina de este equipo la carpeta y los chats de este worktree. Su trabajo ya está fusionado, así que no se pierde nada.'
   },
   storage: {
+    auto: {
+      on: 'Una vez al día, cuando el equipo lleva al menos 10 minutos sin usarse, Moly libera los tipos marcados abajo cuando superan la antigüedad. Nunca toca las sesiones activas.'
+    },
     lead: 'Lo que Moly y sus agentes guardan en este equipo.',
     keptByMoly: 'guardado por Moly en este equipo',
     showTitle: 'Mostrar {kind} en el Explorador de archivos',
@@ -132,13 +140,8 @@ export const windowsEs: Translation<'es'> = {
   orchestrator: {
     task: {
       waits: {
-        slotAuto: 'Hueco para otra tarea · Auto sigue lo que el equipo puede asumir ahora',
         slotUnlimited: 'Empieza en cuanto el equipo tenga hueco'
       }
-    },
-    line: {
-      tasksAtOnceAuto:
-        'Tareas a la vez pasó del antiguo valor predeterminado de 3 a Auto. Moly usa ahora tantas tareas como este equipo puede asumir.'
     },
     whereWorkGoes: {
       thisMac: 'El trabajo terminado se guarda en tu proyecto en este equipo.',
@@ -150,8 +153,6 @@ export const windowsEs: Translation<'es'> = {
       waitsForRoom: 'Espera hueco en este equipo'
     },
     pace: {
-      autoLine:
-        'Elige el número según los núcleos y la memoria de este equipo, y lo baja mientras el equipo siga sobrecargado.',
       unlimitedLine:
         'Lo más rápido, y lo que más rápido gasta los límites de tu plan. Solo se frena mientras el equipo está ocupado o su memoria está llena.',
       holdReason: {

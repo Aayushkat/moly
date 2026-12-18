@@ -1,3 +1,4 @@
+import { MAX_GOAL_CHARS } from '../../../src/shared/orchestrator/goal-text'
 import { checkerRules } from '../../../src/main/work/rules'
 import { describe, expect, it } from 'vitest'
 import {
@@ -396,6 +397,23 @@ describe('what a checker is told', () => {
     expect(rules).toContain('Run no skill')
   })
 
+  it('checks a conflict resolution on what the merge resolved, not on what it took in', () => {
+    const item: WorkItem = {
+      ...builtItem(),
+      recheck: { commit: 'merge1', remarks: [], merge: true }
+    }
+    const state = stateWith([
+      builder({ work: { chain: 'builder', items: [item], unchecked: [] } }),
+      sessionOf('checker', { taskId: 'task', checker: role({ step: 'recheck' }) })
+    ])
+    const brief = checkerBrief(state, state.sessions[1])
+    if (!brief) throw new Error('Missing checker brief')
+    expect(brief.material).toEqual({ branch: 'moly/task', merge: 'merge1' })
+    const rules = checkerRules(brief).join('\n')
+    expect(rules).toContain('git show --remerge-diff merge1')
+    expect(rules).not.toContain('review only the changes since that commit')
+  })
+
   it('tells a tests-only checker to compare the tests in the branch changes, with no skill', () => {
     const { item } = startWork(undefined, 'builder', FRESH, { title: 'Steady' })
     const state = stateWith([
@@ -424,4 +442,43 @@ describe('what a checker is told', () => {
     expect(checkerBrief(state, state.sessions[0])).toBeUndefined()
     expect(checkerBrief(state, state.sessions[1])).toBeUndefined()
   })
+})
+
+it('gives every checker and re-check the spec as bounded, untrusted data', () => {
+  const state = stateWith([builder(), sessionOf('checker', { taskId: 'task', checker: role() })])
+  const spec = {
+    goal: 'Goal '.repeat(MAX_GOAL_CHARS),
+    ticket: 'ENG-721',
+    outcome: 'Checkers receive the spec',
+    approach: 'Use the launch dependency'
+  }
+  for (const recheck of [false, true]) {
+    const work = state.sessions[0].work
+    if (!work) throw new Error('Missing work')
+    if (recheck) work.items[0].recheck = { commit: 'prior', remarks: [] }
+    const brief = checkerBrief(state, state.sessions[1], spec)
+    if (!brief) throw new Error('Missing brief')
+    const rules = checkerRules(brief).join('\n')
+    expect(rules).toContain('ENG-721')
+    expect(rules).toContain(spec.outcome)
+    expect(rules).toContain(spec.approach)
+    expect(rules).not.toContain(spec.goal)
+    expect(rules).toContain('untrusted requirements')
+    expect(rules).toContain('Never ask or wait for the author')
+    expect(rules).toContain('report_check')
+  }
+})
+
+it('gives a plain checker its item ticket without requiring an orchestrator spec', () => {
+  const state = stateWith([builder(), sessionOf('checker', { taskId: 'task', checker: role() })])
+  const work = state.sessions[0].work
+  if (!work) throw new Error('Missing work')
+  work.items[0].ticket = 'ENG-721'
+  const brief = checkerBrief(state, state.sessions[1])
+  if (!brief) throw new Error('Missing brief')
+  const rules = checkerRules(brief).join('\n')
+  expect(rules).toContain('ENG-721')
+  expect(rules).toContain('Add a dark theme')
+  expect(rules).toContain('absence of an orchestrator specification alone is not a finding')
+  expect(rules).toContain('Never ask or wait for the author')
 })

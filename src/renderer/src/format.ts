@@ -117,6 +117,9 @@ export function errorMessage(error: unknown): string {
   return messageOf(error).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
 }
 
+export const failure = (error: unknown, fallback: string): string =>
+  error instanceof Error ? errorMessage(error) : fallback
+
 // Read from the message's own template, so a path with spaces comes back whole and a message that
 // merely mentions a path gives nothing.
 export function missingFolderIn(message: string): string | null {

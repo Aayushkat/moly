@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { promptHash, Transcript } from '../../src/main/agents/transcript'
+import { promptHash, TOOL_INPUT_STRING_LIMIT, Transcript } from '../../src/main/agents/transcript'
 import { plural, t, tEnglish } from '../../src/renderer/src/strings/t'
 import { firstOutputLine, TOOL_OUTPUT_LIMIT } from '../../src/shared/tool-output'
 import type { ChatEvent, ChatItem } from '../../src/shared/types'
@@ -61,6 +61,7 @@ it('retains tool identity and renders AIR command output when content is absent'
       kind: 'tool',
       toolName: 'Bash',
       title: 'Run tests',
+      input: { command: 'npm test' },
       output: 'all tests passed'
     }
   ])
@@ -119,6 +120,7 @@ it('retains one-shot tool metadata while input and output arrive incrementally',
   expect(transcript.snapshot()).toMatchObject([
     {
       title: 'Read guide',
+      input: { path: 'README.md' },
       toolName: 'Read',
       meta: {
         claudeCode: { toolName: 'Read', toolResponse: { status: 'ok' } },
@@ -126,6 +128,98 @@ it('retains one-shot tool metadata while input and output arrive incrementally',
       },
       output: 'guide text'
     }
+  ])
+})
+
+it('replaces input on updates and publishes it even alongside an output delta', () => {
+  const events: ChatEvent[] = []
+  const transcript = new Transcript((event) => events.push(event))
+  transcript.apply({
+    sessionUpdate: 'tool_call',
+    toolCallId: 'call',
+    title: 'Read',
+    rawInput: { path: 'old' }
+  })
+  events.length = 0
+  transcript.apply({
+    sessionUpdate: 'tool_call_update',
+    toolCallId: 'call',
+    rawInput: { path: 'new' },
+    _meta: { terminal_output_delta: { data: 'out' } }
+  })
+  expect(transcript.snapshot()).toMatchObject([{ input: { path: 'new' }, output: 'out' }])
+  expect(events).toMatchObject([{ type: 'chat', item: { input: { path: 'new' } } }])
+})
+
+it.each([false, true])(
+  'caps nested input strings without changing the raw wrapper (replay: %s)',
+  (replay) => {
+    const transcript = new Transcript(() => {})
+    if (replay) transcript.startReplay()
+    const long = 'x'.repeat(TOOL_INPUT_STRING_LIMIT + 100)
+    const exact = 'y'.repeat(TOOL_INPUT_STRING_LIMIT)
+    const rawInput = {
+      server: 'molylab',
+      tool: 'write_file',
+      arguments: { path: '/a', content: long, entries: [long, exact, null, 7, false] }
+    }
+    transcript.apply({ sessionUpdate: 'tool_call', toolCallId: 'write', title: 'Write', rawInput })
+    transcript.apply({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'write',
+      status: 'completed'
+    })
+    if (replay) transcript.endReplay()
+    const cut = `${'x'.repeat(TOOL_INPUT_STRING_LIMIT - 1)}…`
+    expect(transcript.snapshot()[0]).toMatchObject({
+      input: {
+        ...rawInput,
+        arguments: { path: '/a', content: cut, entries: [cut, exact, null, 7, false] }
+      }
+    })
+    expect(rawInput.arguments.content).toBe(long)
+    rawInput.arguments.path = '/changed'
+    expect(transcript.snapshot()[0]).toMatchObject({ input: { arguments: { path: '/a' } } })
+  }
+)
+
+it.each(['raw input', null, ['a', 1]])('keeps non-object raw input: %j', (rawInput) => {
+  const transcript = new Transcript(() => {})
+  transcript.apply({ sessionUpdate: 'tool_call_update', toolCallId: 'call', rawInput })
+  expect(transcript.snapshot()).toMatchObject([{ input: rawInput }])
+})
+
+it('redacts credentials before publishing or storing tool input', () => {
+  const events: ChatEvent[] = []
+  const transcript = new Transcript((event) => events.push(event))
+  transcript.apply({
+    sessionUpdate: 'tool_call',
+    toolCallId: 'call',
+    title: 'Run',
+    rawInput: {
+      command: 'API_TOKEN=example-value command',
+      arguments: { api_key: 'example-key', path: '/a' }
+    }
+  })
+  const input = {
+    command: 'API_TOKEN=[redacted] command',
+    arguments: { api_key: '[redacted]', path: '/a' }
+  }
+  expect(transcript.snapshot()).toMatchObject([{ input }])
+  expect(events).toMatchObject([{ type: 'chat', item: { input } }])
+})
+
+it('redacts private keys in named fields and embedded PEM blocks', () => {
+  const transcript = new Transcript(() => {})
+  const pem = ['-----BEGIN PRIVATE KEY-----', 'example', '-----END PRIVATE KEY-----'].join('\n')
+  transcript.apply({
+    sessionUpdate: 'tool_call',
+    toolCallId: 'call',
+    title: 'Run',
+    rawInput: { privateKey: 'example', command: `use ${pem}` }
+  })
+  expect(transcript.snapshot()).toMatchObject([
+    { input: { privateKey: '[redacted]', command: 'use [redacted]' } }
   ])
 })
 
@@ -947,4 +1041,38 @@ it('account switch stops merge with singular and plural wording', () => {
       tasks: ['npm run dev', 'tail -f app.log']
     }
   ])
+})
+
+it.each([
+  {
+    title: 'mcp__molylab__moly_read',
+    rawInput: { description: 'Count open tickets', code: '1' },
+    _meta: { claudeCode: { toolName: 'mcp__molylab__moly_read' } }
+  },
+  {
+    title: 'mcp.molylab.moly_read',
+    rawInput: {
+      server: 'molylab',
+      tool: 'moly_read',
+      arguments: { description: 'Count open tickets', code: '1' }
+    }
+  },
+  { title: 'molylab__moly_read', rawInput: { description: 'Count open tickets', code: '1' } }
+])('rebuilds script descriptions and commands from history ($title)', (call) => {
+  const transcript = new Transcript(() => {})
+  transcript.startReplay()
+  transcript.apply({ sessionUpdate: 'tool_call', toolCallId: 'script', status: 'pending', ...call })
+  transcript.apply({
+    sessionUpdate: 'tool_call_update',
+    toolCallId: 'script',
+    status: 'completed',
+    title: call.title,
+    rawOutput: '3\nMoly commands called: linear_find_issues'
+  })
+  transcript.endReplay()
+  expect(transcript.snapshot()[0]).toMatchObject({
+    title: 'Count open tickets',
+    toolName: call.title,
+    output: '3\nMoly commands called: linear_find_issues'
+  })
 })

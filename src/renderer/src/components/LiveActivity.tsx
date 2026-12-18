@@ -1,3 +1,4 @@
+import { pauseOffscreen } from '../offscreen-motion'
 import { useEffect, useState } from 'react'
 import type { Activity } from '../live-activity'
 import { durationLabel } from '../format'
@@ -26,7 +27,12 @@ export function LiveActivity({
   const seconds = Number.isFinite(start) ? Math.max(0, Math.floor((now - start) / 1000)) : 0
   const open = activity.itemId !== undefined && expanded === activity.itemId
   return (
-    <div role="status" data-live-activity className="min-w-0 text-xs text-muted">
+    <div
+      ref={pauseOffscreen}
+      role="status"
+      data-live-activity
+      className="min-w-0 text-xs text-muted"
+    >
       <div className="flex min-w-0 items-center gap-2">
         <StatusGlyph state="running" />
         {activity.thought ? (

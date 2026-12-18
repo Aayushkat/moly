@@ -5,10 +5,17 @@ import type { ResolvedTheme } from '../shared/types'
 // The theme.css --bg values, so a resize never shows a band of another colour.
 export const WINDOW_BACKGROUND: Record<ResolvedTheme, string> = {
   light: '#ffffff',
-  dark: '#141414'
+  dark: '#141414',
+  aurora: '#101522',
+  mono: '#000000'
 }
 // The theme.css --fg values.
-const WINDOW_TEXT: Record<ResolvedTheme, string> = { light: '#171717', dark: '#ededed' }
+const WINDOW_TEXT: Record<ResolvedTheme, string> = {
+  light: '#171717',
+  dark: '#ededed',
+  aurora: '#f1f5ff',
+  mono: '#f5f5f5'
+}
 // One short of the 52 px title row, so the row's bottom hairline runs on under the caption buttons.
 const CAPTION_HEIGHT = 51
 

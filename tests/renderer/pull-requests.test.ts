@@ -8,11 +8,10 @@ import {
   pullHeadline,
   pullKey,
   pullRowLine,
-  pullWait,
-  worktreePull
+  pullWait
 } from '../../src/renderer/src/pull-requests'
 import { t } from '../../src/renderer/src/strings/t'
-import type { PullRequestsView } from '../../src/shared/pull-requests'
+import { worktreePull, type PullRequestsView } from '../../src/shared/pull-requests'
 import { pullOf } from '../fixtures/pull-request'
 import { sessionOf, taskOf } from '../fixtures/session'
 

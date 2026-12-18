@@ -11,7 +11,7 @@ import {
   swipeStep,
   swipeTarget,
   type Swipe
-} from '../../src/renderer/src/sidebar-swipe'
+} from '../../src/renderer/src/sidebar-swipe-model'
 import { SPACE_SWITCH_MS, spaceSwitchTransition } from '../../src/renderer/src/space-switch-motion'
 import { sessionOf, taskOf } from '../fixtures/session'
 import { select, selectSpace, useMoly } from '../../src/renderer/src/store'

@@ -1,3 +1,8 @@
+import { EventEmitter } from 'node:events'
+import { constants } from 'node:os'
+import { PassThrough, type Readable } from 'node:stream'
+import { runProjectTests } from '../../../src/main/orchestrator/project-tests'
+import type { ChildProcessByStdio } from '../../../src/main/process/spawn'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -59,8 +64,8 @@ import {
 
 withWorkHarness()
 
-// Half the cores of the harness's 10-core Mac go to one test round.
-const SUITE = ['npm', 'test', '--', '--maxWorkers=5']
+// Each test round on the harness's 10-core Mac gets three workers.
+const SUITE = ['npm', 'test', '--', '--maxWorkers=3']
 
 it('marks the task ready but untested once the builder finishes, when the project has no tests', async () => {
   await readyTask()
@@ -80,6 +85,64 @@ it("runs the project's tests before the task is ready", async () => {
   )
 })
 
+it.each([
+  [10, 3, 3],
+  [8, 2, 3],
+  [2, 1, 1]
+])(
+  'on %i cores runs %i task checks at once with %i workers and holds the next',
+  async (cores, places, workers) => {
+    machine.cores = cores
+    vi.spyOn(heavyWork, 'autoCeiling').mockReturnValue(places + 1)
+    const pending: (() => void)[] = []
+    tests.hold = (_command, signal) =>
+      new Promise((resolve, reject) => {
+        pending.push(() => resolve({ passed: true, code: 0, output: '' }))
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      })
+    await commitPackage(repo, { scripts: { test: 'vitest run', typecheck: 'tsc' } })
+    // Build first so the admission test does not depend on builder CPU reservations.
+    for (let i = 0; i <= places; i++) await goal(`Task ${i}`)
+    await vi.waitFor(() => expect(created).toHaveLength(places + 1), GIT_STEP)
+    for (const builtTask of state.tasks.filter((one) => !one.orchestratorHome)) {
+      await writeFile(join(builtTask.worktreePath, 'greet.ts'), 'export const greet = 1\n')
+      await runGit(env, builtTask.worktreePath, 'add', 'greet.ts')
+      await runGit(env, builtTask.worktreePath, 'commit', '-m', 'Add greeting')
+    }
+    machine.busyCores = cores
+    machine.load = 30
+    for (const builtTask of state.tasks.filter((one) => !one.orchestratorHome)) {
+      if (!builtTask.builderSessionId) throw new Error('Missing builder')
+      work.onTurnEnd(turn({ sessionId: builtTask.builderSessionId }))
+    }
+    await vi.waitFor(() => {
+      expect(tests.commands).toHaveLength(places)
+      expect(
+        orchestrators.get('p').tasks.filter((one) => one.check?.waitsForRoom === 'load')
+      ).toHaveLength(1)
+    }, GIT_STEP)
+    expect(tests.commands.every((command) => command.join(' ') === 'npm run typecheck')).toBe(true)
+    pending[0]()
+    await vi.waitFor(() => expect(tests.commands).toHaveLength(places + 1), GIT_STEP)
+    expect(tests.commands.at(-1)).toContain(`--maxWorkers=${workers}`)
+    heavyWork.sampled({ load: 0, busyCores: 0, memoryUsedPct: 0 })
+    expect(tests.commands).toHaveLength(places + 1)
+    expect(
+      orchestrators.get('p').tasks.filter((one) => one.check?.waitsForRoom === 'load')
+    ).toHaveLength(1)
+    pending[places]()
+    await vi.waitFor(
+      () =>
+        expect(orchestrators.get('p').tasks.filter((one) => one.step === 'ready')).toHaveLength(1),
+      GIT_STEP
+    )
+    heavyWork.sampled({ load: 30, busyCores: cores, memoryUsedPct: 0 })
+    await vi.waitFor(() => expect(tests.commands).toHaveLength(places + 2), GIT_STEP)
+    expect(tests.commands.at(-1)).toEqual(['npm', 'run', 'typecheck'])
+    expect(tests.priorities.every((priority) => priority === true)).toBe(true)
+  }
+)
+
 describe("a task's own tests", () => {
   const TYPECHECK = ['npm', 'run', 'typecheck']
   const RELATED = [
@@ -91,22 +154,31 @@ describe("a task's own tests", () => {
     '--run',
     '--passWithNoTests',
     'greet.ts',
-    '--maxWorkers=5'
+    '--maxWorkers=3'
   ]
 
-  // busy: the Mac turns busy once the task is running, so only its test round has to wait.
   async function built(
     scripts: Record<string, string>,
     file = 'greet.ts',
     busy = false
-  ): Promise<void> {
+  ): Promise<() => void> {
+    let release = (): void => {}
     await commitPackage(repo, { scripts })
     await goal()
-    if (busy) machine.load = 10
+    if (busy) {
+      const releases: (() => void)[] = []
+      for (let i = 0; i < 3; i++) {
+        const entry = await heavyWork.enter('testRound')
+        expect(entry.admitted).toBe(true)
+        if (entry.admitted) releases.push(entry.release)
+      }
+      release = () => releases.forEach((free) => free())
+    }
     await writeFile(join(worktree(), file), 'export const greet = 1\n')
     await runGit(env, worktree(), 'add', file)
     await runGit(env, worktree(), 'commit', '-m', 'Add file')
     work.onTurnEnd(turn())
+    return release
   }
 
   it('runs the typecheck, then only the tests related to what the task changed', async () => {
@@ -115,6 +187,44 @@ describe("a task's own tests", () => {
     expect(tests.commands).toEqual([TYPECHECK, RELATED])
     expect(task().tests).toEqual({ typecheck: true, tests: 'related', passed: true })
     expect(task().untested).toBeUndefined()
+  })
+
+  it('starts dependency setup, typecheck and related tests below normal priority through the injected setter', async () => {
+    orchestrators.dispatch('p', {
+      type: 'settings-changed',
+      at: new Date().toISOString(),
+      settings: { setupCommand: 'npm ci' }
+    })
+    const setPriority = vi.fn()
+    const commands: string[][] = []
+    setWork(
+      newWork({
+        runTests: (command, options) =>
+          runProjectTests(command, options, {
+            platform: 'windows',
+            setPriority,
+            stop: vi.fn(async () => {}),
+            spawn: (bin, args) => {
+              commands.push([bin, ...args])
+              const child = Object.assign(new EventEmitter(), {
+                pid: 4242,
+                stdout: new PassThrough(),
+                stderr: new PassThrough()
+              }) as unknown as ChildProcessByStdio<null, Readable, Readable>
+              queueMicrotask(() => child.emit('close', 0))
+              return child
+            }
+          })
+      })
+    )
+    await built({ test: 'vitest run', typecheck: 'tsc' })
+    await vi.waitFor(() => expect(task().step).toBe('ready'), GIT_STEP)
+    expect(commands).toEqual([['npm', 'ci'], TYPECHECK, RELATED])
+    expect(setPriority.mock.calls).toEqual([
+      [4242, constants.priority.PRIORITY_BELOW_NORMAL],
+      [4242, constants.priority.PRIORITY_BELOW_NORMAL],
+      [4242, constants.priority.PRIORITY_BELOW_NORMAL]
+    ])
   })
 
   it('sends a failed typecheck to the builder with its output, without running any tests', async () => {
@@ -142,6 +252,70 @@ describe("a task's own tests", () => {
         'tests/board.test.ts > board > reads a number',
         'tests/merge.test.ts > merge > conflicts > stops on a conflict'
       ]
+    })
+  })
+
+  describe('a red vitest round', () => {
+    const FIRST = 'tests/board.test.ts > board > reads a number'
+    const SECOND = 'tests/merge.test.ts > merge > conflicts > stops on a conflict'
+    const FIRST_COMMAND = "npm run test -- tests/board.test.ts -t '^board reads a number$'"
+    const SECOND_COMMAND =
+      "npm run test -- tests/merge.test.ts -t '^merge conflicts stops on a conflict$'"
+    const SEE_PASS = 'see each of them pass before you commit'
+
+    function promptHas(...parts: string[]): void {
+      for (const part of parts)
+        expect(sendPrompt).toHaveBeenLastCalledWith('builder', expect.stringContaining(part))
+    }
+
+    async function failedRound(output?: string): Promise<void> {
+      tests.run = {
+        passed: false,
+        code: 1,
+        output:
+          output ??
+          (await readFile('tests/fixtures/test-output/vitest-default-failing.txt', 'utf8'))
+      }
+      await built({ test: 'vitest run' })
+      await vi.waitFor(() => expect(task().check?.phase).toBe('fixing'))
+    }
+
+    it('names each failing test with its error and the command to run it, and asks to see them pass', async () => {
+      await failedRound()
+      promptHas(
+        FIRST,
+        SECOND,
+        'Expected: "b"',
+        'Received: "a"',
+        FIRST_COMMAND,
+        SECOND_COMMAND,
+        SEE_PASS
+      )
+    })
+
+    it('adds the end of the output for a failing test whose details it does not hold', async () => {
+      await failedRound(' FAIL  tests/a.test.ts > suite > one\nTests  1 failed (1)\n')
+      promptHas(
+        'tests/a.test.ts > suite > one',
+        'The end of the test output:',
+        'Tests  1 failed (1)'
+      )
+    })
+
+    it('adds the end of the output when the round counts more failures than it names', async () => {
+      const output = await readFile('tests/fixtures/test-output/vitest-default-failing.txt', 'utf8')
+      await failedRound(output.replace(/2 failed(?=.*7)/, '3 failed'))
+      promptHas(FIRST, SECOND, 'The end of the test output:')
+    })
+
+    it('names the last round’s failing tests when Try once more follows three failed rounds', async () => {
+      await failedRound()
+      await work.onTurnEnd(turn())
+      await vi.waitFor(() => expect(task().check?.failedRounds).toBe(2))
+      await work.onTurnEnd(turn())
+      await vi.waitFor(() => expect(task().status).toBe('stuck'))
+      await work.retry('p', task().id)
+      promptHas(FIRST, SECOND_COMMAND, SEE_PASS)
     })
   })
 
@@ -297,43 +471,82 @@ describe("a task's own tests", () => {
   })
 
   it('waits for room before a test round, says so on the card, and runs it at the first sample with room', async () => {
-    await built({ test: 'vitest run' }, 'greet.ts', true)
-    await vi.waitFor(() => expect(task().check?.waitsForRoom).toBe(true), GIT_STEP)
+    const release = await built({ test: 'vitest run' }, 'greet.ts', true)
+    await vi.waitFor(() => expect(task().check?.waitsForRoom).toBe('load'), GIT_STEP)
     expect(tests.commands).toEqual([])
-    machine.load = 0
-    heavyWork.sampled({ load: 0, memoryUsedPct: 0 })
+    release()
+    machine.busyCores = 0
+    heavyWork.sampled({ load: 0, busyCores: 0, memoryUsedPct: 0 })
     await vi.waitFor(() => expect(task().step).toBe('ready'), GIT_STEP)
     expect(tests.commands).toEqual([RELATED])
     expect(task().check?.waitsForRoom).toBeUndefined()
   })
 
+  it('names what the machine lacks while a round waits, as it changes between samples', async () => {
+    const release = await built({ test: 'vitest run' }, 'greet.ts', true)
+    await vi.waitFor(() => expect(task().check?.waitsForRoom).toBe('load'), GIT_STEP)
+    heavyWork.sampled({ load: 0, busyCores: 10, memoryUsedPct: 99 })
+    expect(task().check?.waitsForRoom).toBe('memory')
+    heavyWork.sampled({ load: 0, busyCores: 10, memoryUsedPct: 0 })
+    expect(task().check?.waitsForRoom).toBe('load')
+    release()
+    machine.busyCores = 0
+    heavyWork.sampled({ load: 0, busyCores: 0, memoryUsedPct: 0 })
+    await vi.waitFor(() => expect(task().step).toBe('ready'), GIT_STEP)
+  })
+
   it('waits for room like any test round before a runner that takes no workers', async () => {
-    await built({ test: 'mocha' }, 'vitest.config.ts', true)
-    await vi.waitFor(() => expect(task().check?.waitsForRoom).toBe(true), GIT_STEP)
-    machine.load = 0
-    heavyWork.sampled({ load: 0, memoryUsedPct: 0 })
+    const release = await built({ test: 'mocha' }, 'vitest.config.ts', true)
+    await vi.waitFor(() => expect(task().check?.waitsForRoom).toBe('load'), GIT_STEP)
+    release()
+    machine.busyCores = 0
+    heavyWork.sampled({ load: 0, busyCores: 0, memoryUsedPct: 0 })
     await vi.waitFor(() => expect(task().step).toBe('ready'), GIT_STEP)
     expect(tests.commands).toEqual([['npm', 'test']])
   })
 
   it('stops waiting for room when the task is put aside, and clears the card', async () => {
-    await built({ test: 'vitest run' }, 'greet.ts', true)
-    await vi.waitFor(() => expect(task().check?.waitsForRoom).toBe(true), GIT_STEP)
+    const release = await built({ test: 'vitest run' }, 'greet.ts', true)
+    await vi.waitFor(() => expect(task().check?.waitsForRoom).toBe('load'), GIT_STEP)
     await work.putAside('p', task().id)
     await vi.waitFor(() => expect(task().check?.waitsForRoom).toBeUndefined())
-    machine.load = 0
-    heavyWork.sampled({ load: 0, memoryUsedPct: 0 })
+    release()
+    machine.busyCores = 0
+    heavyWork.sampled({ load: 0, busyCores: 0, memoryUsedPct: 0 })
     await work.dispose()
     expect(tests.commands).toEqual([])
     expect(task().status).toBe('put-aside')
   })
 
   it('clears the card when the app quits while a round waits for room', async () => {
-    await built({ test: 'vitest run' }, 'greet.ts', true)
-    await vi.waitFor(() => expect(task().check?.waitsForRoom).toBe(true), GIT_STEP)
+    const release = await built({ test: 'vitest run' }, 'greet.ts', true)
+    await vi.waitFor(() => expect(task().check?.waitsForRoom).toBe('load'), GIT_STEP)
     await work.dispose()
+    release()
     expect(task()).toMatchObject({ step: 'checking', status: 'running' })
     expect(task().check?.waitsForRoom).toBeUndefined()
+  })
+
+  it('keeps its room from the typecheck through the related tests, waiting for room once', async () => {
+    let finish = (): void => {}
+    setWork(
+      newWork({
+        runTests: (command) => {
+          tests.commands.push(command)
+          return new Promise((resolve) => {
+            finish = () => resolve({ passed: true, code: 0, output: '' })
+          })
+        }
+      })
+    )
+    await built({ test: 'vitest run', typecheck: 'tsc' })
+    await vi.waitFor(() => expect(tests.commands).toEqual([TYPECHECK]))
+    machine.busyCores = 10
+    finish()
+    await vi.waitFor(() => expect(tests.commands).toEqual([TYPECHECK, RELATED]))
+    expect(task().check?.waitsForRoom).toBeUndefined()
+    finish()
+    await vi.waitFor(() => expect(task().step).toBe('ready'), GIT_STEP)
   })
 
   it('leaves the task as it is when it stops being the one running during the typecheck', async () => {
@@ -352,6 +565,7 @@ describe("a task's own tests", () => {
     await vi.waitFor(() => expect(tests.commands).toEqual([TYPECHECK]))
     orchestrators.dispatch('p', {
       type: 'task-stuck',
+      kind: 'other',
       taskId: task().id,
       at: new Date().toISOString()
     })
@@ -432,7 +646,11 @@ describe('fix rounds', () => {
     await roundEnds('fixing')
     await roundEnds('fixing')
     await roundEnds('stuck')
-    expect(task()).toMatchObject({ step: 'checking', check: { failedRounds: 3 } })
+    expect(task()).toMatchObject({
+      step: 'checking',
+      check: { failedRounds: 3 },
+      stop: { kind: 'tests-failed' }
+    })
     expect(notice).toHaveBeenCalledWith(
       'builder',
       t('orchestrator.roundsFailed', { count: 3, output: '1 failed' })
@@ -440,6 +658,7 @@ describe('fix rounds', () => {
 
     await work.retry('p', task().id)
     expect(task()).toMatchObject({ status: 'running', check: { phase: 'fixing', extraRounds: 1 } })
+    expect(task().stop).toBeUndefined()
     expect(sendPrompt).toHaveBeenLastCalledWith('builder', t('orchestrator.agent.tryAgain'))
     await roundEnds('stuck')
     expect(task().check?.failedRounds).toBe(4)
@@ -488,6 +707,22 @@ describe('the skill flow for checking tasks', () => {
       t('orchestrator.startFailed', {
         title: 'Add hello',
         message: t('orchestrator.checksFlowGone', { name: 'Gone' })
+      })
+    ])
+  })
+
+  it('makes the task stuck when the flow it names is a plan preset', async () => {
+    orchestrators.dispatch('p', {
+      type: 'settings-changed',
+      at: new Date().toISOString(),
+      settings: { taskChecks: 'Plan review' }
+    })
+    await goal()
+    expect(task()).toMatchObject({ step: 'planning', status: 'stuck' })
+    expect(reported).toEqual([
+      t('orchestrator.startFailed', {
+        title: 'Add hello',
+        message: t('orchestrator.checksFlowWrongKind', { name: 'Plan review' })
       })
     ])
   })
@@ -768,8 +1003,15 @@ describe('the skill flow for checking tasks', () => {
     await work.onTurnEnd(turn())
     const [item] = builder().work?.items ?? []
     item.state = 'stuck'
+    item.stuckReason = 'the alpha check could not run: no such skill'
+    item.stuckKind = 'check-could-not-run'
     await checkerEnds()
-    expect(task()).toMatchObject({ step: 'checking', status: 'stuck' })
+    expect(task()).toMatchObject({
+      step: 'checking',
+      status: 'stuck',
+      stuckReason: 'the alpha check could not run: no such skill',
+      stop: { kind: 'check-could-not-run' }
+    })
     expect(notice).toHaveBeenCalledWith('builder', t('orchestrator.checksStuck'))
   })
 
@@ -782,7 +1024,7 @@ describe('the skill flow for checking tasks', () => {
     const [item] = builder().work?.items ?? []
     item.state = 'stuck'
     await work.itemStuck('builder')
-    expect(task()).toMatchObject({ step: 'checking', status: 'stuck' })
+    expect(task()).toMatchObject({ step: 'checking', status: 'stuck', stop: { kind: 'other' } })
     expect(notice).toHaveBeenCalledWith('builder', t('orchestrator.checksStuck'))
   })
 
@@ -810,6 +1052,7 @@ describe('the skill flow for checking tasks', () => {
     expect(task().status).toBe('running')
     orchestrators.dispatch('p', {
       type: 'task-stuck',
+      kind: 'other',
       taskId: task().id,
       at: new Date().toISOString()
     })
@@ -844,7 +1087,11 @@ describe('the skill flow for checking tasks', () => {
     const role = state.sessions.find(({ id }) => id === 'checker-alpha')?.checker
     if (role) role.reminders = MAX_NUDGES + 1
     await checkerEnds()
-    expect(task()).toMatchObject({ step: 'checking', status: 'stuck' })
+    expect(task()).toMatchObject({
+      step: 'checking',
+      status: 'stuck',
+      stop: { kind: 'check-could-not-run' }
+    })
     expect(notice).toHaveBeenCalledWith('builder', t('orchestrator.checksStuck'))
   })
 
@@ -928,7 +1175,11 @@ describe('the skill flow for checking tasks', () => {
         },
         startOptions: () => ({}),
         continuing: () => false,
-        fixingTests: () => false
+        fixingTests: () => false,
+        whoReviews: () => null,
+        startableAgents: () => ['claude'],
+        agentsSeeing: async (_projectId, skills) =>
+          new Map(skills.map((skill) => [skill, ['claude']]))
       })
       const checks = new TaskChecks({
         store,
@@ -1058,10 +1309,21 @@ describe('a retest after a task it depends on merged', () => {
     await vi.waitFor(() => expect(task().step).toBe('ready'), GIT_STEP)
 
     await work.accept('p', task().id)
-    expect(b()).toMatchObject({ step: 'checking', status: 'running', check: { phase: 'fixing' } })
+    expect(b()).toMatchObject({
+      step: 'checking',
+      status: 'running',
+      check: {
+        phase: 'fixing',
+        resolving: { target: 'main', commit: await runGit(env, repo, 'rev-parse', 'main') }
+      }
+    })
     expect(sendPrompt).toHaveBeenLastCalledWith(
       'builder-2',
-      t('orchestrator.agent.mergeMain', { target: 'main' })
+      t('orchestrator.agent.mergeMain', {
+        target: 'main',
+        files: 'hello.txt',
+        commits: await runGit(env, repo, 'log', '-1', '--format=%h %s', 'main^2')
+      })
     )
     expect(await runGit(env, bWorktree, 'status', '--porcelain')).toBe('')
   })
@@ -1072,10 +1334,22 @@ it('makes the task stuck and says why when the tests cannot run', async () => {
   await goal()
   await commitPackage(worktree(), { scripts: { test: 'vitest' } })
   work.onTurnEnd(turn())
-  await vi.waitFor(() => expect(task().status).toBe('stuck'))
+  await vi.waitFor(() =>
+    expect(task()).toMatchObject({ status: 'stuck', stop: { kind: 'check-could-not-run' } })
+  )
   expect(notice).toHaveBeenCalledWith(
     'builder',
     t('orchestrator.testsNotRun', { message: 'spawn npm ENOENT' })
+  )
+})
+
+it('records tests that could not run on a full disk as a stop for want of room', async () => {
+  tests.run = Object.assign(new Error('no space left on device'), { code: 'ENOSPC' })
+  await goal()
+  await commitPackage(worktree(), { scripts: { test: 'vitest' } })
+  work.onTurnEnd(turn())
+  await vi.waitFor(() =>
+    expect(task()).toMatchObject({ status: 'stuck', stop: { kind: 'no-room' } })
   )
 })
 
@@ -1169,11 +1443,11 @@ describe('the full test run', () => {
 
   it('waits for room while the Mac is busy, and starts at the first sample with room', async () => {
     await readyTask()
-    machine.load = 10
+    machine.busyCores = 10
     await work.accept('p', task().id)
     expect(fullRuns.commits).toEqual([])
-    machine.load = 0
-    heavyWork.sampled({ load: 0, memoryUsedPct: 0 })
+    machine.busyCores = 0
+    heavyWork.sampled({ load: 0, busyCores: 0, memoryUsedPct: 0 })
     await vi.waitFor(() => expect(fullRun().last?.result).toBe('green'), GIT_STEP)
     expect(fullRuns.commits).toHaveLength(1)
   })

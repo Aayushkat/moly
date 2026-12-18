@@ -2,13 +2,17 @@
 import { act, createElement } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AutopilotAndChecks } from '../../src/renderer/src/components/OrchestratorSettings'
-import { newOrchestrator, type OrchestratorState } from '../../src/shared/orchestrator/state'
+import {
+  newOrchestrator,
+  type OrchestratorState,
+  type OrchestratorSettingsChange
+} from '../../src/shared/orchestrator/state'
 import { useMoly } from '../../src/renderer/src/store'
 import type { AppState, LimitSnapshot } from '../../src/shared/types'
 import { button, click, mockMoly, render, stubResizeObserver } from '../fixtures/dom'
 import { startState } from '../fixtures/start-accounts'
 
-type Saved = { whoBuilds: { levels: { upTo: number }[] } }
+type Saved = OrchestratorSettingsChange
 const changeSettings = vi.fn<(projectId: string, change: Saved) => Promise<void>>(async () => {})
 
 beforeEach(() => {
@@ -30,6 +34,7 @@ function settings(state?: AppState): HTMLElement {
 function saved(): { upTo: number }[] {
   const call = changeSettings.mock.calls.at(-1)
   if (!call) throw new Error('Nothing saved')
+  if (!call[1].whoBuilds) throw new Error('No builder change saved')
   return call[1].whoBuilds.levels
 }
 
@@ -124,7 +129,7 @@ it('saves a picked model and keeps the effort', async () => {
   const screen = settingsOf(orchestrator, state)
   await click(button(screen, 'Model for Level 2'))
   await click(button(screen, 'Haiku'))
-  expect(changeSettings.mock.calls.at(-1)?.[1].whoBuilds.levels[1]).toMatchObject({
+  expect(changeSettings.mock.calls.at(-1)?.[1].whoBuilds?.levels[1]).toMatchObject({
     model: 'haiku',
     effort: 'high'
   })
@@ -134,4 +139,48 @@ it('does not warn about the planner having no free account', () => {
   useMoly.setState({ limits: [usedUp('a'), usedUp('b')] })
   const planner = settings().querySelector('[aria-label="Planner"]')
   expect(planner?.textContent).not.toContain('No free')
+})
+
+it('shows Claude with its defaults as the reviewer next to the builder settings', async () => {
+  const state = startState()
+  state.agentOffers = { claude: { models: [], efforts: [{ value: 'high', name: 'High' }] } }
+  const screen = settings(state)
+  await act(async () => {})
+  const row = screen.querySelector('[aria-label="Who reviews"]')
+  expect(row?.textContent).toContain('Claude')
+  expect(row?.textContent).toContain('Default model')
+  expect(row?.textContent).toContain('Default effort')
+})
+
+it('saves reviewer model and effort without changing builders', async () => {
+  const state = startState()
+  state.agentOffers = {
+    claude: {
+      models: [{ value: 'opus', name: 'Opus' }],
+      efforts: [{ value: 'high', name: 'High' }]
+    }
+  }
+  const orchestrator = newOrchestrator('p', [])
+  const screen = settingsOf(orchestrator, state)
+  await click(button(screen, 'Model for Who reviews'))
+  await click(button(screen, 'Opus'))
+  expect(changeSettings).toHaveBeenLastCalledWith('p', {
+    whoReviews: { agent: 'claude', model: 'opus', effort: null }
+  })
+  await click(button(screen, 'Effort for Who reviews'))
+  await click(button(screen, 'High'))
+  expect(changeSettings).toHaveBeenLastCalledWith('p', {
+    whoReviews: { agent: 'claude', model: null, effort: 'high' }
+  })
+})
+
+it('resets the reviewer model and effort when switching agent', async () => {
+  const orchestrator = newOrchestrator('p', [])
+  orchestrator.settings.whoReviews = { agent: 'codex', model: 'saved-model', effort: 'high' }
+  const screen = settingsOf(orchestrator)
+  await click(button(screen, 'Agent for Who reviews'))
+  await click(button(screen, 'Claude'))
+  expect(changeSettings).toHaveBeenLastCalledWith('p', {
+    whoReviews: { agent: 'claude', model: null, effort: null }
+  })
 })

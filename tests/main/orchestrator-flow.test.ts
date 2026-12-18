@@ -439,6 +439,8 @@ describe('orchestratorRules', () => {
       'orchestrator_status',
       'add_goal',
       'reprioritise',
+      'hold_goals',
+      'resume_goals',
       'put_aside_task',
       'cancel_goal',
       'delete_goal',
@@ -628,7 +630,7 @@ describe('workingTask', () => {
       step: 'ready'
     })
     expect(workingTask(ready, 'w1')).toBeUndefined()
-    const stuck = reduceOrchestrator(state, { type: 'task-stuck', at, taskId: 't1' })
+    const stuck = reduceOrchestrator(state, { type: 'task-stuck', kind: 'other', at, taskId: 't1' })
     expect(workingTask(stuck, 'w1')).toBeUndefined()
   })
 })

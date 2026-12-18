@@ -25,6 +25,7 @@ import { defaultState } from '../../src/main/store'
 import type { AgentKind, AiAccount, AppState, McpServerConfig } from '../../src/shared/types'
 import { fixtureGitEnv, gitConfigEntries, runGit } from '../fixtures/git'
 import { sessionOf, taskOf } from '../fixtures/session'
+import { workItem } from '../fixtures/work-item'
 import { withProjectMcpServers, withSpaceMcpServers } from '../fixtures/mcp'
 import { linearServer, assignLinear } from '../fixtures/linear-server'
 import { fakeMolylabMcp } from '../fixtures/molylab-mcp'
@@ -606,6 +607,56 @@ describe('Linear tools flag', () => {
   })
 })
 
+describe('the Jira token stays in Moly Lab', () => {
+  const JIRA_REF = 'molylab:jira:site'
+  const TOKEN = 'jira-test-token-1'
+  const BASIC = Buffer.from(`person@example.test:${TOKEN}`).toString('base64')
+
+  function assignJira(state: AppState): void {
+    state.jiraAccounts = [
+      {
+        id: 'jira-account',
+        label: 'team.atlassian.net',
+        site: 'https://team.atlassian.net',
+        email: 'person@example.test',
+        secretRef: JIRA_REF,
+        createdAt: '2026-01-01'
+      }
+    ]
+    state.spaces[0].identity.jiraAccountId = 'jira-account'
+  }
+
+  it('the token is issued with jira only when the space has a Jira site, and launchKey follows it', async () => {
+    const molylabMcp = fakeMolylabMcp()
+    const state = launchState()
+    const before = JSON.parse(launchKey(state, 's1', () => true)) as { jira: boolean }
+    await launch(state, fakeDeps({ molylabMcp }))
+    assignJira(state)
+    await launch(state, fakeDeps({ molylabMcp }))
+    expect(molylabMcp.issueToken.mock.calls.map(([, o]) => o?.jira)).toEqual([false, true])
+    expect(before.jira).toBe(false)
+    expect(JSON.parse(launchKey(state, 's1', () => true))).toMatchObject({ jira: true })
+  })
+
+  it.each(['claude', 'codex', 'grok'] as const)(
+    'no launch env, argv field or MCP config holds the token or its Basic form (%s)',
+    async (agent) => {
+      const state = launchState(agent, agent === 'claude' ? null : `/${agent}`)
+      assignJira(state)
+      const reads: string[] = []
+      const readSecret: LaunchDeps['readSecret'] = async (service, account) => {
+        reads.push(service)
+        return `${service}|${account}` === `${JIRA_REF}|header` ? TOKEN : null
+      }
+      const result = await launch(state, fakeDeps({ readSecret, molylabMcp: fakeMolylabMcp() }))
+      const launched = JSON.stringify(result)
+      expect(launched).not.toContain(TOKEN)
+      expect(launched).not.toContain(BASIC)
+      expect(reads).not.toContain(JIRA_REF)
+    }
+  )
+})
+
 describe('the Linear key stays in Moly Lab', () => {
   const KEY = 'lin_api_test-1'
   const items: Record<string, string> = {
@@ -830,6 +881,33 @@ it('shares Claude history only while unused and reports failures without failing
   expect(
     (await prepareSessionLaunch(launchState('codex'), 's1', fakeDeps())).historyShared
   ).toBeNull()
+})
+
+it.each([undefined, '60000', 'invalid', 'Infinity', '-1', '900000'])(
+  'gives Claude enough MCP time for the longest wait, preserving a larger limit (%s)',
+  async (configured) => {
+    const state = launchState('claude')
+    const { env } = await launch(
+      state,
+      fakeDeps({
+        baseEnv: { PATH: systemPath(), MCP_TOOL_TIMEOUT: configured },
+        molylabMcp: fakeMolylabMcp()
+      })
+    )
+    expect(env.MCP_TOOL_TIMEOUT).toBe(configured === '900000' ? '900000' : '660000')
+  }
+)
+
+it('leaves the Claude MCP timeout alone without the built-in server', async () => {
+  expect((await launch(launchState('claude'))).env.MCP_TOOL_TIMEOUT).toBeUndefined()
+})
+
+it.each(['codex', 'grok'] as const)('leaves %s MCP limits unchanged', async (agent) => {
+  const built = await launch(
+    launchState(agent, '/account'),
+    fakeDeps({ molylabMcp: fakeMolylabMcp() })
+  )
+  expect(built.env.MCP_TOOL_TIMEOUT).toBeUndefined()
 })
 
 it('adds molylab to Claude with a fresh credential on every prepare', async () => {
@@ -1724,3 +1802,35 @@ it('refreshes the session launch configuration when the space gains or loses Hig
   state.spaces[0].identity.higgsfieldAccountId = null
   expect(key()).toBe(before)
 })
+
+it.each(['claude', 'codex'] as const)(
+  'launches a %s checker with the orchestrator spec',
+  async (agent) => {
+    const state = launchState(agent)
+    state.sessions[0].work = {
+      chain: 's1',
+      items: [workItem({ title: 'Give checkers the spec', steps: [] })],
+      unchecked: []
+    }
+    state.sessions[0].skillFlow = { name: 'Checks', skills: ['review'], fresh: {} }
+    state.sessions.push(
+      sessionOf('checker', {
+        taskId: 't1',
+        agent,
+        checker: { chain: 's1', item: 'W1', step: 'review', reminders: 0 }
+      })
+    )
+    const spec = {
+      goal: 'Keep the queue moving',
+      ticket: 'ENG-721',
+      outcome: 'No spec questions',
+      approach: 'Pass the task spec'
+    }
+    const taskSpec = vi.fn(() => spec)
+    const inputs = await prepareSessionLaunch(state, 'checker', fakeDeps({ taskSpec }))
+    const rules = buildSessionLaunch(state, 'checker', inputs).taskRules
+    expect(taskSpec).toHaveBeenCalledWith('t1')
+    for (const value of Object.values(spec)) expect(rules).toContain(value)
+    expect(rules).toContain('Never ask or wait for the author')
+  }
+)

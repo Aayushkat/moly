@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Box, ChevronRight, Globe, Orbit, SquareTerminal } from 'lucide-react'
+import { Box, ChevronRight, Globe, ListFilter, Orbit, SquareTerminal } from 'lucide-react'
 import { givenToAgents } from '../../../shared/mcp-assignment'
+import { spaceJiraAccount } from '../../../shared/jira'
 import type { AppState, InstalledPlugin, PluginOverlay, Space } from '../../../shared/types'
 import { errorMessage } from '../format'
 import { openSettings, run } from '../store'
@@ -69,6 +70,7 @@ function PageButton({ label, onClick }: { label: string; onClick: () => void }):
 
 export function SpaceTools({ state, space }: { state: AppState; space: Space }): React.JSX.Element {
   const linear = state.linearAccounts.find(({ id }) => id === space.identity.linearAccountId)
+  const jira = spaceJiraAccount(state, space.id)
   return (
     <RowGroup title={t('spaceTools.title')}>
       {state.mcpServers.length === 0 && (
@@ -111,12 +113,26 @@ export function SpaceTools({ state, space }: { state: AppState; space: Space }):
         icon={<Orbit />}
         name={t('linear.title')}
         line={
-          linear ? t('spaceTools.linearOn', { account: linear.label }) : t('spaceTools.linearOff')
+          linear
+            ? t('spaceTools.connected', { account: linear.label })
+            : t('spaceTools.notConnected')
         }
       >
         <PageButton
           label={t(linear ? 'spaceTools.prompts' : 'spaceTools.setUp')}
           onClick={() => openSettings('linear', space.id, null, null, 'push')}
+        />
+      </Row>
+      <Row
+        icon={<ListFilter />}
+        name={t('jira.title')}
+        line={
+          jira ? t('spaceTools.connected', { account: jira.label }) : t('spaceTools.notConnected')
+        }
+      >
+        <PageButton
+          label={t(jira ? 'jira.filter.title' : 'spaceTools.setUp')}
+          onClick={() => openSettings('jira', space.id, null, null, 'push')}
         />
       </Row>
     </RowGroup>

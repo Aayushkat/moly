@@ -5,7 +5,8 @@ import type {
   TurnOrigin,
   CompactProcess,
   CompactOutcome,
-  ContinueReason
+  ContinueReason,
+  FolderAccess
 } from '../../shared/types'
 import type { UndoMergeRef } from './chat-lines'
 import { textOf } from '../../shared/content'
@@ -13,16 +14,19 @@ import type { HiggsfieldMedia } from '../../shared/higgsfield'
 import { hasChips } from '../../shared/image-chips'
 import { sessionMessages } from './session-message'
 import { toolResult } from './tool-result'
+import { groupToolFailures } from './tool-title'
 import { t, tEnglish } from './strings/t'
 
 type Part = Exclude<ThreadMessageLike['content'], string>[number]
+type ToolInput = NonNullable<Extract<Part, { type: 'tool-call' }>['args']>[string]
 type ToolItem = Extract<ChatItem, { kind: 'tool' }>
 
 export const MISSING_TOOL_RESULT = 'Claude ended the turn without returning a result for this tool.'
 
 export const STEPS_TOOL_NAME = 'moly_steps'
 
-export type ToolStep = Pick<ToolItem, 'id' | 'title' | 'startedAt' | 'completedAt'> & {
+export type ToolStep = Pick<ToolItem, 'id' | 'title' | 'startedAt' | 'completedAt' | 'toolName'> & {
+  input?: ToolInput
   status: ToolArgs['status']
   output?: string
   images?: string[]
@@ -31,10 +35,15 @@ export type ToolStep = Pick<ToolItem, 'id' | 'title' | 'startedAt' | 'completedA
 type ThoughtStep = { id: string; text: string }
 export type StepsArgs = { steps: (ToolStep | ThoughtStep)[] }
 
-export interface ToolArgs {
+export type ToolArgs = {
   title: string
   status: ToolItem['status'] | 'interrupted'
-  [key: string]: string
+  toolName?: string | null
+  input?: ToolInput
+  startedAt?: string
+  completedAt?: string
+  count?: number
+  durationMs?: number
 }
 
 type Role = ThreadMessageLike['role']
@@ -48,7 +57,11 @@ export function firstText({ content }: ThreadMessageLike): string {
 // What the rail and the chat know of a folded block from its marker.
 export interface FoldMarker {
   id: string
+  // The calendar day of an orchestrator block.
+  day?: string
   label: string
+  events: number
+  messages: number
   // How many messages follow the marker while the block is open.
   size: number
   first: string
@@ -80,6 +93,7 @@ export interface MessageMetadata {
   noticeText?: string
   stoppedTasks?: string[]
   signInAccountId?: string
+  folderNotice?: { id: string; access: FolderAccess }
   fold?: FoldMarker
   foldOpen?: boolean
 }
@@ -132,6 +146,8 @@ export function threadConverter(): (
             return {
               id: step.id,
               title: step.title,
+              toolName: step.toolName,
+              input: step.input as ToolInput,
               status,
               startedAt: step.startedAt,
               completedAt: step.completedAt,
@@ -152,7 +168,42 @@ export function threadConverter(): (
       }
       folded = []
     }
-    for (const item of items) {
+    for (let index = 0; index < items.length; index++) {
+      const item = items[index]
+      if (item.kind === 'tool' && toolStatus(item) === 'failed') {
+        flush()
+        const failures = [item]
+        let next = items[index + 1]
+        while (next?.kind === 'tool' && toolStatus(next) === 'failed') {
+          failures.push(next)
+          index++
+          next = items[index + 1]
+        }
+        const groups = groupToolFailures(
+          failures.map((tool) => ({
+            ...tool,
+            item: tool,
+            result: toolResult(tool.content, tool.output, tool.media).text
+          }))
+        )
+        for (const group of groups) {
+          const members = group.map(({ item }) => item)
+          const first = members[0]
+          const cached = blocks.get(first)
+          if (
+            cached &&
+            cached.items.length === members.length &&
+            members.every((tool, index) => tool === cached.items[index])
+          ) {
+            result.push(...cached.parts)
+          } else {
+            const parts = members.length === 1 ? cachedParts(first) : toolParts(first, members)
+            blocks.set(first, { items: members, parts })
+            result.push(...parts)
+          }
+        }
+        continue
+      }
       const foldable =
         (item.kind === 'tool' && toolStatus(item) !== 'failed') ||
         (item.kind === 'thought' && folded.length > 0)
@@ -212,15 +263,11 @@ export function threadConverter(): (
     }
     for (let i = previous.length; i < items.length; i++) {
       const item = items[i]
+      const messageId = nextMessageId(item, { seenTurns, segments })
       switch (item.kind) {
         case 'user':
           if (item.process === 'handover') compactTurns.add(item.turnId)
-          if (seenTurns.has(item.turnId)) segments.set(item.turnId, `:${item.id}`)
-          add(
-            item,
-            `${item.turnId}:user${segments.get(item.turnId) ?? ''}`,
-            item.origin === 'message' ? 'system' : 'user'
-          )
+          add(item, messageId, item.origin === 'message' ? 'system' : 'user')
           if (item.process === 'handover') {
             positions.pop()
             add(item, `${item.turnId}:agent`, 'assistant')
@@ -229,19 +276,18 @@ export function threadConverter(): (
         case 'agent':
         case 'thought':
         case 'tool':
-          add(item, `${item.turnId}:agent${segments.get(item.turnId) ?? ''}`, 'assistant')
+          add(item, messageId, 'assistant')
           break
         case 'notice':
           add(item, item.id, 'system')
           break
         case 'turn-end': {
-          const key = `${item.turnId}:agent${segments.get(item.turnId) ?? ''}`
-          if (groups.has(key) || compactTurns.has(item.turnId)) add(item, key, 'assistant')
+          if (groups.has(messageId) || compactTurns.has(item.turnId))
+            add(item, messageId, 'assistant')
           else positions.push(undefined)
           break
         }
       }
-      if (item.turnId) seenTurns.add(item.turnId)
     }
     previous = items
     const ordered = [...groups.values()]
@@ -280,7 +326,11 @@ export function threadConverter(): (
         reason: request?.kind === 'user' ? continueReason(request) : undefined,
         noticeText: head?.kind === 'notice' ? head.text : undefined,
         stoppedTasks: head?.kind === 'notice' ? head.tasks : undefined,
-        signInAccountId: head?.kind === 'notice' ? head.signInAccountId : undefined
+        signInAccountId: head?.kind === 'notice' ? head.signInAccountId : undefined,
+        folderNotice:
+          head?.kind === 'notice' && head.folderAccess
+            ? { id: head.id, access: head.folderAccess }
+            : undefined
       }
       const end = group.items.findLast((item) => item.kind === 'turn-end')
       if (group.compact && !custom.compactOutcome && end && end.stopReason !== 'end_turn')
@@ -309,13 +359,40 @@ export function threadConverter(): (
         custom.askedAbout ||
         custom.reason ||
         custom.stoppedTasks ||
-        custom.signInAccountId
+        custom.signInAccountId ||
+        custom.folderNotice
           ? { metadata: { custom: { ...custom } } }
           : {})
       }
       return group.message
     })
   }
+}
+
+interface SegmentState {
+  seenTurns: Set<string>
+  segments: Map<string, string>
+}
+
+function nextMessageId(item: ChatItem, state: SegmentState): string {
+  const { seenTurns, segments } = state
+  if (item.kind === 'user' && seenTurns.has(item.turnId)) segments.set(item.turnId, `:${item.id}`)
+  if (item.turnId) seenTurns.add(item.turnId)
+  if (item.kind === 'notice') return item.id
+  const role = item.kind === 'user' ? 'user' : 'agent'
+  return `${item.turnId}:${role}${segments.get(item.turnId) ?? ''}`
+}
+
+export function messageForItem(items: readonly ChatItem[], itemId: string): string | undefined {
+  const state: SegmentState = { seenTurns: new Set(), segments: new Map() }
+  for (const item of items) {
+    const messageId = nextMessageId(item, state)
+    if (item.id === itemId)
+      return item.kind === 'user' && item.process === 'handover'
+        ? `${item.turnId}:agent`
+        : messageId
+  }
+  return undefined
 }
 
 function partsOf(item: ChatItem): Part[] {
@@ -365,9 +442,34 @@ function partOf(block: ContentBlock): Part {
   }
 }
 
-function toolParts(item: ToolItem): Part[] {
-  const args: ToolArgs = { title: item.title, status: item.status }
-  const { text, images } = toolResult(item.content, item.output, item.media)
+function toolParts(item: ToolItem, failures?: ToolItem[]): Part[] {
+  const last = failures?.at(-1) ?? item
+  const args: ToolArgs = {
+    title: last.title,
+    status: last.status,
+    toolName: last.toolName,
+    input: last.input as ToolInput,
+    startedAt: last.startedAt,
+    completedAt: last.completedAt,
+    ...(failures
+      ? {
+          count: failures.length,
+          durationMs: failures.every(
+            (tool) =>
+              Number.isFinite(Date.parse(tool.startedAt)) &&
+              Number.isFinite(Date.parse(tool.completedAt ?? ''))
+          )
+            ? failures.reduce(
+                (sum, tool) =>
+                  sum +
+                  Math.max(0, Date.parse(tool.completedAt ?? '') - Date.parse(tool.startedAt)),
+                0
+              )
+            : undefined
+        }
+      : {})
+  }
+  const { text, images } = toolResult(last.content, last.output, last.media)
   return [
     {
       type: 'tool-call',
@@ -378,7 +480,7 @@ function toolParts(item: ToolItem): Part[] {
       isError: item.status === 'failed'
     },
     ...images.map((image): Part => ({ type: 'image', image })),
-    ...(item.media ?? []).map(mediaPart)
+    ...(last.media ?? []).map(mediaPart)
   ]
 }
 

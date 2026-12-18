@@ -1,13 +1,13 @@
 import { execFileSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import {
-  bashWord,
   commandEnv,
   shellCommand,
   wordsCommand,
   type CommandShell
 } from '../../src/main/orchestrator/command-shell'
 import { t } from '../../src/renderer/src/strings/t'
+import { bashWord } from '../../src/shared/bash-word'
 
 const bash = 'C:\\Program Files\\Git\\bin\\bash.exe'
 const mac: CommandShell = { platform: 'mac', bash: null }

@@ -201,8 +201,13 @@ test('a Higgsfield connection added once serves the spaces it is assigned to', a
       await openSpace(page, 'Default')
       await page.evaluate((id) => window.moly.sendPrompt(id, 'HIGGSFIELD_RESULTS'), sessionId)
       const transcript = page.getByRole('region', { name: t('chat.transcript') })
+      const refused = transcript.getByRole('button', {
+        name: 'generate_image · Error starting generation: Requires basic plan or higher.'
+      })
+      await expect(refused).toHaveAttribute('aria-expanded', 'false')
+      await refused.click()
       await expect(
-        transcript.getByTitle(t('higgsfield.modelUnavailable'), { exact: false })
+        transcript.getByText(t('higgsfield.modelUnavailable'), { exact: false })
       ).toBeVisible()
       const image = transcript.locator('img[src^="moly-media://"]')
       await expect(image).toBeVisible()

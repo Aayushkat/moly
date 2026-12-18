@@ -13,7 +13,7 @@ import { close, launch, openOrchestrator } from './launch'
 const GOAL = 'QUESTION_COMMIT'
 const DAY_MS = 24 * 60 * 60_000
 
-// notes-app has tests that pass, so only the question's clock can keep its task from merging.
+// notes-app has tests that pass, so its task is tested and merges on its own once that is on.
 async function seedProject(dir: string): Promise<void> {
   const repo = join(dir, 'notes-app')
   const env = fixtureGitEnv(dir)
@@ -92,7 +92,7 @@ test('a question answered on the Board reaches its task, which carries on to rea
       transcript.getByText(t('orchestrator.line.answered', { title: GOAL, answer: 'No' }))
     ).toBeVisible()
     const tasks = page.getByRole('region', { name: t('orchestrator.tasks'), exact: true })
-    await tasks.getByRole('button', { name: GOAL }).click()
+    await tasks.getByRole('button', { name: GOAL, exact: true }).click()
     await tasks.getByRole('button', { name: t('orchestrator.task.openChat') }).click()
     await expect(transcript.getByText('"question_0":"No"')).toBeVisible()
     const steps = page.getByRole('list', { name: t('orchestrator.strip.label', { title: GOAL }) })
@@ -115,14 +115,10 @@ test('a question answered on the Board reaches its task, which carries on to rea
   }
 })
 
-test('an unanswered question is decided after the set time, and its task then waits for Accept', async () => {
+test('an unanswered question is decided after the set time; its task waits for Accept, and merges once merging on its own is on', async () => {
   const launched = await launch(seedProject)
   const { app, page } = launched
   try {
-    await openOrchestrator(page)
-    await page.evaluate(() =>
-      window.moly.changeOrchestratorSettings('project', { mergeOnItsOwn: true })
-    )
     await giveGoal(page)
     await asked(page)
     await expect(card(page)).toContainText('picks “Yes, file it” at')
@@ -145,10 +141,9 @@ test('an unanswered question is decided after the set time, and its task then wa
       .poll(async () => (await engine(page)).questions[0].answer)
       .toMatchObject({ text: 'Yes, file it', by: 'timeout' })
     await expect(card(page)).toHaveCount(0)
-    await expect.poll(async () => (await engine(page)).tasks[0].step).toBe('ready')
-    // Merging on its own runs with every look for work; this one leaves the task for the author.
-    await page.evaluate(() => window.moly.changeOrchestratorSettings('project', { tasksAtOnce: 3 }))
-    expect((await engine(page)).tasks[0]).toMatchObject({ step: 'ready', status: 'idle' })
+    await expect
+      .poll(async () => (await engine(page)).tasks[0])
+      .toMatchObject({ step: 'ready', status: 'idle' })
 
     const transcript = page.getByRole('region', { name: t('chat.transcript') })
     await expect(
@@ -157,10 +152,21 @@ test('an unanswered question is decided after the set time, and its task then wa
     const row = page
       .getByRole('region', { name: t('orchestrator.tasks'), exact: true })
       .getByRole('listitem', { name: GOAL })
+    await expect(row).toContainText(
+      t('orchestrator.question.timerAnswer', { answer: 'Yes, file it' })
+    )
     await expect(row).toContainText(t('orchestrator.question.decidedLine'))
     await expect(
       row.getByRole('button', { name: t('orchestrator.accept'), exact: true })
     ).toBeVisible()
+
+    // The clock's answer does not hold a tested task back from merging on its own.
+    await page.evaluate(() =>
+      window.moly.changeOrchestratorSettings('project', { mergeOnItsOwn: true })
+    )
+    await expect
+      .poll(async () => (await engine(page)).tasks[0])
+      .toMatchObject({ step: 'merged', merge: { by: 'autopilot' } })
   } finally {
     await close(launched)
   }

@@ -7,7 +7,14 @@ import {
   type CSSProperties,
   type RefObject
 } from 'react'
-import type { About, AppState, FilesInTheWay, SessionWork, WorkChecks } from '../../shared/types'
+import type {
+  About,
+  AppState,
+  FilesInTheWay,
+  SessionWork,
+  TicketSourceSetup,
+  WorkChecks
+} from '../../shared/types'
 import { boardModel, type BoardModel } from './board-model'
 import { errorMessage } from './format'
 import { fittedWidth, placeMenu, type MenuPlacement } from './popover-placement'
@@ -174,6 +181,45 @@ export function useAbout(): About | null {
     run(window.moly.getAbout().then(setAbout))
   }, [])
   return about
+}
+
+// Checks a space's ticket source again whenever `key` changes; loading lasts until the reply for
+// the current key arrives, and a failed check keeps the last result beside its error.
+export function useSetupCheck(
+  check: (spaceId: string) => Promise<TicketSourceSetup>,
+  spaceId: string,
+  key: string
+): { setup: TicketSourceSetup | null; loading: boolean; error: string | null } {
+  const [result, setResult] = useState<{
+    key: string
+    setup: TicketSourceSetup | null
+    error: string | null
+  } | null>(null)
+  const current = `${spaceId}\n${key}`
+  useEffect(() => {
+    let active = true
+    check(spaceId).then(
+      (setup) => {
+        if (active) setResult({ key: current, setup, error: null })
+      },
+      (failure: unknown) => {
+        if (active)
+          setResult((last) => ({
+            key: current,
+            setup: last?.setup ?? null,
+            error: errorMessage(failure)
+          }))
+      }
+    )
+    return () => {
+      active = false
+    }
+  }, [check, spaceId, current])
+  return {
+    setup: result?.setup ?? null,
+    loading: result?.key !== current,
+    error: result?.key === current ? result.error : null
+  }
 }
 
 export const COPY_FEEDBACK_MS = 1500

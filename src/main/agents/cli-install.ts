@@ -32,6 +32,7 @@ interface InstallerRun {
 interface RunningInstaller {
   child: ChildProcess
   startedAt: number
+  closed: Promise<void>
 }
 
 // Runs a vendor's installer, at most one per agent, then re-reads that CLI. Its progress and result reach
@@ -59,7 +60,10 @@ export class CliInstallService {
   async dispose(): Promise<void> {
     this.disposed = true
     await Promise.all(
-      [...this.children].map(({ child, startedAt }) => stopProcessTree(child, startedAt))
+      [...this.children].map(async ({ child, startedAt, closed }) => {
+        await stopProcessTree(child, startedAt)
+        await closed
+      })
     )
   }
 
@@ -97,7 +101,8 @@ export class CliInstallService {
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true
     })
-    const running = { child, startedAt: Date.now() }
+    const closed = new Promise<void>((resolve) => child.once('close', () => resolve()))
+    const running = { child, startedAt: Date.now(), closed }
     this.children.add(running)
     const output = new OutputTail(INSTALL_OUTPUT_LIMIT_BYTES)
     const stderr = new OutputTail(STDERR_LIMIT_BYTES)
@@ -121,6 +126,7 @@ export class CliInstallService {
     const timedOut = { reason: t('cliInstall.timedOut') }
     try {
       await stopProcessTree(child, running.startedAt)
+      await closed
     } catch (error) {
       // Still held in `children`, so quitting tries to stop it again.
       return { end: timedOut, output: `${output.text()}\n${messageOf(error)}`, stderr: '' }

@@ -19,34 +19,51 @@ it.each([small, mid, large])(
   async (machine) => {
     const p = new MachineProbe({
       load: () => machine.cores / 2,
+      busyCores: () => machine.cores / 4,
       memoryUsedPct: async () => 50,
       sampled: () => {}
     })
     expect(p.reading()).toBeNull()
     p.start()
     await vi.advanceTimersByTimeAsync(0)
-    expect(p.reading()).toEqual({ load: machine.cores / 2, memoryUsedPct: 50 })
+    expect(p.reading()).toEqual({
+      load: machine.cores / 2,
+      busyCores: machine.cores / 4,
+      memoryUsedPct: 50
+    })
     p.dispose()
   }
 )
 
 it('keeps sampling load and memory, and reports unknown memory as null', async () => {
   let load = 3
+  let busy = 1
   const sampled = vi.fn()
-  const p = new MachineProbe({ load: () => load, memoryUsedPct: async () => null, sampled })
+  const p = new MachineProbe({
+    load: () => load,
+    busyCores: () => busy,
+    memoryUsedPct: async () => null,
+    sampled
+  })
   p.start()
   await vi.advanceTimersByTimeAsync(0)
   load = 8
+  busy = 2
   await vi.advanceTimersByTimeAsync(MACHINE_SAMPLE_MS)
-  expect(p.reading()).toEqual({ load: 8, memoryUsedPct: null })
-  expect(sampled).toHaveBeenLastCalledWith({ load: 8, memoryUsedPct: null })
+  expect(p.reading()).toEqual({ load: 8, busyCores: 2, memoryUsedPct: null })
+  expect(sampled).toHaveBeenLastCalledWith({ load: 8, busyCores: 2, memoryUsedPct: null })
   p.dispose()
 })
 
 it('does not start a second sample while one is still reading memory', async () => {
   let release: (pct: number) => void = () => {}
   const memoryUsedPct = vi.fn(() => new Promise<number>((resolve) => (release = resolve)))
-  const p = new MachineProbe({ load: () => 1, memoryUsedPct, sampled: () => {} })
+  const p = new MachineProbe({
+    load: () => 1,
+    busyCores: () => 0,
+    memoryUsedPct,
+    sampled: () => {}
+  })
   p.start()
   await vi.advanceTimersByTimeAsync(MACHINE_SAMPLE_MS * 3)
   expect(memoryUsedPct).toHaveBeenCalledTimes(1)
@@ -58,7 +75,12 @@ it('does not start a second sample while one is still reading memory', async () 
 
 it('stops sampling and leaves no timer after dispose', async () => {
   const load = vi.fn(() => 1)
-  const p = new MachineProbe({ load, memoryUsedPct: async () => 50, sampled: () => {} })
+  const p = new MachineProbe({
+    load,
+    busyCores: () => 0,
+    memoryUsedPct: async () => 50,
+    sampled: () => {}
+  })
   p.start()
   await vi.advanceTimersByTimeAsync(0)
   p.dispose()
@@ -80,12 +102,12 @@ function cpus(idle: number, user: number): CpuInfo[] {
   ]
 }
 
-it('reads the Windows load from CPU times, at most once a second', () => {
+it('reads the busy cores from CPU times, at most once a second', () => {
   vi.stubEnv('MOLY_LOAD', undefined)
   let at = 0
   const read = vi.fn(() => cpus(0, 0))
   const load = cpuLoad(read, () => at)
-  expect(load()).toBe(0)
+  expect(load()).toBe(2)
   at = 5000
   read.mockReturnValue(cpus(100, 300))
   expect(load()).toBe(1.5)

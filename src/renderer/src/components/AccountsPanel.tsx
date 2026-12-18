@@ -22,7 +22,7 @@ import { useNow } from '../hooks'
 import { isUnmeteredGrok, needsAccountSignIn } from '../account-health'
 import { cadenceText, lastReadText } from '../account-limits'
 import { clockTime, errorMessage } from '../format'
-import { t } from '../strings/t'
+import { t, type StringKey } from '../strings/t'
 import { UsageRing } from './UsageRing'
 import { ringPercent, snapshotOf, withoutElapsed } from '../limits'
 import { startsWindow } from '../../../shared/limit-windows'
@@ -32,7 +32,9 @@ import { CliInstallThen } from './CliInstallControl'
 import { HiggsfieldAccounts } from './HiggsfieldAccounts'
 import { LimitsTable } from './LimitsTable'
 
-type PanelKind = AccountKind | 'linear'
+// Accounts added by pasting credentials that Moly checks, instead of a sign-in.
+type KeyedKind = 'linear' | 'jira'
+type PanelKind = AccountKind | KeyedKind
 
 interface AccountRow {
   id: string
@@ -42,12 +44,56 @@ interface AccountRow {
   startWindow?: boolean
 }
 
+interface KeyField {
+  name: string
+  label: StringKey
+  type: 'url' | 'email' | 'password'
+}
+
+interface KeyedConfig {
+  title: StringKey
+  removeConfirm: StringKey
+  fields: KeyField[]
+  rows: (state: AppState) => AccountRow[]
+  add: (values: Record<string, string>) => Promise<AppState>
+  remove: (id: string) => Promise<AppState>
+}
+
+const KEYED: Record<KeyedKind, KeyedConfig> = {
+  linear: {
+    title: 'linear.title',
+    removeConfirm: 'linear.accounts.removeConfirm',
+    fields: [{ name: 'key', label: 'linear.key.label', type: 'password' }],
+    rows: (state) =>
+      state.linearAccounts.map(({ id, label, email }) => ({ id, title: label, email, folder: '' })),
+    add: ({ key }) => window.moly.addLinearAccount(key),
+    remove: (id) => window.moly.removeLinearAccount(id)
+  },
+  jira: {
+    title: 'jira.title',
+    removeConfirm: 'jira.accounts.removeConfirm',
+    fields: [
+      { name: 'site', label: 'jira.accounts.site', type: 'url' },
+      { name: 'email', label: 'jira.accounts.email', type: 'email' },
+      { name: 'token', label: 'jira.accounts.token', type: 'password' }
+    ],
+    rows: (state) =>
+      state.jiraAccounts.map(({ id, label, email }) => ({ id, title: label, email, folder: '' })),
+    add: ({ site, email, token }) => window.moly.addJiraAccount(site, email, token),
+    remove: (id) => window.moly.removeJiraAccount(id)
+  }
+}
+
+function isKeyed(kind: PanelKind): kind is KeyedKind {
+  return kind === 'linear' || kind === 'jira'
+}
+
 interface HealthView {
   glyph: GlyphState
   label: string
 }
 
-const KINDS: PanelKind[] = ['claude', 'codex', 'grok', 'github', 'linear']
+const KINDS: PanelKind[] = ['claude', 'codex', 'grok', 'github', 'linear', 'jira']
 
 function healthView(state: AccountHealth['state']): HealthView {
   switch (state) {
@@ -63,13 +109,7 @@ function healthView(state: AccountHealth['state']): HealthView {
 }
 
 function rowsOf(state: AppState, kind: PanelKind): AccountRow[] {
-  if (kind === 'linear')
-    return state.linearAccounts.map(({ id, label, email }) => ({
-      id,
-      title: label,
-      email,
-      folder: ''
-    }))
+  if (isKeyed(kind)) return KEYED[kind].rows(state)
   if (kind === 'github') {
     return state.githubAccounts.map(({ id, login, ghConfigDir }) => ({
       id,
@@ -90,7 +130,7 @@ function rowsOf(state: AppState, kind: PanelKind): AccountRow[] {
 }
 
 function kindTitle(kind: PanelKind): string {
-  if (kind === 'linear') return t('linear.title')
+  if (isKeyed(kind)) return t(KEYED[kind].title)
   return kind === 'github' ? t('accounts.github') : t(`vendor.${kind}`)
 }
 
@@ -115,7 +155,8 @@ function AccountItem({
   const [name, setName] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const vendor = kind === 'github' || kind === 'linear' ? null : kind
+  const keyed = isKeyed(kind)
+  const vendor = kind === 'github' || keyed ? null : kind
   const rename = async (): Promise<void> => {
     if (name === null || vendor === null) return
     setSaving(true)
@@ -129,13 +170,12 @@ function AccountItem({
       setSaving(false)
     }
   }
-  const linear = kind === 'linear'
   const view: HealthView = signingIn
     ? { glyph: 'running', label: t('accounts.signingIn') }
     : health
       ? healthView(health.state)
       : { glyph: 'idle', label: t('accounts.checking') }
-  const needsSignIn = kind !== 'linear' && needsAccountSignIn(health)
+  const needsSignIn = !keyed && needsAccountSignIn(health)
   const metered = kind === 'claude' || kind === 'codex'
   const lastRead =
     metered && !signingIn && health?.state === 'ok' ? lastReadText(snapshot, now) : null
@@ -229,16 +269,14 @@ function AccountItem({
         )}
         {confirming && (
           <div className="mt-1 grid gap-0.5 text-xs text-muted">
-            <p>
-              {t(kind === 'linear' ? 'linear.accounts.removeConfirm' : 'accounts.removeConfirm')}
-            </p>
+            <p>{t(isKeyed(kind) ? KEYED[kind].removeConfirm : 'accounts.removeConfirm')}</p>
             <p className="num truncate text-[11px]" title={row.folder}>
               {row.folder}
             </p>
           </div>
         )}
       </div>
-      {linear ? (
+      {keyed ? (
         <span />
       ) : (
         <StatusCell view={view} detail={signingIn ? null : (health?.detail ?? null)}>
@@ -264,9 +302,7 @@ function AccountItem({
             title={removeReason}
             onClick={() =>
               run(
-                kind === 'linear'
-                  ? window.moly.removeLinearAccount(row.id)
-                  : window.moly.removeAccount(kind, row.id)
+                isKeyed(kind) ? KEYED[kind].remove(row.id) : window.moly.removeAccount(kind, row.id)
               )
             }
           >
@@ -477,42 +513,7 @@ function AccountGroup({
   login: AccountLogin | null
   focusedAccountId: string | null
 }): React.JSX.Element {
-  const linear = kind === 'linear'
-  const inputProps = linear
-    ? {
-        type: 'password',
-        autoComplete: 'new-password',
-        maxLength: 1024,
-        'aria-label': t('linear.key.label'),
-        placeholder: t('linear.key.label')
-      }
-    : {
-        type: 'text',
-        maxLength: ACCOUNT_NAME_MAX_CHARS,
-        'aria-label': t('accounts.labelPlaceholder'),
-        placeholder: t('accounts.labelPlaceholder')
-      }
   const [label, setLabel] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const add = async (): Promise<void> => {
-    if (kind !== 'linear') {
-      startAccountLogin(kind, { label: label.trim() || undefined })
-      setLabel('')
-      return
-    }
-    setSaving(true)
-    setError(null)
-    const key = label
-    setLabel('')
-    try {
-      await window.moly.addLinearAccount(key)
-    } catch (failure) {
-      setError(errorMessage(failure))
-    } finally {
-      setSaving(false)
-    }
-  }
   const rows = rowsOf(state, kind)
   const defaultLogin = DEFAULT_LOGIN_VENDORS.find((vendor) => vendor === kind) ?? null
   const title = kindTitle(kind)
@@ -537,19 +538,87 @@ function AccountGroup({
           ))}
         </ul>
       )}
-      <div className="flex items-center gap-2">
-        {kind !== 'github' && (
+      {isKeyed(kind) ? (
+        <KeyedAccountForm kind={kind} busy={busy} />
+      ) : (
+        <div className="flex items-center gap-2">
+          {kind !== 'github' && (
+            <input
+              className="input h-6 max-w-[220px]"
+              type="text"
+              maxLength={ACCOUNT_NAME_MAX_CHARS}
+              aria-label={t('accounts.labelPlaceholder')}
+              placeholder={t('accounts.labelPlaceholder')}
+              value={label}
+              onChange={(event) => setLabel(event.target.value)}
+            />
+          )}
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            onClick={() => {
+              startAccountLogin(kind, { label: label.trim() || undefined })
+              setLabel('')
+            }}
+          >
+            <Plus />
+            {t('accounts.add')}
+          </button>
+        </div>
+      )}
+      {login && !isKeyed(kind) && (
+        <LoginNotice key={loginNoticeKey(login)} login={login} kind={kind} />
+      )}
+    </section>
+  )
+}
+
+// Secrets are cleared once sent, whatever Moly answers; the other fields stay for a retry.
+function KeyedAccountForm({ kind, busy }: { kind: KeyedKind; busy: boolean }): React.JSX.Element {
+  const { fields, add: send } = KEYED[kind]
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(fields.map(({ name }) => [name, '']))
+  )
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const add = async (): Promise<void> => {
+    setSaving(true)
+    setError(null)
+    const sent = values
+    setValues(
+      Object.fromEntries(
+        fields.map(({ name, type }) => [name, type === 'password' ? '' : sent[name]])
+      )
+    )
+    try {
+      await send(sent)
+    } catch (failure) {
+      setError(errorMessage(failure))
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        {fields.map((field) => (
           <input
+            key={field.label}
             className="input h-6 max-w-[220px]"
-            {...inputProps}
-            value={label}
-            onChange={(event) => setLabel(event.target.value)}
+            type={field.type}
+            autoComplete={field.type === 'password' ? 'new-password' : 'off'}
+            maxLength={1024}
+            aria-label={t(field.label)}
+            placeholder={t(field.label)}
+            value={values[field.name]}
+            onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
           />
-        )}
+        ))}
         <button
           type="button"
           className="btn"
-          disabled={busy || saving || (linear && !label.trim())}
+          disabled={busy || saving || Object.values(values).some((value) => !value.trim())}
           onClick={() => void add()}
         >
           <Plus />
@@ -561,10 +630,7 @@ function AccountGroup({
           {error}
         </p>
       )}
-      {login && kind !== 'linear' && (
-        <LoginNotice key={loginNoticeKey(login)} login={login} kind={kind} />
-      )}
-    </section>
+    </>
   )
 }
 

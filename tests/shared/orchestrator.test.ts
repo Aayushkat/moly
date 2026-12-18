@@ -2,7 +2,6 @@ import { CODEX_RUN, OPUS_RUN, SONNET_RUN } from '../../src/shared/orchestrator/b
 import { describe, expect, it } from 'vitest'
 import { reduceOrchestrator } from '../../src/shared/orchestrator/reducer'
 import {
-  fileClash,
   freeSlots,
   heldBy,
   roomOnThisMac,
@@ -87,6 +86,7 @@ describe('a new orchestrator', () => {
       goalLimitUsd: null,
       dayLimitUsd: null,
       showCost: false,
+      whoReviews: { agent: 'claude', model: null, effort: null },
       whoBuilds: {
         levels: [
           { ...CODEX_RUN, upTo: 4 },
@@ -261,7 +261,7 @@ describe('reduceOrchestrator', () => {
       planned('g1', task('a')),
       started('a'),
       putAside('a'),
-      { type: 'task-stuck', at, taskId: 'a' },
+      { type: 'task-stuck', kind: 'other', at, taskId: 'a' },
       { type: 'task-found-lost', at, taskId: 'a', missing: 'branch' }
     )
     expect(state.tasks[0]).toMatchObject({ status: 'put-aside', putAside: 'author' })
@@ -707,118 +707,19 @@ describe('tasksToStart', () => {
     expect(tasksToStart(state, Infinity, 3, [{ limit: 'day' }])).toEqual([])
   })
 
-  describe('tasks that change the same files', () => {
-    const files = (id: string, list: string[]): PlannedTask => ({ ...task(id), files: list })
-
-    it('keeps a task off while an unmerged task shares a file, written however', () => {
-      const state = apply(
-        newOrchestrator('p', []),
-        goal('g1'),
-        planned('g1', files('a', ['src/a.ts']), files('b', ['./src//a.ts']), files('c', ['x.ts'])),
-        started('a')
+  it('starts tasks sharing a code file, written differently, together and while one is building', () => {
+    const state = apply(
+      newOrchestrator('p', []),
+      goal('g1'),
+      planned(
+        'g1',
+        { ...task('a'), files: ['src/main/index.ts'] },
+        { ...task('b'), files: ['./src//main/index.ts'] }
       )
-      expect(ids(state)).toEqual(['c'])
-    })
-
-    it('skips the later of two clashing picks and lets tasks without files run', () => {
-      const state = apply(
-        newOrchestrator('p', []),
-        goal('g1'),
-        planned('g1', files('a', ['a.ts']), files('b', ['a.ts']), task('c'), files('d', ['d.ts']))
-      )
-      expect(ids(state)).toEqual(['a', 'c', 'd'])
-      expect(ids(state, 2)).toEqual(['a', 'c'])
-    })
-
-    it('reads backslashes and ./ the same, and keeps ../ apart', () => {
-      const state = apply(
-        newOrchestrator('p', []),
-        goal('g1'),
-        planned(
-          'g1',
-          files('a', ['src\\a.ts', '../a.ts']),
-          files('b', ['./src/a.ts']),
-          files('c', ['a.ts'])
-        ),
-        started('a')
-      )
-      expect(ids(state)).toEqual(['c'])
-    })
-
-    it('does not hold the files of a task put aside before it started, but of a stuck builder', () => {
-      const state = apply(
-        newOrchestrator('p', []),
-        goal('g1'),
-        planned('g1', files('a', ['a.ts']), files('b', ['a.ts'])),
-        putAside('a')
-      )
-      expect(ids(state)).toEqual(['b'])
-      const building = apply(
-        newOrchestrator('p', []),
-        goal('g1'),
-        planned('g1', files('a', ['a.ts']), files('b', ['a.ts'])),
-        started('a'),
-        putAside('a')
-      )
-      expect(ids(building)).toEqual([])
-    })
-
-    it('holds the files until the first task is merged', () => {
-      const base = apply(
-        newOrchestrator('p', []),
-        goal('g1'),
-        planned('g1', files('a', ['a.ts']), files('b', ['a.ts'])),
-        started('a'),
-        reached('a', 'checking'),
-        reached('a', 'ready')
-      )
-      expect(ids(base)).toEqual([])
-      expect(ids(apply(base, reached('a', 'merged')))).toEqual(['b'])
-    })
-
-    it('lets tasks that share only the UI strings file start together', () => {
-      const state = apply(
-        newOrchestrator('p', []),
-        goal('g1'),
-        planned(
-          'g1',
-          files('a', ['src/renderer/src/strings/en.ts', 'src/a.ts']),
-          files('b', ['src/renderer/src/strings/en.ts', 'src/b.ts'])
-        )
-      )
-      expect(ids(state)).toEqual(['a', 'b'])
-    })
-
-    it('ignores translation files under a nested locales folder or ending in .po', () => {
-      const state = apply(
-        newOrchestrator('p', []),
-        goal('g1'),
-        planned(
-          'g1',
-          files('a', ['web/public/Locales/de/app.json', 'po/uk.po']),
-          files('b', ['./web/public/Locales/de/app.json', 'po\\uk.po'])
-        ),
-        started('a')
-      )
-      expect(ids(state)).toEqual(['b'])
-    })
-
-    it('still holds a task back over a shared code file, and names the files that clash', () => {
-      const shared = ['src/main/orchestrator/work.ts', 'src/renderer/src/strings/en.ts', 'src/z.ts']
-      const state = apply(
-        newOrchestrator('p', []),
-        goal('g1'),
-        planned('g1', files('a', shared), files('b', [...shared].reverse())),
-        started('a')
-      )
-      expect(ids(state)).toEqual([])
-      const waiting = state.tasks.find(({ id }) => id === 'b')
-      expect(waiting && fileClash(state, waiting)).toMatchObject({
-        owner: { id: 'a' },
-        files: ['src/main/orchestrator/work.ts', 'src/z.ts']
-      })
-      expect(ids(apply(state, reached('a', 'merged')))).toEqual(['b'])
-    })
+    )
+    expect(ids(state)).toEqual(['a', 'b'])
+    expect(ids(state, 1)).toEqual(['a'])
+    expect(ids(apply(state, started('a')))).toEqual(['b'])
   })
 
   it('puts the tasks of an urgent goal first', () => {
@@ -900,7 +801,7 @@ describe('tasksToStart', () => {
       planned('g1', task('a'), task('b')),
       { type: 'settings-changed', at, settings: { tasksAtOnce: 1 } },
       started('a'),
-      { type: 'task-stuck', at, taskId: 'a' }
+      { type: 'task-stuck', kind: 'other', at, taskId: 'a' }
     )
     expect(ids(state)).toEqual(['b'])
   })
@@ -947,7 +848,12 @@ describe('roomOnThisMac', () => {
         ...taskIds.map(started)
       )
     const first = building('p1', 'a', 'b')
-    const second = apply(building('p2', 'c', 'd', 'e'), { type: 'task-stuck', at, taskId: 'e' })
+    const second = apply(building('p2', 'c', 'd', 'e'), {
+      type: 'task-stuck',
+      kind: 'other',
+      at,
+      taskId: 'e'
+    })
     expect(roomOnThisMac(6, [first, second])).toBe(2)
     expect(roomOnThisMac(4, [first, second])).toBe(0)
     expect(ids(apply(newOrchestrator('p3', []), goal('g'), planned('g', task('x'))), 0)).toEqual([])
@@ -997,15 +903,18 @@ describe('heldBy', () => {
       started('a')
     )
     expect(heldBy(waitsOnA, 0, 'memory', [], 3)).toBeNull()
+  })
+
+  it('names the slot limit for tasks sharing a file', () => {
     const sameFile: PlannedTask[] = ['a', 'b'].map((id) => ({ ...task(id), files: ['src/x.ts'] }))
-    const waitsForFiles = apply(
+    const sharesFiles = apply(
       newOrchestrator('p', []),
       goal('g1'),
       planned('g1', ...sameFile),
       { type: 'settings-changed', at, settings: { tasksAtOnce: 1 } },
       started('a')
     )
-    expect(heldBy(waitsForFiles, 0, 'memory', [], 3)).toBeNull()
+    expect(heldBy(sharesFiles, 0, 'memory', [], 3)).toBe('tasksAtOnce')
   })
 })
 
@@ -1041,7 +950,8 @@ describe('checking rounds', () => {
     expect(state.tasks[0]).toMatchObject({
       step: 'checking',
       status: 'stuck',
-      check: { phase: 'tests', failedRounds: 3 }
+      check: { phase: 'tests', failedRounds: 3 },
+      stop: { kind: 'tests-failed', at }
     })
   })
 
@@ -1060,13 +970,14 @@ describe('checking rounds', () => {
   })
 
   it('carries a stuck task on at its step, and a stuck one that never started back to the queue', () => {
-    const stuck = apply(checking(), { type: 'task-stuck', at, taskId: 'a' })
+    const stuck = apply(checking(), { type: 'task-stuck', kind: 'other', at, taskId: 'a' })
     expect(apply(stuck, { type: 'task-retried', at, taskId: 'a' }).tasks[0]).toMatchObject({
       status: 'running',
       check: { phase: 'tests', extraRounds: 0 }
     })
     const unstarted = apply(newOrchestrator('p', []), goal('g1'), planned('g1', task('a')), {
       type: 'task-stuck',
+      kind: 'other',
       at,
       taskId: 'a'
     })
@@ -1078,16 +989,101 @@ describe('checking rounds', () => {
 
   it('keeps why a task is stuck only while it is stuck', () => {
     const reason = 'Grok could not start: grok not found on PATH'
-    const stuck = apply(checking(), { type: 'task-stuck', at, taskId: 'a', reason })
+    const stuck = apply(checking(), { type: 'task-stuck', kind: 'other', at, taskId: 'a', reason })
     expect(stuck.tasks[0]).toMatchObject({ status: 'stuck', stuckReason: reason })
     const left = [
       apply(stuck, { type: 'task-retried', at, taskId: 'a' }),
       apply(stuck, putAside('a')),
       apply(stuck, putAside('a'), resumed('a')),
-      apply(stuck, { type: 'task-stuck', at, taskId: 'a' }),
+      apply(stuck, { type: 'task-stuck', kind: 'other', at, taskId: 'a' }),
       apply(stuck, { type: 'task-found-lost', at, taskId: 'a', missing: 'branch' })
     ]
     for (const state of left) expect(state.tasks[0].stuckReason).toBeUndefined()
+  })
+
+  it('keeps what kind of stop a task is stuck on, and when, only while it is stuck', () => {
+    const later = '2026-12-10T10:00:00.000Z'
+    const stuck = apply(checking(), { type: 'task-stuck', kind: 'limit', at: later, taskId: 'a' })
+    expect(stuck.tasks[0].stop).toEqual({ kind: 'limit', at: later })
+    const lost = apply(stuck, { type: 'task-found-lost', at, taskId: 'a', missing: 'branch' })
+    expect(lost.tasks[0].stop).toEqual({ kind: 'other', at })
+    const left = [
+      apply(stuck, { type: 'task-retried', at, taskId: 'a' }),
+      apply(stuck, putAside('a')),
+      apply(stuck, putAside('a'), resumed('a'))
+    ]
+    for (const state of left) expect(state.tasks[0].stop).toBeUndefined()
+  })
+
+  describe('automatic tries', () => {
+    const stuckOnTests = (): OrchestratorState =>
+      apply(checking(), failed, failed, failed, {
+        type: 'task-stop-noted',
+        at,
+        taskId: 'a',
+        main: 'abc123'
+      })
+    const auto = (cause: 'main-moved' | 'cleared', fromMain?: 'clean' | 'conflict') =>
+      ({ type: 'task-auto-retried', at, taskId: 'a', cause, fromMain }) as const
+    const author: OrchestratorEvent = { type: 'task-retried', at, taskId: 'a', byAuthor: true }
+
+    it('notes main on the stop of a stuck task only', () => {
+      expect(stuckOnTests().tasks[0].stop).toEqual({ kind: 'tests-failed', at, main: 'abc123' })
+      expect(() =>
+        apply(checking(), { type: 'task-stop-noted', at, taskId: 'a', main: 'abc123' })
+      ).toThrow(t('errors.orchestrator.noStopToNote', { title: 'a' }))
+    })
+
+    it('counts a try, keeps its cause, and carries the task on with one more round', () => {
+      const state = apply(stuckOnTests(), auto('main-moved', 'clean'))
+      expect(state.tasks[0]).toMatchObject({
+        status: 'running',
+        autoTries: 1,
+        lastAutoTry: { cause: 'main-moved', at },
+        check: { phase: 'fixing', fixingTests: true, extraRounds: 1 }
+      })
+    })
+
+    it('sends a conflict with main to the builder without the failed tests', () => {
+      const state = apply(stuckOnTests(), auto('main-moved', 'conflict'))
+      expect(state.tasks[0].check).toMatchObject({ phase: 'fixing', extraRounds: 1 })
+      expect(state.tasks[0].check?.fixingTests).toBeUndefined()
+    })
+
+    it('refuses a try after two, for a task that is not stuck, and a conflict with no checks', () => {
+      let state = apply(stuckOnTests(), auto('main-moved'), failed, failed)
+      state = apply(state, { type: 'task-checking', at, taskId: 'a', phase: 'tests' }, failed)
+      state = apply(state, auto('cleared'), failed)
+      expect(state.tasks[0]).toMatchObject({ status: 'stuck', autoTries: 2 })
+      expect(() => apply(state, auto('cleared'))).toThrow(
+        t('errors.orchestrator.autoTriesUsed', { title: 'a' })
+      )
+      expect(() => apply(checking(), auto('cleared'))).toThrow(
+        t('errors.orchestrator.notStuck', { title: 'a' })
+      )
+      const unchecked = apply(newOrchestrator('p', []), goal('g1'), planned('g1', task('a')), {
+        type: 'task-stuck',
+        kind: 'other',
+        at,
+        taskId: 'a'
+      })
+      expect(() => apply(unchecked, auto('main-moved', 'conflict'))).toThrow(
+        t('errors.orchestrator.noCheckForConflict', { title: 'a' })
+      )
+      expect(apply(unchecked, auto('main-moved', 'clean')).tasks[0].autoTries).toBe(1)
+    })
+
+    it("resets the count on the author's Try once more, not on any other retry", () => {
+      const tried = apply(stuckOnTests(), auto('main-moved'))
+      const stuckAgain = apply(tried, failed, failed, failed)
+      expect(apply(stuckAgain, { type: 'task-retried', at, taskId: 'a' }).tasks[0]).toMatchObject({
+        autoTries: 1,
+        lastAutoTry: { cause: 'main-moved', at }
+      })
+      const reset = apply(stuckAgain, author).tasks[0]
+      expect(reset.autoTries).toBeUndefined()
+      expect(reset.lastAutoTry).toBeUndefined()
+    })
   })
 
   it('refuses a failed round of a task that is not checking', () => {

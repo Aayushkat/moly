@@ -15,6 +15,7 @@ import { sessionOf, taskOf } from '../fixtures/session'
 const api = {
   readLocalMerge: vi.fn(async (): Promise<Bar> => ({ kind: 'none' })),
   mergeIntoLocal: vi.fn(async () => {}),
+  hideLocalMerge: vi.fn(async () => {}),
   undoLocalMerge: vi.fn(async () => {}),
   notNowLocalMerge: vi.fn(async () => {}),
   giveLocalMergeToOrchestrator: vi.fn(async () => {}),
@@ -69,9 +70,9 @@ it('asks with the count of commits not in the folder and wires each choice', asy
     'Not now'
   ])
   await click(button(container, 'Merge into local folder'))
-  expect(api.mergeIntoLocal).toHaveBeenLastCalledWith('t', false)
+  expect(api.mergeIntoLocal).toHaveBeenLastCalledWith('s', false)
   await click(button(container, 'Always merge'))
-  expect(api.mergeIntoLocal).toHaveBeenLastCalledWith('t', true)
+  expect(api.mergeIntoLocal).toHaveBeenLastCalledWith('s', true)
   await click(button(container, 'Give to orchestrator'))
   await click(button(container, t('orchestrator.handOver.dialog.confirmSession')))
   expect(api.giveLocalMergeToOrchestrator).toHaveBeenCalledWith('s', 'session')
@@ -138,6 +139,50 @@ it('after a merge offers Undo and Open folder under a check', async () => {
   expect(api.openProjectFolder).toHaveBeenCalledWith('p')
 })
 
+it('hides the merged bar through the task action and rereads the hidden record', async () => {
+  const before = stateOf(
+    {},
+    {
+      localMerge: { merge: { before: 'a', commit: 'b', tip: 'c', sessionId: 's' } }
+    }
+  )
+  const view = await shown({ kind: 'merged' }, before)
+  const hide = view.container.querySelector<HTMLButtonElement>(
+    `button[aria-label="${t('localMerge.bar.hide')}"]`
+  )
+  expect(hide?.title).toBe(t('localMerge.bar.hide'))
+  if (!hide) throw new Error('Hide button is missing')
+  await click(hide)
+  expect(api.hideLocalMerge).toHaveBeenCalledExactlyOnceWith('t')
+  const after = stateOf(
+    {},
+    {
+      localMerge: { merge: { before: 'a', commit: 'b', tip: 'c', sessionId: 's', hidden: true } }
+    }
+  )
+  api.readLocalMerge.mockResolvedValue({ kind: 'none' })
+  view.rerender(
+    createElement(LocalMergeBar, {
+      state: after,
+      session: after.sessions[0],
+      task: after.tasks[0]
+    })
+  )
+  await flush()
+  expect(view.container.textContent).toBe('')
+})
+
+it.each<Bar>([
+  { kind: 'ask', ahead: 1, orchestrator: false },
+  { kind: 'in-folder' },
+  { kind: 'unsaved', files: [] },
+  { kind: 'clash', files: [], orchestrator: false },
+  { kind: 'given', place: 1 }
+])('does not offer Hide on the $kind bar', async (bar) => {
+  const { container } = await shown(bar)
+  expect(container.querySelector(`button[aria-label="${t('localMerge.bar.hide')}"]`)).toBeNull()
+})
+
 it('says the work is in the folder already under a check and opens the folder', async () => {
   const { container } = await shown({ kind: 'in-folder' })
   expect(container.textContent).toContain(t('localMerge.bar.inFolder'))
@@ -157,7 +202,7 @@ it('lists the unsaved files under a triangle and tries again', async () => {
     'README.md'
   ])
   await click(button(container, 'Try again'))
-  expect(api.mergeIntoLocal).toHaveBeenCalledWith('t', false)
+  expect(api.mergeIntoLocal).toHaveBeenCalledWith('s', false)
   await click(button(container, 'Save as patch'))
   expect(api.saveLocalMergePatch).toHaveBeenCalledWith('t')
 })
@@ -170,7 +215,7 @@ it('names the clashing files; asks the session to fix them, tries again, gives o
   await click(button(container, 'Ask the session to fix it'))
   expect(api.askSessionToFix).toHaveBeenCalledWith('s')
   await click(button(container, 'Try again'))
-  expect(api.mergeIntoLocal).toHaveBeenCalledWith('t', false)
+  expect(api.mergeIntoLocal).toHaveBeenCalledWith('s', false)
   await click(button(container, 'Give to orchestrator'))
   await click(button(container, t('common.cancel')))
   expect(api.giveLocalMergeToOrchestrator).not.toHaveBeenCalled()

@@ -6,7 +6,7 @@ import { hashSkillFolder } from '../src/main/skills/content-hash'
 import { writeLibraryIndex } from '../src/main/skills/library-index'
 import { addProject } from '../src/main/spaces'
 import { defaultState } from '../src/main/store'
-import { t } from '../src/renderer/src/strings/t'
+import { plural, t } from '../src/renderer/src/strings/t'
 import { newOrchestrator, type OrchestratorState } from '../src/shared/orchestrator/state'
 import type { AppState, Project } from '../src/shared/types'
 import { makeClaudeBase, makeCodexBase } from '../tests/fixtures/config-fixtures'
@@ -104,7 +104,12 @@ export async function startFlowSession(page: Page): Promise<void> {
     .getByRole('button', { name: t('sidebar.addTask', { project: 'notes-app' }), exact: true })
     .click()
   const dialog = page.getByRole('dialog', { name: t('newTask.title') })
-  await expect(dialog).toContainText('alpha → beta → fixes')
+  await expect(
+    dialog.getByRole('button', { name: t('skillFlows.forSession'), exact: true })
+  ).toContainText('Build flow')
+  await expect(dialog).toContainText(
+    plural('newTask.presetOff', 2, { skills: 'alpha, beta', space: t('config.baseLabel') })
+  )
   await dialog.getByLabel(t('newTask.titleLabel')).fill('Flow session')
   await dialog.getByRole('button', { name: t('newTask.create') }).click()
   await expect

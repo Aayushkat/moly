@@ -31,4 +31,27 @@ export interface PullRequestsView {
   openers: Record<string, string>
 }
 
+export interface PullsSnapshot {
+  view: PullRequestsView
+  // Projects whose pull requests were read at least once since Moly started.
+  read: ReadonlySet<string>
+}
+
 export const NO_PULL_REQUESTS: PullRequestsView = { repositories: {}, openers: {} }
+
+export type WorktreePull =
+  | { kind: 'open'; pull: PullRequest; viewer: string }
+  | { kind: 'failed'; problem: PullProblem; detail: string | null }
+
+// Null while the repository was never read or has no GitHub remote.
+export function worktreePull(
+  view: PullRequestsView,
+  projectId: string,
+  branch: string
+): WorktreePull | null {
+  const repository = view.repositories[projectId]
+  if (!repository) return null
+  if (repository.kind === 'failed') return repository
+  const pull = repository.pulls.find((candidate) => candidate.branch === branch)
+  return pull ? { kind: 'open', pull, viewer: repository.viewer } : null
+}

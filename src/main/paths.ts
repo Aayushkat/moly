@@ -21,6 +21,7 @@ export const paths = {
   handoffsDir: (): string => join(paths.userData(), 'handoffs'),
   probeCwd: (): string => join(paths.userData(), 'probe-cwd'),
   stateFile: (): string => join(paths.userData(), 'state.json'),
+  conversationIndex: (): string => join(paths.userData(), 'conversations.sqlite'),
   secretsVault: (): string => join(paths.userData(), 'secrets.vault.json'),
   orchestratorsDir: (): string => join(paths.userData(), 'orchestrators'),
   updatesDir: (): string => join(paths.userData(), 'updates'),
@@ -29,6 +30,7 @@ export const paths = {
   // Beside the state folder, never in it: an install copies and restores that folder whole.
   installDir: (): string => `${paths.userData()} Update`,
   heldDeletesFile: (): string => join(paths.userData(), 'held-deletes.json'),
+  windowFile: (): string => join(paths.userData(), 'window.json'),
   skillsScanFile: (): string => join(paths.userData(), 'skills-scan.json'),
   skillUsageFile: (): string => join(paths.userData(), 'skills-usage.json'),
   tidyKeptFile: (): string => join(paths.userData(), 'skills-tidy.json'),

@@ -15,7 +15,15 @@ import {
   type LucideIcon
 } from 'lucide-react'
 import type { ReactNode } from 'react'
-import type { SkillFlow, SkillPack, SkillPreset, SkillUsage } from '../../../../shared/types'
+import { flowsOfKind } from '../../../../shared/skill-flows'
+import {
+  SKILL_FLOW_KINDS,
+  type SkillFlow,
+  type SkillPack,
+  type SkillPreset,
+  type SkillUsage
+} from '../../../../shared/types'
+import { presetGroupId } from '../../review-presets'
 import { tokensLabel } from '../../format'
 import { closeSettings, openSkillsPage, useMoly, type SkillsPage } from '../../store'
 import { plural, t, type StringKey } from '../../strings/t'
@@ -56,8 +64,7 @@ export function SkillsSidebar({
   tidyCount,
   updateCount,
   addSkill,
-  newPreset,
-  newFlow
+  newPreset
 }: {
   world: PlaceWorld | null
   rows: PlaceRow[]
@@ -71,7 +78,6 @@ export function SkillsSidebar({
   updateCount: number
   addSkill: (() => void) | null
   newPreset: () => void
-  newFlow: () => void
 }): React.JSX.Element {
   const page = useMoly((store) => store.skillsPage)
   const state = useMoly((store) => store.state)
@@ -152,21 +158,22 @@ export function SkillsSidebar({
             presetTotal(preset, world?.skills ?? [])
           )
         )}
-        <SectionLabel
-          label={
-            <button
-              type="button"
-              className={`skills-sidebar-heading ${page === 'flows' ? 'is-selected' : ''}`}
-              aria-current={page === 'flows' ? 'page' : undefined}
-              onClick={() => openSkillsPage('flows')}
-            >
-              {t('skillFlows.title')}
-            </button>
-          }
-          add={t('skillFlows.new')}
-          onAdd={newFlow}
-        />
-        {flows.map((flow) => pageRow(`flow:${flow.id}`, ListChecks, flow.name))}
+        {pageRow('flows', ListChecks, t('skillFlows.title'))}
+        {SKILL_FLOW_KINDS.map((kind) => (
+          <button
+            key={kind}
+            type="button"
+            className="side-row row pl-9"
+            aria-label={t(`skillFlows.sidebar.${kind}`)}
+            title={t(`skillFlows.sidebar.${kind}`)}
+            onClick={() => openSkillsPage('flows', presetGroupId(kind))}
+          >
+            <span className="min-w-0 truncate">{t(`skillFlows.sidebar.${kind}`)}</span>
+            <span className="num ml-auto shrink-0 text-muted">
+              {flowsOfKind(flows, kind).length}
+            </span>
+          </button>
+        ))}
       </div>
       <div className="skills-sidebar-tools">
         {pageRow('activity', List, t('skills.activity'))}
@@ -190,7 +197,7 @@ function SectionLabel({
   add,
   onAdd
 }: {
-  label: ReactNode
+  label: string
   add: string
   onAdd: () => void
 }): React.JSX.Element {

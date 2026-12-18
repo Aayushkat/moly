@@ -1,3 +1,5 @@
+import { RefusedResult } from './command-registry'
+import { CommandRefusal } from '../../shared/localized-error'
 import { latestSuccessor } from '../../shared/sessions'
 import type {
   AgentKind,
@@ -200,7 +202,7 @@ export class Messenger {
   private checkSpawn(ctx: MolylabContext, target: string, text: string): void {
     const verdict = this.guard.check(ctx.callerSessionId, target, text, this.now(), true)
     if (verdict === 'throttled')
-      throw new Error(tEnglish('comms.throttled', { limit: MAX_MESSAGES_PER_MINUTE }))
+      throw new CommandRefusal(tEnglish('comms.throttled', { limit: MAX_MESSAGES_PER_MINUTE }))
   }
 
   async createTask(
@@ -339,7 +341,10 @@ export function registerMessagingTools(
   mcp.registerTool(
     'send_message',
     { to: z.string(), text: z.string(), wake: z.boolean() },
-    (ctx, i) => messenger.send(ctx, i),
+    async (ctx, i) => {
+      const result = await messenger.send(ctx, i)
+      return result.delivered ? result : new RefusedResult(result)
+    },
     tEnglish('comms.sendDescription', {
       wakes: MAX_WAKES_WITHOUT_HUMAN,
       perMinute: MAX_MESSAGES_PER_MINUTE,

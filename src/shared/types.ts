@@ -1,4 +1,6 @@
 import type { Platform } from './platform'
+import type { StopKind } from './orchestrator/state'
+import type { GoalMove } from './orchestrator/goal-move'
 import type { HandOverWay } from './orchestrator/hand-over'
 import type { HiggsfieldMedia, HiggsfieldStatus, MediaLoad } from './higgsfield'
 import type { PullRequestsView } from './pull-requests'
@@ -54,10 +56,11 @@ export type SettingsView =
   | 'about'
   | 'changelog'
   | 'linear'
+  | 'jira'
   | 'plugins'
   | 'config'
 
-export type ResolvedTheme = 'light' | 'dark'
+export type ResolvedTheme = Exclude<Settings['appearance'], 'system'>
 
 export const PERMISSION_POLICIES = ['ask', 'accept-edits', 'approve-for-me', 'full'] as const
 export type PermissionPolicy = (typeof PERMISSION_POLICIES)[number]
@@ -78,6 +81,7 @@ export const IDENTITY_FIELDS = [
 export const SPACE_IDENTITY_FIELDS = [
   ...IDENTITY_FIELDS,
   'linearAccountId',
+  'jiraAccountId',
   'higgsfieldAccountId'
 ] as const
 
@@ -87,12 +91,13 @@ export const EMPTY_IDENTITY: SpaceIdentity = {
   grokAccountId: null,
   githubAccountId: null,
   linearAccountId: null,
+  jiraAccountId: null,
   higgsfieldAccountId: null,
   commitName: null,
   commitEmail: null,
   sshKeyPath: null
 }
-export const APPEARANCES = ['light', 'dark', 'system'] as const
+export const APPEARANCES = ['light', 'dark', 'aurora', 'mono', 'system'] as const
 export const KEEP_AWAKE_MODES = ['on', 'agent', 'off'] as const
 // What closing a laptop's lid does while agents work: sleep, or keep working on the adapter or on
 // battery too.
@@ -122,7 +127,7 @@ export type LidStatus =
 export type PromptOutcome = 'done' | 'cancelled'
 /** What Moly put back after a hold ended. */
 export type LidPutBack = Extract<LidStatus, { state: 'restored' | 'sleep-on' }>
-export const NOTIFICATION_KINDS = ['waiting', 'finished', 'limits', 'spawned'] as const
+export const NOTIFICATION_KINDS = ['waiting', 'finished', 'limits', 'spawned', 'scheduled'] as const
 export type SessionStatus = 'idle' | 'running' | 'stopped' | 'error' | 'queued'
 
 export type Vendor = AgentKind
@@ -180,7 +185,7 @@ export const LOCAL_MERGE_REFUSALS = ['unsaved', 'clash'] as const
 // What a task remembers about bringing its branch into the local folder's default branch.
 export interface LocalMergeRecord {
   // The last merge Moly made: the default branch before it, the merge commit and the tip it took in.
-  merge?: { before: string; commit: string; tip: string }
+  merge?: { before: string; commit: string; tip: string; sessionId?: string; hidden?: boolean }
   // The branch tip Not now was chosen at; the question comes back once the branch moves on.
   notNowAt?: string
   // The branch tip the last merge was tried at; Merge on its own does not try the same tip again.
@@ -383,6 +388,15 @@ export interface LinearAccount {
   createdAt: string
 }
 
+export interface JiraAccount {
+  id: string
+  label: string
+  site: string
+  email: string
+  secretRef: string
+  createdAt: string
+}
+
 export interface HiggsfieldAccount {
   id: string
   label: string
@@ -401,6 +415,7 @@ export interface GithubAccount {
 
 export interface SpaceIdentity extends Identity {
   linearAccountId: string | null
+  jiraAccountId: string | null
   higgsfieldAccountId: string | null
 }
 
@@ -531,6 +546,8 @@ export interface Space {
   strictMode: boolean
   configMode: ConfigMode
   ownConfigDir: string | null
+  // JQL for the space's Jira tickets; null lists the person's open issues.
+  jiraFilter: string | null
 }
 
 export interface SkippedLink {
@@ -586,7 +603,8 @@ export interface Project {
   }
 }
 
-export type TicketProvider = 'linear' | 'github'
+export const TICKET_PROVIDERS = ['linear', 'github', 'jira'] as const
+export type TicketProvider = (typeof TICKET_PROVIDERS)[number]
 export interface TicketRef {
   provider: TicketProvider
   id: string
@@ -991,12 +1009,51 @@ export interface OutsideAppConnection {
   lastCalledAt: string | null
 }
 
+// What became of one due run of a schedule; only started and failed runs count toward the daily cap.
+export const SCHEDULE_OUTCOMES = [
+  'started',
+  'failed',
+  'missed',
+  'working',
+  'cap',
+  'no-account'
+] as const
+export type ScheduleOutcome = (typeof SCHEDULE_OUTCOMES)[number]
+// Run now answers at once, so it is never missed.
+export type RunNowOutcome = Exclude<ScheduleOutcome, 'missed'>
+
+export interface ScheduleRun {
+  at: string
+  outcome: ScheduleOutcome
+  sessionId: string | null
+}
+
+// One schedule per worktree: the prompt a new session gets on the chosen days at the local time.
+export interface Schedule {
+  taskId: string
+  agent: AgentKind
+  prompt: string
+  // Date.getDay() values, Sunday 0.
+  days: number[]
+  // HH:MM, local time.
+  time: string
+  // When it paused after too many runs in a row failed or went unopened; null while it runs.
+  pausedAt: string | null
+  // Runs up to this time no longer count toward a pause.
+  resumedAt: string | null
+  // Newest first.
+  runs: ScheduleRun[]
+}
+
+export type ScheduleInput = Pick<Schedule, 'taskId' | 'agent' | 'prompt' | 'days' | 'time'>
+
 export interface AppState {
   // Written by Soft quit and Quit now, read once by the next launch.
   closedByQuit?: boolean
   agentProcesses: AgentProcess[]
   version: 2
   mcpServers: McpServerConfig[]
+  offeredClipboardImages: string[]
   outsideApps: { enabled: boolean; connections: OutsideAppConnection[] }
   spaces: Space[]
   projects: Project[]
@@ -1004,6 +1061,7 @@ export interface AppState {
   sessions: Session[]
   pendingPrompts: PendingPrompt[]
   linearAccounts: LinearAccount[]
+  jiraAccounts: JiraAccount[]
   higgsfieldAccounts: HiggsfieldAccount[]
   aiAccounts: AiAccount[]
   githubAccounts: GithubAccount[]
@@ -1012,8 +1070,9 @@ export interface AppState {
   cliVerified: VerifiedCliVersions
   frontendTurns: FrontendTurn[]
   grokUsage: GrokTurnUsage[]
-  lastCleanup: CleanupRun | null
+  cleanupRuns: CleanupRun[]
   agentOffers: Partial<Record<AgentKind, AgentOffer>>
+  schedules: Schedule[]
 }
 
 // turnId groups one user prompt with everything up to its turn-end.
@@ -1049,6 +1108,7 @@ export type ChatItem =
       startedAt: string // when main first saw the call
       completedAt?: string
       content: ToolCallContent[]
+      input?: unknown // ACP rawInput, with credentials redacted and long strings capped before storage
       output?: string
       media?: HiggsfieldMedia[] // finished Higgsfield results the chat shows from Moly's own copy
       meta?: Record<string, unknown>
@@ -1062,9 +1122,26 @@ export type ChatItem =
       // The account a "Sign in again" button on the notice signs in: an AI account id, or
       // defaultLimitId(vendor) for the default login.
       signInAccountId?: string
+      folderAccess?: FolderAccess
     }
   // "replayed" after session/load, so a plain string, not an ACP StopReason
   | { kind: 'turn-end'; id: string; turnId: string; stopReason: string }
+
+/** macOS privacy services Moly watches for refusals, named as `tccutil reset` takes them. */
+export type WatchedService =
+  | 'SystemPolicyDesktopFolder'
+  | 'SystemPolicyDocumentsFolder'
+  | 'SystemPolicyDownloadsFolder'
+  | 'SystemPolicyAllFiles'
+
+// Marks the notice that macOS refused an agent `service`. No stage is the first refusal, as chats
+// saved before Ask again existed hold it; askedAgain follows a reset, made at `askedAt` (ms), and
+// stillRefused a refusal logged after it.
+export interface FolderAccess {
+  service: WatchedService
+  stage?: 'askedAgain' | 'stillRefused'
+  askedAt?: number
+}
 
 export type ChatEvent =
   | { type: 'chat'; item: ChatItem } // upsert by item.id
@@ -1124,6 +1201,7 @@ export type MolyEvent =
   | { type: 'preview-scheme'; scheme: SchemeState }
   | ({ type: 'switch-offer'; sessionId: string } & SwitchOffer)
   | { type: 'limits'; snapshots: LimitSnapshot[] }
+  | { type: 'dev-servers'; ports: Record<string, number[]> }
   | { type: 'storage'; report: StorageReport }
   | { type: 'storage-advice'; advice: StorageAdvice }
   | { type: 'pull-requests'; view: PullRequestsView }
@@ -1270,20 +1348,32 @@ export interface ClipboardImage {
   height: number
 }
 
-export interface LinearCheck {
+export interface SetupCheck {
   status: 'passed' | 'pending' | 'failed'
   message: string | null
 }
 
-export interface LinearSetup {
+export interface TicketSourceSetup {
   account: string | null
-  key: LinearCheck
-  tickets: LinearCheck & { count: number | null }
+  key: SetupCheck
+  tickets: SetupCheck & { count: number | null }
   ready: boolean
+}
+
+export interface ConversationSnippetSegment {
+  text: string
+  match: boolean
+}
+
+export interface ConversationResult {
+  sessionId: string
+  itemId: string
+  segments: ConversationSnippetSegment[]
 }
 
 // Preload exposes this as window.moly; each method is one ipcRenderer.invoke on "moly:<method>".
 export interface MolyApi {
+  searchConversations(spaceId: string, query: string): Promise<ConversationResult[]>
   setOutsideAppsEnabled(enabled: boolean): Promise<void>
   connectOutsideApp(kind: OutsideAppKind, spaceId: string): Promise<{ id: string; snippet: string }>
   disconnectOutsideApp(id: string): Promise<void>
@@ -1312,7 +1402,7 @@ export interface MolyApi {
   saveSkillPreset(preset: SkillPreset): Promise<void>
   deleteSkillPreset(id: string): Promise<void>
   reorderSkillPresets(ids: string[]): Promise<void>
-  saveSkillFlow(flow: SkillFlow): Promise<void>
+  saveSkillFlow(flow: StoredSkillFlow): Promise<void>
   deleteSkillFlow(id: string): Promise<void>
   applySkillPreset(id: string, targetIds: string[], enabled: boolean): Promise<PresetResult>
   placeSkills(names: string[], targetIds: string[]): Promise<PresetResult>
@@ -1371,10 +1461,15 @@ export interface MolyApi {
   readSkillEdits(name: string, targetId: string): Promise<SkillFileEdit[]>
   saveSkillEdits(name: string, targetId: string): Promise<SkillRefreshResult>
   refreshSkill(name: string): Promise<SkillRefreshResult>
-  linearSetup(spaceId: string): Promise<LinearSetup>
+  linearSetup(spaceId: string): Promise<TicketSourceSetup>
   addLinearAccount(key: string): Promise<AppState>
   removeLinearAccount(id: string): Promise<AppState>
+  addJiraAccount(site: string, email: string, token: string): Promise<AppState>
+  removeJiraAccount(id: string): Promise<AppState>
+  jiraSetup(spaceId: string): Promise<TicketSourceSetup>
+  setJiraFilter(spaceId: string, filter: string | null): Promise<AppState>
   readClipboardFile(): Promise<ClipboardFile | null>
+  rememberClipboardImage(key: string): Promise<void>
   peekClipboardImage(): Promise<ClipboardImage | null>
   readClipboardImage(key: string): Promise<Uint8Array | null>
   setPreviewDevice(sessionId: string, device: DeviceId | null): Promise<PreviewState>
@@ -1384,6 +1479,7 @@ export interface MolyApi {
   openPreview(sessionId: string): Promise<PreviewState>
   closePreview(sessionId: string): Promise<void>
   readWorkChecks(sessionId: string): Promise<WorkChecks>
+  readCommandCounts(): Promise<CommandCountRow[]>
   readSkillFlowTotals(): Promise<SkillFlowTotals[]>
   fixRemarkAnyway(sessionId: string, itemId: string, findingId: string): Promise<void>
   dismissWorkLook(sessionId: string, itemId: string): Promise<void>
@@ -1464,6 +1560,10 @@ export interface MolyApi {
   retryOrchestratorTask(projectId: string, taskId: string): Promise<void>
   orchestratorTaskPutAside(projectId: string, taskId: string): Promise<void>
   cancelOrchestratorGoal(projectId: string, goalId: string): Promise<void>
+  holdOrchestratorGoal(projectId: string, goalId: string): Promise<void>
+  moveOrchestratorGoal(projectId: string, goalId: string, move: GoalMove): Promise<void>
+  resumeOrchestratorGoal(projectId: string, goalId: string): Promise<void>
+  resumeAllOrchestratorGoals(projectId: string): Promise<void>
   resumeOrchestratorTask(projectId: string, taskId: string): Promise<void>
   deleteOrchestratorTask(projectId: string, taskId: string): Promise<void>
   clearOrchestratorPutAside(projectId: string): Promise<void>
@@ -1476,6 +1576,8 @@ export interface MolyApi {
   startOrchestratorOver(projectId: string): Promise<void>
   handToOrchestrator(sessionId: string, way: HandOverWay, built: boolean): Promise<void>
   giveReplyToOrchestrator(sessionId: string, reply: string): Promise<void>
+  openFolderAccessSettings(sessionId: string, noticeId: string): Promise<void>
+  askFolderAccessAgain(sessionId: string, noticeId: string): Promise<void>
   openOrchestrator(projectId: string): Promise<{ sessionId: string; created: boolean }>
   approveOrchestratorPlan(projectId: string, goalId: string): Promise<void>
   editOrchestratorPlan(projectId: string, edit: PlanEdit): Promise<void>
@@ -1502,7 +1604,8 @@ export interface MolyApi {
   projectHasRemote(projectId: string): Promise<boolean>
   readLocalMerge(sessionId: string): Promise<LocalMergeBar>
   // always: the project merges on its own from now on.
-  mergeIntoLocal(taskId: string, always: boolean): Promise<void>
+  mergeIntoLocal(sessionId: string, always: boolean): Promise<void>
+  hideLocalMerge(taskId: string): Promise<void>
   undoLocalMerge(taskId: string): Promise<void>
   notNowLocalMerge(taskId: string): Promise<void>
   giveLocalMergeToOrchestrator(sessionId: string, way: HandOverWay): Promise<void>
@@ -1530,6 +1633,10 @@ export interface MolyApi {
   archiveSession(sessionId: string): Promise<void>
   restoreSession(sessionId: string): Promise<void>
   clearPreviousSessions(taskId: string): Promise<void>
+  saveSchedule(input: ScheduleInput): Promise<void>
+  removeSchedule(taskId: string): Promise<void>
+  resumeSchedule(taskId: string): Promise<void>
+  runScheduleNow(taskId: string): Promise<RunNowOutcome>
   removeSession(sessionId: string): Promise<void>
   openSession(sessionId: string): Promise<void>
   dismissSwitchOffer(sessionId: string): Promise<void>
@@ -1761,7 +1868,12 @@ export interface SkillPreset {
   name: string
   skills: string[]
 }
-export type SkillFlow = SkillPreset
+export const SKILL_FLOW_KINDS = ['code', 'plan'] as const
+// code: checks a task's changes. plan: checks the orchestrator's plan document.
+export type SkillFlowKind = (typeof SKILL_FLOW_KINDS)[number]
+export type SkillFlow = SkillPreset & { kind: SkillFlowKind }
+// A flow as the library stores it: flows saved before kinds existed have none and are code.
+export type StoredSkillFlow = SkillPreset & { kind?: SkillFlowKind }
 
 // fresh: every check step runs in a session of its own that Moly starts, never in the session
 // that wrote the work. document is a worktree-relative file those sessions check instead of the
@@ -1770,7 +1882,7 @@ export interface FreshChecks {
   document?: string
 }
 
-export type SessionSkillFlow = Omit<SkillFlow, 'id'> & { fresh?: FreshChecks }
+export type SessionSkillFlow = Omit<SkillFlow, 'id' | 'kind'> & { fresh?: FreshChecks }
 
 // A session Moly started to run one check step on a work item of another session's chain.
 export interface CheckerRole {
@@ -1802,6 +1914,10 @@ export interface WorkItem {
   importantDeclined?: number
   // The user dismissed what needed a look while the item was stuck; any progress clears it.
   dismissed?: true
+  // Why a check stopped the item, and what kind of stop it was; set with the stuck state, dropped
+  // once the item carries on.
+  stuckReason?: string
+  stuckKind?: StopKind
   // Opened with a session made for a ticket and not yet taken by the builder's start_work.
   forTicket?: true
   // The commit the worktree was at when the last check of this item came in.
@@ -1812,9 +1928,23 @@ export interface WorkItem {
 
 // What a re-check of fixes looks at: the changes since commit, and each earlier remark it must rule on.
 // The remarks are kept here, not in the checks file, because the checker's rules are built from state.
+// merge: commit is the merge that resolved a conflict, so the checker sees how it resolved it and what
+// came after, not the work the merge took in.
 export interface WorkRecheck {
   commit: string
   remarks: { id: string; where: string; finding: string; severity: 'blocker' | 'major' | 'minor' }[]
+  merge?: true
+}
+
+export interface CommandCountRow {
+  command: string
+  plain: number
+  orchestrator: number
+  planner: number
+  checker: number
+  errors: number
+  refusals: number
+  toolUnavailable: number
 }
 
 // What one skill reported over the last 90 days, summed from the daily totals.

@@ -101,7 +101,7 @@ it('loads a file saved before the archive existed with an empty one', () => {
 
 it('counts messages, merged and stuck tasks of each day', () => {
   const events: OrchestratorEvent[] = [
-    { type: 'task-stuck', at, taskId: 't1' },
+    { type: 'task-stuck', kind: 'other', at, taskId: 't1' },
     { type: 'task-found-merged', at, taskId: 't2' },
     { type: 'task-step-reached', at, taskId: 't3', step: 'merged' },
     { type: 'task-step-reached', at, taskId: 't3', step: 'ready' },

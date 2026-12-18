@@ -57,7 +57,8 @@ export function createSpace(draft: AppState, name: string, look?: SpaceLookValue
     plugins: { enabled: [], disabled: [] },
     strictMode: false,
     configMode: 'shared',
-    ownConfigDir: null
+    ownConfigDir: null,
+    jiraFilter: null
   }
   draft.spaces.forEach((space) => {
     space.hidden = false

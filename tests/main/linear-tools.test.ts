@@ -302,6 +302,80 @@ describe('linear tools over MCP', () => {
     expect(requests).toEqual([])
   })
 
+  it('linear_team validates its team and is a read command in the Linear area', async () => {
+    for (const team of ['', 'x'.repeat(101)]) {
+      expect((await call('linear_team', { team })).isError).toBe(true)
+    }
+    expect(requests).toEqual([])
+    graphql = () =>
+      Response.json({
+        data: {
+          team: {
+            id: UUID,
+            key: 'ENG',
+            name: 'Engineering',
+            states: { nodes: [], pageInfo: { hasNextPage: false } },
+            members: { nodes: [], pageInfo: { hasNextPage: false } }
+          },
+          labels: { nodes: [], pageInfo: { hasNextPage: true } }
+        }
+      })
+    const result = await call('linear_team', { team: UUID })
+    expect(result.isError).toBe(false)
+    expect(JSON.parse(result.text)).toMatchObject({ key: 'ENG', labelsMore: true })
+    const command = mcp.commands
+      .visible({
+        callerSessionId: 's1',
+        spaceId: store.get().spaces[0].id,
+        linear: true,
+        jira: false
+      })
+      .find(({ name }) => name === 'linear_team')
+    expect(command).toMatchObject({ access: 'read', area: 'linear' })
+  })
+
+  it('linear_unrelate is a write command and dispatches the relation deletion', async () => {
+    const command = mcp.commands
+      .visible({
+        callerSessionId: 's1',
+        spaceId: store.get().spaces[0].id,
+        linear: true,
+        jira: false
+      })
+      .find(({ name }) => name === 'linear_unrelate')
+    expect(command).toMatchObject({ access: 'write', area: 'linear' })
+    graphql = (init) => {
+      const { query, variables } = JSON.parse(String(init?.body))
+      if (query.includes('query Relations')) {
+        expect(variables).toEqual({ id: 'ENG-7', other: 'ENG-8' })
+        return Response.json({
+          data: {
+            issue: {
+              id: UUID,
+              relations: {
+                nodes: [{ id: 'relation-1', type: 'blocks', target: { id: 'other-id' } }],
+                pageInfo: { hasNextPage: false }
+              },
+              inverseRelations: { nodes: [], pageInfo: { hasNextPage: false } }
+            },
+            other: { id: 'other-id' }
+          }
+        })
+      }
+      expect(query).toContain('issueRelationDelete(id: $id)')
+      expect(variables).toEqual({ id: 'relation-1' })
+      return Response.json({ data: { issueRelationDelete: { success: true } } })
+    }
+    const result = await call('linear_unrelate', {
+      issue: 'ENG-7',
+      type: 'blocks',
+      other: 'ENG-8'
+    })
+    expect(result.isError).toBe(false)
+    expect(JSON.parse(result.text)).toEqual({ success: true })
+    expect(requests).toHaveLength(2)
+  })
+
   it('linear_find_issues refuses count 0 and 51, and returns the shaped page', async () => {
     const tooLong = (length: number): string => 'x'.repeat(length)
     for (const input of [
@@ -391,6 +465,118 @@ describe('linear tools over MCP', () => {
   }
   const opOf = (init: RequestInit | undefined): string =>
     /mutation (\w+)/.exec((JSON.parse(String(init?.body)) as { query: string }).query)?.[1] ?? ''
+
+  const ownCommentTools = ['linear_edit_comment', 'linear_delete_comment'] as const
+
+  it.each(ownCommentTools)('%s checks ownership in one query before writing', async (name) => {
+    graphql = (init) => {
+      const { query, variables } = JSON.parse(String(init?.body))
+      expect(variables.id).toBe(UUID)
+      if (query.includes('query CommentAuthor')) {
+        expect(query).toContain('viewer { id }')
+        expect(query).toContain('comment(id: $id) { user { id } }')
+        return Response.json({ data: { viewer: { id: 'me' }, comment: { user: { id: 'me' } } } })
+      }
+      if (name === 'linear_edit_comment') {
+        expect(query).toContain('commentUpdate(id: $id, input: $input)')
+        expect(variables).toEqual({ id: UUID, input: { body: 'Corrected' } })
+        return Response.json({
+          data: { commentUpdate: { comment: { id: UUID, url: 'https://linear.app/c' } } }
+        })
+      }
+      expect(query).toContain('commentDelete(id: $id)')
+      expect(variables).toEqual({ id: UUID })
+      return Response.json({ data: { commentDelete: { success: true } } })
+    }
+    const result = await call(name, { id: UUID, body: 'Corrected' })
+    expect(result.isError).toBe(false)
+    expect(JSON.parse(result.text)).toEqual(
+      name === 'linear_edit_comment' ? { id: UUID, url: 'https://linear.app/c' } : { success: true }
+    )
+    expect(requests).toHaveLength(2)
+  })
+
+  it.each(ownCommentTools)(
+    '%s refuses other authors, integrations and missing comments without writing',
+    async (name) => {
+      for (const comment of [{ user: { id: 'other' } }, { user: null }, null]) {
+        requests.length = 0
+        graphql = () => Response.json({ data: { viewer: { id: 'me' }, comment } })
+        const result = await call(name, { id: UUID, body: 'Corrected' })
+        expect(result.isError).toBe(true)
+        expect(result.text).toBe(t('linear.tools.notYourComment'))
+        expect(requests).toHaveLength(1)
+      }
+    }
+  )
+
+  it.each(ownCommentTools)(
+    '%s treats missing ownership fields as an invalid read',
+    async (name) => {
+      for (const data of [{ viewer: { id: 'me' } }, { viewer: { id: 'me' }, comment: {} }]) {
+        requests.length = 0
+        graphql = () => Response.json({ data })
+        const result = await call(name, { id: UUID, body: 'Corrected' })
+        expect(result.isError).toBe(true)
+        expect(result.text).toBe(t('linear.tools.unavailable'))
+        expect(requests).toHaveLength(1)
+      }
+    }
+  )
+
+  it.each(ownCommentTools)('%s validates UUIDs before any request', async (name) => {
+    for (const id of ['comment-1', '', 'ENG-7']) {
+      expect((await call(name, { id, body: 'Corrected' })).isError).toBe(true)
+    }
+    expect(requests).toHaveLength(0)
+  })
+
+  it('edit validates its body and describes replacement of uploaded images', async () => {
+    for (const body of ['', 'x'.repeat(65_001)])
+      expect((await call('linear_edit_comment', { id: UUID, body })).isError).toBe(true)
+    expect(requests).toHaveLength(0)
+    const tools = (await (await connect()).listTools()).tools
+    expect(tools.find(({ name }) => name === 'linear_edit_comment')?.description).toContain(
+      'including images uploaded by linear_comment'
+    )
+  })
+
+  it.each(ownCommentTools)(
+    '%s distinguishes failed ownership reads from uncertain writes',
+    async (name) => {
+      graphql = () => {
+        throw new Error('lost')
+      }
+      expect((await call(name, { id: UUID, body: 'Corrected' })).text).toBe(
+        t('linear.tools.unavailable')
+      )
+      for (const reply of ['lost', 'malformed', 'missing', 'false']) {
+        requests.length = 0
+        graphql = (init) => {
+          const { query } = JSON.parse(String(init?.body))
+          if (query.includes('query CommentAuthor'))
+            return Response.json({
+              data: { viewer: { id: 'me' }, comment: { user: { id: 'me' } } }
+            })
+          if (reply === 'lost') throw new Error('lost')
+          if (reply === 'malformed') return new Response('{')
+          return Response.json({
+            data:
+              reply === 'missing'
+                ? {}
+                : {
+                    commentUpdate: { comment: null },
+                    commentDelete: { success: false }
+                  }
+          })
+        }
+        const result = await call(name, { id: UUID, body: 'Corrected' })
+        expect(result.isError).toBe(true)
+        expect(result.text).toBe(t('linear.tools.writeUnknown'))
+        expect(requests).toHaveLength(2)
+      }
+    }
+  )
 
   it('each write tool returns id and url', async () => {
     graphql = (init) => Response.json({ data: writeReplies[opOf(init)] })

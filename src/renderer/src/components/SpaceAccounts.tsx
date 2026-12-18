@@ -25,6 +25,7 @@ const SINGLES: { key: SingleAccountKey; name: StringKey; none: StringKey }[] = [
   { key: 'grokAccountId', name: 'spaceAccounts.grok', none: 'identity.grokNone' },
   { key: 'githubAccountId', name: 'spaceAccounts.github', none: 'identity.default' },
   { key: 'linearAccountId', name: 'spaceAccounts.linear', none: 'linear.none' },
+  { key: 'jiraAccountId', name: 'spaceAccounts.jira', none: 'jira.none' },
   { key: 'higgsfieldAccountId', name: 'spaceAccounts.higgsfield', none: 'higgsfield.none' }
 ]
 

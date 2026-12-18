@@ -82,7 +82,7 @@ export function OrchestratorGoalView({
           className="mt-3 rounded-lg border border-line"
         >
           {tasks.map((task) => {
-            const [word, glyph] = taskWord(task)
+            const [word, glyph] = taskWord(task, orchestrator)
             return (
               <li
                 key={task.id}

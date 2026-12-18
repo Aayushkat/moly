@@ -9,17 +9,20 @@ import { StatusGlyph } from './StatusGlyph'
 export function Section({
   title,
   count,
+  aside,
   children
 }: {
   title: string
   count: number
+  aside?: ReactNode
   children: ReactNode
 }): React.JSX.Element {
   return (
     <section className="pt-1">
-      <h3 className="mx-1 mt-3 mb-1 flex gap-1.5 text-[11px] font-semibold text-muted">
+      <h3 className="mx-1 mt-3 mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-muted">
         {title}
         <span className="num font-medium text-faint">{count}</span>
+        {aside && <span className="ml-auto font-normal">{aside}</span>}
       </h3>
       <ul aria-label={title} className="grid gap-0.5">
         {children}
@@ -82,7 +85,7 @@ export function RowHead({
   children: ReactNode
 }): React.JSX.Element {
   return (
-    <div className="relative grid min-h-8 grid-cols-[14px_minmax(0,1fr)_auto] items-start gap-x-2.5 py-1.5 text-[13px]">
+    <div className="group relative grid min-h-8 grid-cols-[14px_minmax(0,1fr)_auto] items-start gap-x-2.5 py-1.5 text-[13px]">
       <span className="pt-0.5">
         <StatusGlyph state={glyph} />
       </span>
@@ -122,6 +125,38 @@ export function GoalBars({ bars }: { bars: GoalBar[] }): React.JSX.Element {
       {bars.map((bar, index) => (
         <i key={index} data-bar={bar} className={`h-[3px] w-[9px] rounded-sm ${BAR_COLORS[bar]}`} />
       ))}
+    </span>
+  )
+}
+
+// An inline second question before something that cannot be undone; Keep has the focus.
+export function ConfirmAsk({
+  ask,
+  confirm,
+  onConfirm,
+  onKeep
+}: {
+  ask: string
+  confirm: string
+  onConfirm: () => void
+  onKeep: () => void
+}): React.JSX.Element {
+  return (
+    <span
+      role="group"
+      aria-label={ask}
+      className="relative flex items-center gap-2 text-xs"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') onKeep()
+      }}
+    >
+      {ask}
+      <button type="button" className="link text-st-error" onClick={onConfirm}>
+        {confirm}
+      </button>
+      <button type="button" autoFocus className="link" onClick={onKeep}>
+        {t('orchestrator.section.keep')}
+      </button>
     </span>
   )
 }

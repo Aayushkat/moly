@@ -1,3 +1,4 @@
+import { molyScriptTool } from './moly-scripts'
 import type { PermissionPolicy, PermissionRequest } from './types'
 
 export type AskedCall = Pick<PermissionRequest, 'title' | 'toolCall'>
@@ -21,6 +22,7 @@ export function pickOptionId(
 // a summary and sends the command in rawInput; Claude sends an execute request titled with the
 // command itself.
 export function commandOf(request: AskedCall): string | null {
+  if (request.toolCall && molyScriptTool(request.toolCall)) return null
   return (
     rawCommandOf(request.toolCall) ?? (request.toolCall?.kind === 'execute' ? request.title : null)
   )

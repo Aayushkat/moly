@@ -2,6 +2,7 @@
 @import './theme.css';
 @import './markdown.css';
 @import './skills.css';
+@import './settings.css';
 @config '../../../tailwind.config.js';
 
 /* Registered as a color so the window frame can transition between spaces. */
@@ -922,11 +923,8 @@
   }
 
   .live-activity-text {
-    background: linear-gradient(90deg, var(--muted) 40%, var(--fg-2) 50%, var(--muted) 60%);
-    background-size: 250% 100%;
-    background-clip: text;
-    color: transparent;
-    animation: activity-sheen 2.2s linear infinite;
+    color: var(--fg-2);
+    animation: activity-pulse 2s ease-in-out infinite;
   }
 
   .fold-bar {
@@ -1041,12 +1039,13 @@
   }
 }
 
-@keyframes activity-sheen {
-  from {
-    background-position: 100% 0;
+@keyframes activity-pulse {
+  0%,
+  100% {
+    opacity: 1;
   }
-  to {
-    background-position: -50% 0;
+  50% {
+    opacity: 0.55;
   }
 }
 
@@ -1060,6 +1059,19 @@
   from {
     background-color: var(--sel);
   }
+}
+
+[data-offscreen],
+[data-offscreen]::before,
+[data-offscreen]::after,
+[data-offscreen] *,
+[data-offscreen] *::before,
+[data-offscreen] *::after,
+:root[data-window-hidden],
+:root[data-window-hidden] *,
+:root[data-window-hidden] *::before,
+:root[data-window-hidden] *::after {
+  animation-play-state: paused !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1492,10 +1504,27 @@
     padding: 4px;
   }
   .space-color-option {
+    position: relative;
     width: 18px;
     height: 18px;
     border: 0;
     border-radius: 50%;
+  }
+  .space-color-option:hover::after,
+  .space-color-picker:not(:has(:hover)) .space-color-option:focus-visible::after {
+    content: attr(aria-label);
+    position: absolute;
+    bottom: calc(100% + 7px);
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    pointer-events: none;
+    background: var(--menu);
+    color: var(--fg);
+    box-shadow: var(--pop-shadow);
+    border-radius: 6px;
+    font-size: 12px;
+    padding: 3px 7px;
   }
   .space-color-option[aria-pressed='true'] {
     box-shadow:
@@ -1543,6 +1572,30 @@
     border-radius: 6px;
     outline: 2px solid var(--accent);
     outline-offset: 4px;
+  }
+  .tool-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 110px) minmax(0, 1fr);
+    gap: 4px 10px;
+    min-width: 0;
+    margin: 2px 0 8px 26px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: var(--bg-well);
+    color: var(--fg-2);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  .tool-detail dt {
+    color: var(--muted);
+  }
+  .tool-detail pre {
+    max-height: 200px;
+    overflow: auto;
+    white-space: pre-wrap;
+  }
+  .tool-detail-name {
+    font-family: var(--font-mono);
   }
   .chat-text dialog {
     zoom: calc(1 / var(--chat-zoom, 1));

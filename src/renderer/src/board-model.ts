@@ -5,6 +5,7 @@ import { sidebarItems } from '../../shared/sidebar-order'
 import { removalUnfinished } from '../../shared/sessions'
 import type {
   AgentKind,
+  ConversationResult,
   BackgroundItem,
   AppState,
   PermissionRequest,
@@ -307,6 +308,42 @@ export interface PaletteRow {
   label: string
 }
 
+export interface ConversationRow extends ConversationResult {
+  kind: 'conversation'
+  id: string
+  label: string
+  session: Session
+}
+
+export function paletteSessionLabel(state: AppState, session: Session): string {
+  return t(session.archivedAt ? 'palette.archivedSession' : 'palette.session', {
+    agent: agentName(session.agent),
+    task: state.tasks.find((task) => task.id === session.taskId)?.title ?? ''
+  })
+}
+
+export function conversationRows(
+  state: AppState,
+  matches: ConversationResult[]
+): ConversationRow[] {
+  return matches.flatMap((match): ConversationRow[] => {
+    const session = state.sessions.find(
+      (session) => session.id === match.sessionId && !session.supersededBy
+    )
+    return session
+      ? [
+          {
+            ...match,
+            kind: 'conversation',
+            id: `${match.sessionId}:${match.itemId}`,
+            label: [session.name, paletteSessionLabel(state, session)].filter(Boolean).join(' · '),
+            session
+          }
+        ]
+      : []
+  })
+}
+
 export function newTaskProjectId(state: AppState, selectedSpaceId: string | null): string {
   const spaceId = selectedSpaceId ?? sidebarItems(state.spaces)[0]?.id
   return (
@@ -356,10 +393,7 @@ export function paletteModel(state: AppState, board: BoardModel, query: string):
     .map((session) => ({
       kind: 'session',
       id: session.id,
-      label: t(session.archivedAt ? 'palette.archivedSession' : 'palette.session', {
-        agent: agentName(session.agent),
-        task: state.tasks.find((task) => task.id === session.taskId)?.title ?? ''
-      })
+      label: paletteSessionLabel(state, session)
     }))
   const attention: PaletteRow[] = board.needsYou.map((row) => ({
     kind: 'needs-you',

@@ -48,7 +48,9 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
     bridgeConfiguration:
       'Скопіюйте повну конфігурацію підключення з налаштувань Moly, потім спробуйте ще раз.',
     bridgeParseError: 'Застосунок надіслав некоректний JSON.',
-    bridgeInvalidRequest: 'Застосунок надіслав некоректний запит MCP.'
+    bridgeInvalidRequest: 'Застосунок надіслав некоректний запит MCP.',
+    addressFailed:
+      'Підключені програми не можуть знайти Moly: не вдалося зберегти її адресу ({error}). Вимкніть і знову ввімкніть «Програми» в налаштуваннях.'
   },
   limits: {
     startWindow: 'Автозапуск 5-годинного ліміту',
@@ -368,6 +370,7 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
     grok: 'Grok',
     github: 'GitHub',
     linear: 'Linear',
+    jira: 'Jira',
     higgsfield: 'Higgsfield'
   },
   spaceCommits: {
@@ -382,8 +385,8 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
     pluginsNone: 'Лише Claude · нічого не встановлено',
     pluginsFailed: 'Не вдалося прочитати плагіни: {error}',
     manage: 'Керувати',
-    linearOn: 'Підключено · {account}',
-    linearOff: 'Не підключено',
+    connected: 'Підключено · {account}',
+    notConnected: 'Не підключено',
     prompts: 'Промпти',
     setUp: 'Налаштувати'
   },
@@ -394,6 +397,53 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
     stoppedTitle: '{session} — зупинено з помилкою',
     ellipsis: '…',
     errorBody: '{task} · {error}'
+  },
+  schedules: {
+    startedTitle: 'Запуск за розкладом почався в {task}',
+    pausedTitle: 'Розклад у {task} призупинено',
+    pausedBody:
+      '{count} запуски поспіль завершилися помилкою або лишилися непрочитаними. Відновіть його у меню worktree.',
+    invalid: 'Для розкладу потрібні запит, хоча б один день і час',
+    orchestratorWorktree: 'Worktree оркестратора не можна запускати за розкладом',
+    notFound: 'У цього worktree немає розкладу',
+    menu: 'Запускати за розкладом…',
+    title: 'Запуск за розкладом · {task}',
+    prompt: 'Запит',
+    promptPlaceholder: 'Перевір відкриті pull request і напиши, що потребує моєї уваги',
+    agent: 'Агент',
+    noAgent: 'У цьому просторі немає агента для запуску.',
+    days: 'Дні',
+    time: 'Час',
+    awake:
+      'Запуски відбуваються, лише поки Mac не спить і Moly відкрита. Пропущений за цей час запуск не наздоганяється.',
+    next: 'Наступний запуск {when}',
+    pausedWord: 'Пауза',
+    pausedHint:
+      'Розклад призупинено: {count} запуски поспіль завершилися помилкою або не були відкриті. Відкрийте «Запускати за розкладом», щоб відновити.',
+    paused: 'На паузі з {when}: {count} запуски поспіль завершилися помилкою або не були відкриті.',
+    resume: 'Відновити',
+    save: 'Зберегти',
+    remove: 'Видалити розклад',
+    runNow: 'Запустити зараз',
+    runNowUnsaved: 'Збережіть зміни, перш ніж запускати',
+    runStarted: 'Запуск почався.',
+    runRefused: {
+      working: 'Не запущено: попередній запуск ще працює.',
+      cap: 'Не запущено: сьогодні розклад уже спрацював {count} разів — це денна межа.',
+      'no-account': 'Не запущено: зараз немає вільного акаунта {agent}.',
+      failed: 'Запуск не почався. Спробуйте ще раз або перевірте агента в цьому worktree.'
+    },
+    recent: 'Останні запуски',
+    noRuns: 'Запусків ще не було.',
+    outcome: {
+      started: 'Запущено',
+      unopened: 'Не відкрито',
+      failed: 'Помилка',
+      missed: 'Пропущено: Mac спав або Moly була закрита',
+      working: 'Пропущено: попередній запуск ще працював',
+      cap: 'Пропущено: досягнуто денної межі',
+      'no-account': 'Пропущено: немає вільного акаунта'
+    }
   },
   shortcuts: {
     chatTextIncrease: 'Збільшити текст чату',
@@ -450,9 +500,9 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
       many: 'Цей Mac: {cores} ядер, {memoryGB} ГБ · зараз зайнято {busyPct}%'
     },
     machineAutoChoice: {
-      one: ' · автоматично вибрано {count} завдання',
-      few: ' · автоматично вибрано {count} завдання',
-      many: ' · автоматично вибрано {count} завдань'
+      one: ' · Авто: {count} завдання · по одному на ядро, до 90% ядер цього комп’ютера',
+      few: ' · Авто: {count} завдання · по одному на ядро, до 90% ядер цього комп’ютера',
+      many: ' · Авто: {count} завдань · по одному на ядро, до 90% ядер цього комп’ютера'
     },
     tasksOnThisMacHelp:
       'Кожен оркестратор виконує одночасно до своєї кількості завдань; разом вони ніколи не виконують більше, ніж тут.',
@@ -467,12 +517,17 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
     permissionsAgentLine: '{agent}: {line}',
     appearance: 'Вигляд',
     light: 'Світла',
+    aurora: 'Aurora',
+    mono: 'Mono',
+    languages: 'Мови',
+    behavior: 'Поведінка',
     dark: 'Темна',
     system: 'Як у системі',
     notifications: 'Сповіщення',
     waiting: 'Чекає на вас',
     limits: 'Ліміти',
     spawned: 'Сесії, запущені агентами',
+    scheduled: 'Запуски за розкладом',
     finished: 'Завершено',
     offerClipboardScreenshots: 'Пропонувати знімки екрана з буфера обміну',
     keepAwake: 'Не давати комп’ютеру заснути',

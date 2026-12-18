@@ -6,11 +6,15 @@ import { ControlledAgent } from '../fixtures/controlled-agent'
 import { SELF_CHECKS } from '../../src/main/selfcheck/checks'
 import { defaultState } from '../../src/main/store'
 import { git } from '../../src/main/git'
+import type { LaunchDeps } from '../../src/main/launch'
 
 vi.mock('../../src/main/agents/acp-session', () => ({ AcpSession: ControlledAgent }))
 vi.mock('../../src/main/launch', async (original) => ({
   ...(await original<typeof import('../../src/main/launch')>()),
-  prepareSessionLaunch: async () => ({}),
+  prepareSessionLaunch: async (_state: unknown, sessionId: string, deps?: Partial<LaunchDeps>) => {
+    deps?.molylabMcp?.issueToken(sessionId)
+    return {}
+  },
   buildSessionLaunch: () => ({ env: {}, claudeOptions: {}, mcpServers: [] })
 }))
 vi.mock('../../src/main/agents/shell-path', () => ({ resolveShellEnv: async () => process.env }))
@@ -53,3 +57,32 @@ it.each(['peer-refused', 'identity-env', 'limit-event'])(
     }
   }
 )
+
+it('the moly check binds its probe token to the space and revokes it when the check ends', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'moly-probe-token-'))
+  const state = defaultState()
+  const issueToken = vi.fn<NonNullable<LaunchDeps['molylabMcp']>['issueToken']>(() => ({
+    url: '',
+    token: ''
+  }))
+  const revoke = vi.fn()
+  const reached = new Error('adapter reached')
+  vi.spyOn(ControlledAgent, 'spawn').mockRejectedValue(reached)
+  try {
+    const check = SELF_CHECKS.find(({ id }) => id === 'moly-answers-claude')
+    if (!check) throw new Error('Missing probe')
+    await expect(
+      check.run({
+        pathValue: '',
+        tmpRoot: root,
+        state: () => state,
+        molylabMcp: { issueToken, revoke }
+      })
+    ).rejects.toBe(reached)
+    const [[sessionId, options]] = issueToken.mock.calls
+    expect(options).toEqual({ spaceId: state.spaces[0].id })
+    expect(revoke).toHaveBeenCalledWith(sessionId)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

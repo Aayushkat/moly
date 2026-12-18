@@ -6,7 +6,7 @@ import type {
   PowerSource,
   Settings
 } from '../../shared/types'
-import type { Choice } from './orchestrator-settings-view'
+import type { Choice } from './choice'
 import { t, type StringKey } from './strings/t'
 
 // Windows' LIDACTION indexes, in order.

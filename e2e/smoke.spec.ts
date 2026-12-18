@@ -20,6 +20,7 @@ import {
   waitForAgentStart,
   type Launched
 } from './launch'
+import { fixtureBin, fixturePath } from './host'
 import { makeClaudeBase, makeCodexBase } from '../tests/fixtures/config-fixtures'
 import { createOwnConfigSet } from '../src/main/config/own-set'
 import { solidPng } from '../tests/fixtures/png'
@@ -1150,6 +1151,7 @@ async function launchTwoClaudeAccounts(
         email: null,
         createdAt: new Date().toISOString()
       })
+      await writeFile(join(configDir, '.stub-status.json'), JSON.stringify({ loggedIn: true }))
       if (id === 'A') await writeFile(join(configDir, fakeFile), content)
       else accountB = configDir
     }
@@ -1158,7 +1160,12 @@ async function launchTwoClaudeAccounts(
     await mkdir(join(dir, 'user-data'), { recursive: true })
     tweak(state)
     await writeFile(join(dir, 'user-data', 'state.json'), JSON.stringify(state))
-    return { MOLY_ACCOUNTS_ROOT: root, MOLY_CLAUDE_BASE: base }
+    return {
+      MOLY_ACCOUNTS_ROOT: root,
+      MOLY_CLAUDE_BASE: base,
+      MOLY_RESOLVING_SHELL_ENV: '1',
+      PATH: fixturePath([fixtureBin()])
+    }
   })
   return { launched, accountB }
 }
@@ -1940,10 +1947,14 @@ test('Skills shows library, toggles placements in an own-config space and keeps 
     const screen = page.getByRole('region', { name: 'Skills', exact: true })
     const panel = page.getByRole('navigation', { name: t('skills.sidebar'), exact: true })
     await panel.getByRole('button', { name: t('skills.library'), exact: true }).click()
-    await expect(screen.getByRole('heading', { name: 'alpha', exact: true })).toBeVisible()
-    await expect(
-      screen.getByRole('article').filter({ hasText: 'alpha' }).getByText('quality', { exact: true })
-    ).toBeVisible()
+    const card = screen.getByRole('article').filter({
+      has: page.getByRole('heading', {
+        name: `alpha ${t('skillBatch.removeOne', { name: 'alpha' })}`,
+        exact: true
+      })
+    })
+    await expect(card.getByRole('button', { name: 'alpha', exact: true })).toBeVisible()
+    await expect(card.getByText('quality', { exact: true })).toBeVisible()
     await panel.getByRole('button', { name: 'Pet', exact: true }).click()
     const toggle = screen.getByRole('switch', { name: 'alpha · On here', exact: true })
     await expect(toggle).not.toBeChecked()

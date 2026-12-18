@@ -10,9 +10,10 @@ import {
   type SetStateAction,
   type SyntheticEvent
 } from 'react'
-import type { MolyEvent, SkillUsage } from '../../../../shared/types'
+import type { MolyEvent, SkillFlow, SkillUsage } from '../../../../shared/types'
+import { failure } from '../../format'
+import { useMoly } from '../../store'
 import { t, type StringKey } from '../../strings/t'
-import { failure } from './view-model'
 
 export type Action = {
   busy: boolean
@@ -63,6 +64,14 @@ export function useModal(
       if (!busy) onClose()
     }
   }
+}
+
+export function useSkillFlows(): ReturnType<typeof useLoaded<SkillFlow[]>> {
+  return useLoaded(
+    async () => (await window.moly.readSkills()).skillFlows,
+    [],
+    'skillFlows.loadFailed'
+  )
 }
 
 export function useLoaded<T>(
@@ -138,4 +147,14 @@ export function useSkillUsage(): SkillUsageState {
     }
   }, [])
   return { usage, reading, error }
+}
+
+// Scrolls to the section a link asked the page for, once, then forgets it.
+export function useSkillsSection(): void {
+  const section = useMoly((store) => store.skillsSection)
+  useEffect(() => {
+    if (!section) return
+    document.getElementById(section)?.scrollIntoView()
+    useMoly.setState({ skillsSection: null })
+  }, [section])
 }

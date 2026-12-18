@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import {
   CLEANUP_AGES,
   FREE_KINDS,
@@ -6,26 +5,18 @@ import {
   type CleanupRun,
   type FreeKind
 } from '../../../shared/storage'
-import { formatLocalDay, sizeLabel } from '../format'
 import { run } from '../store'
-import { plural, t } from '../strings/t'
+import { t } from '../strings/t'
 import { BoardSection } from './BoardPage'
-
-function lastRunLine(last: CleanupRun): string {
-  const day = formatLocalDay(last.at)
-  return last.bytes > 0
-    ? t('storage.auto.lastFreed', { day, size: sizeLabel(last.bytes) })
-    : t('storage.auto.lastNothing', { day })
-}
+import { CleanupRuns } from './CleanupRuns'
 
 export function AutoCleanupBox({
   auto,
-  last
+  runs
 }: {
   auto: AutoCleanup
-  last: CleanupRun | null
+  runs: CleanupRun[]
 }): React.JSX.Element {
-  const [showing, setShowing] = useState(false)
   const save = (patch: Partial<AutoCleanup>): void =>
     run(window.moly.updateSettings({ autoCleanup: { ...auto, ...patch } }))
   const toggleKind = (kind: FreeKind): void =>
@@ -48,31 +39,7 @@ export function AutoCleanupBox({
         />
         <p className="text-xs text-muted">
           {auto.on ? t('storage.auto.on') : t('storage.auto.off')}
-          {last && (
-            <>
-              {' '}
-              {lastRunLine(last)}
-              {last.items.length > 0 && (
-                <>
-                  <span className="sep">·</span>
-                  <button type="button" className="link" onClick={() => setShowing(!showing)}>
-                    {t(showing ? 'storage.auto.hide' : 'storage.auto.show')}
-                  </button>
-                </>
-              )}
-            </>
-          )}
         </p>
-        {last && showing && (
-          <ul className="col-span-2 mt-1 text-xs text-muted">
-            {last.items.map((item) => (
-              <li key={item} className="truncate">
-                {item}
-              </li>
-            ))}
-            {last.more > 0 && <li>{plural('storage.auto.more', last.more)}</li>}
-          </ul>
-        )}
         {auto.on && (
           <div className="col-span-2 mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-fg-2">
             <label className="flex items-center gap-1.5">
@@ -107,6 +74,7 @@ export function AutoCleanupBox({
           </div>
         )}
       </div>
+      <CleanupRuns runs={runs} />
     </BoardSection>
   )
 }

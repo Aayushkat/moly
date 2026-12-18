@@ -7,11 +7,9 @@ import type {
   SkillSource,
   PlacementState,
   SkillsScope,
-  SkillsSnapshot,
   SkillsTarget
 } from '../../../../shared/types'
 import { t } from '../../strings/t'
-import { errorMessage } from '../../format'
 
 export { scopeKey } from '../../../../shared/types'
 
@@ -25,8 +23,6 @@ export const managedNames = (targets: SkillsTarget[]): Set<string> =>
       Object.keys(target.states).filter((name) => managed(target.states[name]))
     )
   )
-export const failure = (error: unknown, fallback: string): string =>
-  error instanceof Error ? errorMessage(error) : fallback
 export const placeable = (scope: SkillsScope): boolean =>
   scope.targets.some((target) => target.vendor !== 'grok')
 export const isSharedSpace = (scope: SkillsScope): boolean =>
@@ -105,11 +101,6 @@ export function presetCount(preset: SkillPreset, scope: SkillsScope): number {
   return [...new Set(preset.skills)].filter((name) =>
     switchTargets(scope).some((target) => managed(target.states[name]))
   ).length
-}
-export function spaceTargetIds(snapshot: SkillsSnapshot): string[] {
-  return snapshot.scopes.flatMap(({ scope, targets }) =>
-    scope.kind === 'space' ? targets.map((target) => target.id) : []
-  )
 }
 
 export function presetResult(result: PresetResult): string {

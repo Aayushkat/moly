@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   type CheckRound,
   checkingLine,
+  lastAutoTryLine,
   offersTestsGoal,
+  stuckAutoTryLines,
   stuckText,
   taskRounds,
   testsGoalText
@@ -18,21 +20,10 @@ import {
 import type { LiveStage, LiveTestRun } from '../../src/shared/orchestrator/test-progress'
 import type { SessionWork, WorkChecks, WorkItem } from '../../src/shared/types'
 import { TESTS_ONLY_STEP } from '../../src/shared/work-step'
-import { TASK_PLAN } from '../fixtures/orchestrator'
+import { orchestratorTask } from '../fixtures/orchestrator'
 import { doneItem, workItem, workOf } from '../fixtures/work-item'
 
-const task = (patch: Partial<OrchestratorTask> = {}): OrchestratorTask => ({
-  id: 't',
-  goalId: 'g',
-  title: 'Add hello',
-  dependsOn: [],
-  molyTaskId: 'm',
-  step: 'checking',
-  status: 'running',
-  waitsUntil: null,
-  ...TASK_PLAN,
-  ...patch
-})
+const task = orchestratorTask
 const check = (patch: Partial<TaskCheck>): TaskCheck => ({
   phase: 'tests',
   failedRounds: 0,
@@ -70,8 +61,11 @@ describe('checkingLine', () => {
     expect(checkingLine(task({ check: check({ phase: 'pull' }), pull }))).toBe(
       'Pull request #7 · GitHub checks'
     )
-    expect(checkingLine(task({ check: check({ waitsForRoom: true }) }))).toBe(
-      'Waits for room on this Mac'
+    expect(checkingLine(task({ check: check({ waitsForRoom: 'load' }) }))).toBe(
+      'Waits for room on this Mac · the Mac is busy'
+    )
+    expect(checkingLine(task({ check: check({ waitsForRoom: 'memory' }) }))).toBe(
+      'Waits for room on this Mac · the Mac’s memory is full'
     )
     expect(checkingLine(task({ status: 'stuck', check: check({}) }))).toBeNull()
     expect(checkingLine(task({ step: 'building' }))).toBeNull()
@@ -353,6 +347,22 @@ describe('taskRounds', () => {
     it('says running until a stage started', () => {
       expect(testsLine(live({ stages: [stage({ status: 'waiting' })] }))?.text).toBe('running')
     })
+
+    it('says it waits for room, with the reason, instead of running', () => {
+      const tests = (
+        patch: Partial<TaskCheck>,
+        run?: LiveTestRun
+      ): CheckRound['lines'][number] | undefined =>
+        latestRound(task({ check: check(patch) }), undefined, undefined, run)[0]
+      expect(tests({ waitsForRoom: 'load' })).toMatchObject({
+        glyph: 'idle',
+        text: 'waiting for room · the Mac is busy'
+      })
+      expect(tests({ waitsForRoom: 'memory' }, live())).toMatchObject({
+        glyph: 'idle',
+        text: 'waiting for room · the Mac’s memory is full'
+      })
+    })
   })
 
   it('says how many tests a failed round failed and names them', () => {
@@ -546,5 +556,40 @@ describe('taskRounds', () => {
     expect(
       taskRounds(after, workOf([doneItem(), { ...fixItem, state: 'done' }]), undefined, undefined)
     ).toHaveLength(1)
+  })
+})
+
+describe('automatic tries on a card', () => {
+  const NOW = new Date('2026-12-11T14:00:00')
+  const stuckOn = (
+    kind: 'tests-failed' | 'limit' | 'needs-author',
+    patch: Partial<OrchestratorTask> = {}
+  ): OrchestratorTask => task({ status: 'stuck', stop: { kind, at: NOW.toISOString() }, ...patch })
+
+  it('says what a stuck task waits for, and nothing when it waits for the author', () => {
+    expect(stuckAutoTryLines(stuckOn('tests-failed'), NOW)).toEqual([
+      t('orchestrator.stuck.autoNext.mainMoves')
+    ])
+    expect(stuckAutoTryLines(stuckOn('limit'), NOW)).toEqual([
+      t('orchestrator.stuck.autoNext.at', { time: '14:30' })
+    ])
+    expect(stuckAutoTryLines(stuckOn('needs-author'), NOW)).toEqual([])
+  })
+
+  it('says it tries any moment once its wait is over', () => {
+    expect(stuckAutoTryLines(stuckOn('limit'), new Date('2026-12-11T14:31:00'))).toEqual([
+      t('orchestrator.stuck.autoNext.now')
+    ])
+  })
+
+  it('counts the last try, and stops promising another once the tries are used', () => {
+    const lastAutoTry = { cause: 'main-moved', at: '2026-12-11T13:00:00Z' } as const
+    expect(lastAutoTryLine(task({ autoTries: 1, lastAutoTry }))).toBe(
+      'Tried again by itself after main moved on (1 of 2)'
+    )
+    expect(lastAutoTryLine(task())).toBeNull()
+    expect(stuckAutoTryLines(stuckOn('tests-failed', { autoTries: 2, lastAutoTry }), NOW)).toEqual([
+      'Tried again by itself after main moved on (2 of 2)'
+    ])
   })
 })

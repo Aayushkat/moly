@@ -50,6 +50,7 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
       always: 'Зливати завжди',
       notNow: 'Не зараз',
       merged: 'Злито в локальну папку.',
+      hide: 'Приховати',
       inFolder: 'Ця робота вже є в локальній папці.',
       undo: 'Скасувати',
       openFolder: 'Відкрити папку',
@@ -72,6 +73,10 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
   },
   board: {
     title: 'Дошка',
+    failed: {
+      title: 'Не вдалося показати дошку',
+      body: 'Решта Moly продовжує працювати.'
+    },
     needYou: 'Чекають на вас: {count}',
     countCapped: '{count}+',
     running: 'Працюють: {count}',
@@ -217,6 +222,7 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
       },
       idle: 'Нічого не в роботі',
       putAside: '{count} відкладено',
+      onHold: '{count} на паузі',
       show: 'Показати завдання',
       hide: 'Сховати завдання'
     },
@@ -246,8 +252,27 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
         needsYou: 'чекає на вас',
         waits: 'чекає',
         putAside: 'відкладено',
+        onHold: 'на паузі',
         idle: 'без роботи'
       }
+    },
+    hold: {
+      since: 'на паузі з {time}',
+      resume: 'Відновити',
+      resumeGoal: 'Відновити {title}',
+      resumeAll: 'Відновити всі',
+      hold: 'Поставити на паузу',
+      holdGoal: 'Поставити на паузу: {title}',
+      holdHint: 'Зупиниться в безпечній точці та звільнить місце й файли. Нічого не втрачається.'
+    },
+    goalMenu: {
+      label: 'Дії: {title}',
+      takeNext: 'Взяти наступною',
+      takeNextHint: 'Почнеться раніше за всі інші цілі в черзі.',
+      moveToEnd: 'У кінець черги',
+      drop: 'Відкинути ціль…',
+      dropAsk: 'Відкинути й видалити її worktree?',
+      dropConfirm: 'Відкинути'
     },
     section: {
       needsYou: 'Чекає на вас',
@@ -255,6 +280,7 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
       done: 'Нещодавно завершені',
       doneNote: 'кожне зникає через {hours} год після злиття',
       putAside: 'Відкладені',
+      onHold: 'На паузі',
       dropped: 'Вийшли з черги',
       putAsideNote:
         'Над ними не працюють. «Відновити» — щоб продовжити, «Видалити» — щоб прибрати.',
@@ -269,9 +295,9 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
       stopped: 'Зупинено: {text}',
       waitsUntil: 'Чекає · продовжить о {time}',
       waitsConnection: 'Чекає на з’єднання',
+      waitsForSlot: 'Чекає на вільне місце',
       mergesOnItsOwn: 'Готово · зіллється само',
       mergesNext: 'Зіллється наступним · інші чекають',
-      mergesNextAfter: '{doing} · зіллється наступним · інші чекають',
       waitsForMerge: 'Чекає, поки зіллється {title}',
       doneAt: '{at} · зникне {leaves}',
       answer: 'Відповісти',
@@ -345,6 +371,7 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
       testsNone: 'у цьому проєкті немає тестів',
       testsAfterChecks: 'після перевірок',
       testsRunning: 'виконуються',
+      testsWaitsForRoom: 'чекають на місце',
       testsRound: 'виконуються · раунд {round}',
       testsFixing: 'раунд {round} не пройшов · виправляються',
       testsFixingCounted: 'раунд {round}: не пройшли {failed} з {total} · виправляються',
@@ -398,9 +425,9 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
         connection: 'З’єднання; спробує ще раз саме',
         after: 'Поки {titles} буде {where}',
         afterFirst: 'Поки спершу завершиться {titles}',
-        sameFiles: '«{title}»: {files}',
         merge: 'Злиття {title}',
-        slotAuto: 'Місце для ще одного завдання · «Авто» стежить, скільки зараз потягне Mac',
+        slotAuto:
+          'Місце для ще одного завдання · «Авто»: по одному завданню на ядро, до 90% ядер цього комп’ютера',
         slot: 'Вільне місце · {count} одночасно',
         slotUnlimited: 'Почнеться, щойно на Mac з’явиться місце'
       },
@@ -448,7 +475,7 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
       steadyTest:
         'Усі тести пройшли, але {test} знадобилася друга спроба, тож я відкрив завдання, щоб зробити його стабільним',
       tasksAtOnceAuto:
-        '«Завдань одночасно» перейшло зі старого типового значення 3 на «Авто». Тепер Moly запускає стільки завдань, скільки потягне цей Mac.',
+        '«Завдань одночасно» перейшло зі старого типового значення 3 на «Авто». Тепер Moly запускає по одному завданню на ядро, до 90% ядер цього комп’ютера.',
       fastModeLapsed:
         'Швидкий режим вимкнено: тижневі ліміти скинулися о {time}. Робота йде зі звичайною швидкістю.',
       backlogSwitched:
@@ -485,6 +512,11 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
         passedInRound: 'Тести {title} пройшли в раунді {round}'
       },
       retried: '{title}: ще одна спроба',
+      autoRetried: {
+        'main-moved': '{title} сама пробує ще раз після того, як main зрушив',
+        waited: '{title} сама пробує ще раз після очікування',
+        cleared: '{title} сама пробує ще раз: причина зупинки зникла'
+      },
       updated: '{dependency} — {where}, тож {title} підтягує це і знову запускає тести',
       updatedConflict: '{dependency} — {where} і конфліктує з {title}, тож виконавець вливає це',
       ready: '{title} готово',
@@ -535,6 +567,7 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
       },
       mergeConflict:
         '{title} конфліктує з {target}, тож виконавець вливає {target} у свою гілку, і завдання перевіряють знову',
+      updatedForMerge: '{title} взяло {target} і знову проганяє тести перед злиттям',
       undone: {
         restore:
           'Прибрав {title} з {target}: {target} повернуто до стану перед ним. Робота лишається в гілці {branch}, а завдання відкладено',
@@ -571,8 +604,7 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
       builderRunsE2e: '«{title}» будує {builder}, бо він може запустити e2e-тести, що впали',
       asked: '{title} питає вас: {text}',
       answered: 'Ви відповіли {title}: {answer}',
-      decided:
-        'Ніхто вчасно не відповів {title}, тож обрано його пропозицію: {answer}. Чекає на ваше «Прийняти»'
+      decided: 'Ніхто вчасно не відповів {title}, тож обрано його пропозицію: {answer}'
     },
     story: {
       decided: {
@@ -755,7 +787,9 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
       testsRound: 'Виконуються тести · раунд {round}',
       waitsForRoom: 'Чекає на місце на цьому Mac',
       fixing: 'Виправлення · раунд {round}',
-      pull: 'Pull request #{number} · перевірки GitHub'
+      pull: 'Pull request #{number} · перевірки GitHub',
+      mergeRetest: 'Взяло {target} · знову проганяє тести перед злиттям',
+      resolving: 'Розв’язує конфлікт із {target}'
     },
     question: {
       label: '{agent} питає про {title}',
@@ -768,8 +802,8 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
         'Чекає лише це завдання. Якщо ви не відповісте, {agent} о {time} вирішить сам і позначить це в завданні.',
       waits: 'Лише це завдання чекає, поки ви не відповісте.',
       ownChoice: 'Власний вибір',
-      decidedNotice:
-        'Ніхто вчасно не відповів, тож {agent} обрав свою пропозицію: {answer}. Це завдання чекає на ваше «Прийняти».',
+      timerAnswer: 'Вирішено таймером: {answer}',
+      decidedNotice: 'Ніхто вчасно не відповів, тож {agent} обрав свою пропозицію: {answer}',
       decidedLine:
         'Moly обрала за вас у питанні, на яке ви не відповіли. Перевірте й натисніть «Прийняти».'
     },
@@ -834,6 +868,11 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
       },
       body: 'Застрягли: {stalled}. Чекають: {waiting}.'
     },
+    autoTried: {
+      'main-moved': 'Сама спробувала ще раз після того, як main зрушив ({count} з {max})',
+      waited: 'Сама спробувала ще раз після очікування ({count} з {max})',
+      cleared: 'Сама спробувала ще раз, коли причина зупинки зникла ({count} з {max})'
+    },
     stuck: {
       title: 'Застрягло',
       label: 'Застрягло: {title}',
@@ -849,6 +888,11 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
       other:
         'Завдання зупинилося і не може продовжити саме. Відкрийте завдання, щоб побачити чому.',
       others: 'Інші завдання тривають.',
+      autoNext: {
+        now: 'Сама спробує ще раз ось-ось',
+        at: 'Сама спробує ще раз о {time}',
+        mainMoves: 'Сама спробує ще раз, коли main зрушить'
+      },
       retry: 'Спробувати ще раз',
       show: 'Показати завдання',
       putAside: 'Відкласти'
@@ -864,6 +908,8 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
     update: {
       worktreeFailed: 'Не вдалося зробити тимчасову копію проєкту для оновлення: {reason}',
       noApp: 'Пакування завершилося, але застосунку в {path} немає',
+      packageTimedOut:
+        'Пакування не завершилося, і його зупинено. Якщо macOS питала, чи може codesign використати ключ Developer ID, виберіть «Завжди дозволяти» або в Keychain Access відкрийте «Отримати інформацію» ключа > «Керування доступом» і додайте /usr/bin/codesign',
       copyFailed: 'Не вдалося скопіювати запакований застосунок у папку оновлень: {reason}',
       startTimedOut: 'Запакований застосунок не відкрив вікно за {seconds} с',
       install: {
@@ -933,6 +979,7 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
       needsYou: 'Чекає на вас',
       waits: 'Чекає',
       putAside: 'Відкладено',
+      onHold: 'На паузі',
       idle: 'Без роботи'
     },
     row: {
@@ -951,9 +998,9 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
       checks: '{word} · {done}/{total}',
       sessions: 'Сесії {task}',
       folded: {
-        queued: '{queued} у черзі',
-        putAside: '{putAside} відкладено',
-        both: '{queued} у черзі · {putAside} відкладено'
+        queued: '{count} у черзі',
+        putAside: '{count} відкладено',
+        onHold: '{count} на паузі'
       },
       more: '… ще {count} — відкрийте панель «Завдання»'
     },
@@ -1014,9 +1061,10 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
     roundsFailed:
       'Тести проєкту не пройшли кілька разів поспіль ({count}), тож завдання застрягло:\n{output}',
     checksStuck: 'Перевірка цього завдання зупинилася, не завершившись, тож завдання застрягло.',
-    checksFlowGone: 'ланцюжка навичок «{name}» для перевірки завдань більше немає в Skill Manager',
-    planChecksFlowGone:
-      'ланцюжка навичок «{name}» для перевірки планів більше немає в Skill Manager',
+    checksFlowGone: 'пресету перевірки «{name}» для завдань більше немає в Skill Manager',
+    planChecksFlowGone: 'пресету перевірки «{name}» для планів більше немає в Skill Manager',
+    checksFlowWrongKind: '«{name}» не пресет перевірки коду, тому не може перевіряти завдання',
+    planChecksFlowWrongKind: '«{name}» не пресет перевірки плану, тому не може перевіряти плани',
     changesNotRead: 'Moly Lab не зміг прочитати зміни завдання, тож завдання застрягло: {message}',
     noHome: 'Домашнього worktree оркестратора більше немає',
     noBuilder: 'У завдання немає сесії виконавця',
@@ -1124,7 +1172,11 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
     acceptAskedBackToChecks:
       'вона повернулася на перевірку. Прийміть її знову, коли вона буде готова',
     manualPolicy: 'політика злиття цього проєкту — лише вручну, тож воно чекає на ваше «Прийняти»',
-    mergesNextHold: '{title} зіллється першим, бо його злиття натрапило на конфлікт',
+    mergeFailure: {
+      conflict: 'Злиття в {target} натрапило на конфлікт',
+      tests: 'Після взяття {target} впали його тести',
+      outOfTries: 'Не злилося за {count} спроби. Остання: {lastFailure}'
+    },
     undo: {
       action: 'Скасувати це злиття',
       undoing: 'Скасовуємо…',
@@ -1280,13 +1332,17 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
       summary: 'Перевірки: {flow}',
       none: 'Без перевірок',
       noFlow: 'Немає',
-      gone: 'Уже немає в Skill Manager',
-      beforePlan: 'Перед стартом плану',
-      beforePlanLine: 'Читає кожен план, перш ніж агенти його будують.',
+      gone: 'Пресета «{name}» більше немає в Skill Manager. Виберіть інший пресет або «Немає».',
+      wrongKind: {
+        plan: '«{name}» не пресет перевірки плану. Виберіть інший пресет або «Немає».',
+        code: '«{name}» не пресет перевірки коду. Виберіть інший пресет або «Немає».'
+      },
+      beforePlan: 'Перевірка плану',
+      beforePlanLine: 'Після того як планувальник напише план, перш ніж агенти почнуть збірку.',
       beforePlanNone: 'Плани стартують без перевірки',
-      afterTask: 'Після того як завдання збудовано',
+      afterTask: 'Перевірка завдання',
       afterTaskLine:
-        'Переглядає код, домагається виправлення зауважень, а потім запускає тести проєкту.',
+        'Після збірки завдання: переглядає код, домагається виправлення зауважень, а потім запускає тести проєкту.',
       afterTaskNone: 'Лише тести проєкту',
       recheckAfterFixes: 'Повторна перевірка після виправлень',
       recheckAfterFixesLine: 'Що перевірки читають знову, коли їхні зауваження виправлено.',
@@ -1365,7 +1421,7 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
       atOnce: '{count} одночасно',
       auto: 'Авто',
       autoLine:
-        'Обирає число за ядрами й пам’яттю цього Mac і зменшує його, поки Mac перевантажений.',
+        'По одному завданню на ядро, до 90% ядер цього комп’ютера з округленням униз, щонайменше одне завдання.',
       oneAtOnce: 'По одному, найлегше для тарифу',
       unlimited: 'Без обмежень',
       unlimitedLine:
@@ -1440,6 +1496,11 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
     },
     run: {
       withEffort: '{name} · {effort}'
+    },
+    whoReviews: {
+      title: 'Хто перевіряє',
+      lead: 'Агент, модель і зусилля для перевірок.',
+      missingSkill: '{agent} не бачить {skill}.'
     },
     whoBuilds: {
       title: 'Хто що будує',

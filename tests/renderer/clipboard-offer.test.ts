@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { offerFor } from '../../src/renderer/src/clipboard-offer'
+import { offerFor, shouldCheckClipboard } from '../../src/renderer/src/clipboard-offer'
 
 const image = { key: 'k1', width: 800, height: 600 }
 
@@ -18,3 +18,15 @@ it('offers nothing for text only or an empty clipboard, which both peek as no im
 it('offers nothing while no chat is open', () => {
   expect(offerFor({ peek: image, chatOpen: false, handled: [] })).toBeNull()
 })
+
+it.each([
+  [true, true, true, true],
+  [false, true, true, false],
+  [true, false, true, false],
+  [true, true, false, false]
+])(
+  'checks only while focused with an open chat and enabled: %s %s %s',
+  (focused, chatOpen, enabled, expected) => {
+    expect(shouldCheckClipboard({ focused, chatOpen, enabled })).toBe(expected)
+  }
+)

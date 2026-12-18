@@ -131,6 +131,66 @@ describe('orchestratorFolds', () => {
 })
 
 describe('fold summary', () => {
+  it('shows plain text in the first and last digest texts, preserving link syntax', () => {
+    const [fold] = folds(
+      orchestratorFolds(
+        [
+          message('# **First** *line* with `code`', { startedAt: at(16, 9) }),
+          message('- **Last** _plain words_ [link](https://example.com)', {
+            startedAt: at(16, 10)
+          })
+        ],
+        NOW
+      )
+    )
+    expect(fold.digest).toMatchObject({
+      first: 'First line with code',
+      last: 'Last plain words [link](https://example.com)'
+    })
+  })
+
+  it.each(['✅', '⏳', '⏸', '⚠️'])('drops a trailing %s status line', (icon) => {
+    const [fold] = folds(
+      orchestratorFolds(
+        [
+          message(`**Result.**\r\n\r\n${icon} **Status.** More details.\r\n \r\n`, {
+            startedAt: at(16, 9)
+          })
+        ],
+        NOW
+      )
+    )
+    expect(fold.digest).toMatchObject({ first: 'Result.', last: 'Result.' })
+  })
+
+  it('skips status-only and markdown-only texts when choosing the first and last', () => {
+    const [fold] = folds(
+      orchestratorFolds(
+        [
+          message('⏳ **Still working.**', { startedAt: at(16, 9) }),
+          message('**Result.**', { startedAt: at(16, 10) }),
+          message('```ts\nconst hidden = true\n```', { startedAt: at(16, 11) }),
+          message('✅ **Done.**', { startedAt: at(16, 12) })
+        ],
+        NOW
+      )
+    )
+    expect(fold.digest).toMatchObject({ first: 'Result.', last: 'Result.' })
+  })
+
+  it('keeps a middle status line and a trailing icon without a bold label', () => {
+    const [fold] = folds(
+      orchestratorFolds(
+        [message('⏳ **Still working.**\nMore work.\n✅ Done.', { startedAt: at(16, 9) })],
+        NOW
+      )
+    )
+    expect(fold.digest).toMatchObject({
+      first: '⏳ Still working.\nMore work.\n✅ Done.',
+      last: '⏳ Still working.\nMore work.\n✅ Done.'
+    })
+  })
+
   it('counts the lines that tell of a merge or a stuck task and keeps the first and last text', () => {
     const [fold] = folds(
       orchestratorFolds(

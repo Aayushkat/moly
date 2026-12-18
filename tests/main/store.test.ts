@@ -1,3 +1,4 @@
+import { appendCleanupRun } from '../../src/shared/storage'
 import {
   mkdtempSync,
   mkdirSync,
@@ -17,13 +18,14 @@ import {
   parseState,
   StateStore
 } from '../../src/main/store'
+import { rememberClipboardImage } from '../../src/shared/clipboard-image'
 import { parsePayload } from '../../src/main/ipc-payload'
 import { stamped } from '../../src/main/written-by'
 import { DEFAULT_STRICT_LINKS } from '../../src/main/strict/strict-lists'
 import { EMPTY_IDENTITY } from '../../src/shared/types'
 import { t } from '../../src/renderer/src/strings/t'
 import { connect } from '../../src/main/outside-apps/connections'
-import type { SessionGoal, SessionWork } from '../../src/shared/types'
+import type { AppState, Schedule, SessionGoal, SessionWork, Settings } from '../../src/shared/types'
 import { sessionOf, taskOf } from '../fixtures/session'
 
 describe('defaultState', () => {
@@ -36,7 +38,8 @@ describe('defaultState', () => {
       waiting: true,
       finished: true,
       limits: true,
-      spawned: true
+      spawned: true,
+      scheduled: true
     })
     expect(state.settings.appearance).toBe('system')
     expect(state.settings.sidebarCollapsed).toBe(false)
@@ -98,6 +101,38 @@ describe('StateStore', () => {
     expect(JSON.parse(readFileSync(filePath, 'utf8'))).toEqual(stamped(state))
   })
 
+  it('defaults old clipboard history and rejects malformed keys', () => {
+    expect(
+      parseState(JSON.stringify({ ...defaultState(), offeredClipboardImages: undefined }))
+        ?.offeredClipboardImages
+    ).toEqual([])
+    for (const offeredClipboardImages of [null, 'key', [12]]) {
+      expect(parseState(JSON.stringify({ ...defaultState(), offeredClipboardImages }))).toBeNull()
+    }
+  })
+
+  it('keeps the last 50 distinct offered image identities across restarts', async () => {
+    const store = createStore(filePath)
+    for (let i = 0; i < 55; i++) {
+      store.update((state) => {
+        state.offeredClipboardImages = rememberClipboardImage(
+          state.offeredClipboardImages,
+          `key-${i}`
+        )
+      })
+    }
+    store.update((state) => {
+      state.offeredClipboardImages = rememberClipboardImage(state.offeredClipboardImages, 'key-10')
+    })
+    const keys = store.get().offeredClipboardImages
+    expect(keys).toHaveLength(50)
+    expect(new Set(keys).size).toBe(50)
+    expect(keys).not.toContain('key-4')
+    expect(keys.at(-1)).toBe('key-10')
+    await store.flush()
+    expect(createStore(filePath).get().offeredClipboardImages).toEqual(keys)
+  })
+
   it('defaults older state to outside access off without a migration', () => {
     const older = { ...defaultState(), outsideApps: undefined }
     expect(parseState(JSON.stringify(older))?.outsideApps).toEqual({
@@ -140,6 +175,58 @@ describe('StateStore', () => {
     }
   ])('refuses malformed outside-app state: %j', (outsideApps) => {
     expect(parseState(JSON.stringify({ ...defaultState(), outsideApps }))).toBeNull()
+  })
+
+  it('reads older state with no schedules and scheduled run notifications on', () => {
+    const older = defaultState() as Partial<AppState>
+    delete older.schedules
+    const notifications: Partial<Settings['notifications']> = { ...older.settings?.notifications }
+    delete notifications.scheduled
+    const state = parseState(
+      JSON.stringify({ ...older, settings: { ...older.settings, notifications } })
+    )
+    expect(state?.schedules).toEqual([])
+    expect(state?.settings.notifications.scheduled).toBe(true)
+  })
+
+  it('persists a schedule and its runs across restarts', async () => {
+    const store = createStore(filePath)
+    const schedule: Schedule = {
+      taskId: 'task',
+      agent: 'codex',
+      prompt: 'Check the open pull requests',
+      days: [1, 5],
+      time: '09:00',
+      pausedAt: '2026-12-15T08:00:00.000Z',
+      resumedAt: null,
+      runs: [{ at: '2026-12-14T08:00:00.000Z', outcome: 'started', sessionId: 'run' }]
+    }
+    store.update((state) => {
+      state.schedules = [schedule]
+    })
+    await store.flush()
+    expect(createStore(filePath).get().schedules).toEqual([schedule])
+  })
+
+  it.each([
+    { time: '9:00' },
+    { days: [7] },
+    { pausedAt: 'no' },
+    { runs: [{ at: 'later', outcome: 'started', sessionId: null }] },
+    { runs: [{ at: '2026-12-14T08:00:00.000Z', outcome: 'skipped', sessionId: null }] }
+  ])('refuses a malformed schedule: %j', (patch) => {
+    const schedule = {
+      taskId: 'task',
+      agent: 'claude',
+      prompt: 'p',
+      days: [1],
+      time: '09:00',
+      pausedAt: null,
+      resumedAt: null,
+      runs: [],
+      ...patch
+    }
+    expect(parseState(JSON.stringify({ ...defaultState(), schedules: [schedule] }))).toBeNull()
   })
 
   it('persists Higgsfield connections with their signed-out flag across restarts', async () => {
@@ -187,6 +274,7 @@ describe('StateStore', () => {
   it('defaults clipboard screenshot offers on for older files and persists the switch across a restart', async () => {
     const legacy = defaultState()
     Reflect.deleteProperty(legacy.settings, 'offerClipboardScreenshots')
+    mkdirSync(dirname(filePath), { recursive: true })
     mkdirSync(dirname(filePath), { recursive: true })
     writeFileSync(filePath, JSON.stringify(legacy))
     const store = createStore(filePath)
@@ -257,27 +345,118 @@ describe('StateStore', () => {
   it('keeps automatic cleanup off by default, persists its choices and last run, and reads older files', async () => {
     const store = createStore(filePath)
     expect(store.get().settings.autoCleanup.on).toBe(false)
-    expect(store.get().lastCleanup).toBeNull()
+    expect(store.get().cleanupRuns).toEqual([])
     const [patch] = parsePayload('updateSettings', [
       { autoCleanup: { on: true, ageDays: 30, kinds: ['chats'] } }
     ])
-    const run = { at: '2026-11-14T09:00:00.000Z', bytes: 1_200_000_000, items: ['~/x'], more: 0 }
+    const run = {
+      at: '2026-11-14T09:00:00.000Z',
+      bytes: 1_200_000_000,
+      items: ['~/x'],
+      more: 0,
+      ageDays: 30 as const,
+      kept: []
+    }
     store.update((state) => {
       Object.assign(state.settings, patch)
-      state.lastCleanup = run
+      state.cleanupRuns = [run]
       state.tasks = [taskOf('t', { packagesFreed: true })]
     })
     await store.flush()
     const reloaded = createStore(filePath).get()
     expect(reloaded.settings.autoCleanup).toEqual({ on: true, ageDays: 30, kinds: ['chats'] })
-    expect(reloaded.lastCleanup).toEqual(run)
+    expect(reloaded.cleanupRuns).toEqual([run])
     expect(reloaded.tasks[0].packagesFreed).toBe(true)
     const legacy = defaultState()
     Reflect.deleteProperty(legacy.settings, 'autoCleanup')
-    Reflect.deleteProperty(legacy, 'lastCleanup')
+    Reflect.deleteProperty(legacy, 'cleanupRuns')
     const parsed = parseState(JSON.stringify(legacy))
     expect(parsed?.settings.autoCleanup.on).toBe(false)
-    expect(parsed?.lastCleanup).toBeNull()
+    expect(parsed?.cleanupRuns).toEqual([])
+  })
+
+  it('moves the last cleanup from an older file into history and saves it without changing the state version', async () => {
+    const run = { at: '2026-11-14T09:00:00.000Z', bytes: 123, items: ['~/old'], more: 2 }
+    const legacy = { ...defaultState(), lastCleanup: run }
+    Reflect.deleteProperty(legacy, 'cleanupRuns')
+    legacy.settings.autoCleanup.ageDays = 60
+    mkdirSync(dirname(filePath), { recursive: true })
+    writeFileSync(filePath, JSON.stringify(legacy))
+    const store = createStore(filePath)
+    expect(store.get().cleanupRuns).toEqual([{ ...run, ageDays: 60, kept: [] }])
+    await store.flush()
+    const saved = JSON.parse(readFileSync(filePath, 'utf8'))
+    expect(saved.version).toBe(legacy.version)
+    expect(saved).not.toHaveProperty('lastCleanup')
+    expect(createStore(filePath).get().cleanupRuns).toEqual(store.get().cleanupRuns)
+  })
+
+  it('bounds saved history and labels without losing the removed item count', async () => {
+    const runs = Array.from({ length: 12 }, (_, index) => ({
+      at: new Date(Date.UTC(2026, 10, 20 - index)).toISOString(),
+      bytes: index,
+      ageDays: 14,
+      items: Array.from({ length: 55 }, (_, i) => `item-${i}`),
+      more: 3,
+      kept: [
+        { kind: 'chats', reason: 'refused', count: 8, labels: Array(8).fill('Kept: changed.') }
+      ]
+    }))
+    mkdirSync(dirname(filePath), { recursive: true })
+    writeFileSync(filePath, JSON.stringify({ ...defaultState(), cleanupRuns: runs }))
+    const store = createStore(filePath)
+    const history = store.get().cleanupRuns
+    expect(history).toHaveLength(10)
+    expect(history.map(({ at }) => at)).toEqual(runs.slice(0, 10).map(({ at }) => at))
+    expect(history[0].items).toHaveLength(50)
+    expect(history[0].more).toBe(8)
+    expect(history[0].kept[0]).toEqual({
+      kind: 'chats',
+      reason: 'refused',
+      count: 8,
+      labels: Array(5).fill('Kept: changed.')
+    })
+    await store.flush()
+    expect(createStore(filePath).get().cleanupRuns).toEqual(history)
+  })
+
+  it('prepends each cleanup run and drops only the oldest past ten', () => {
+    const run = {
+      at: '2026-11-14T09:00:00.000Z',
+      bytes: 0,
+      items: [],
+      more: 0,
+      ageDays: 14 as const,
+      kept: []
+    }
+    const previous = Array.from({ length: 10 }, (_, i) => ({ ...run, bytes: i + 1 }))
+    expect(appendCleanupRun(previous, run)).toEqual([run, ...previous.slice(0, 9)])
+    expect(previous).toHaveLength(10)
+    expect(appendCleanupRun([], run)).toEqual([run])
+  })
+
+  it('validates every saved cleanup run and kept group', () => {
+    const run = {
+      at: '2026-11-14T09:00:00.000Z',
+      bytes: 123,
+      items: [],
+      more: 0,
+      ageDays: 30,
+      kept: []
+    }
+    for (const patch of [
+      { ageDays: 15 },
+      { kept: null },
+      { kept: [{ kind: 'other', reason: 'recent', count: 1, labels: [] }] },
+      { kept: [{ kind: 'chats', reason: 'unknown', count: 1, labels: [] }] },
+      { kept: [{ kind: 'chats', reason: 'recent', count: -1, labels: [] }] },
+      { kept: [{ kind: 'chats', reason: 'recent', count: 1, labels: [123] }] }
+    ]) {
+      expect(
+        parseState(JSON.stringify({ ...defaultState(), cleanupRuns: [{ ...run, ...patch }] }))
+      ).toBeNull()
+    }
+    expect(parseState(JSON.stringify({ ...defaultState(), cleanupRuns: null }))).toBeNull()
   })
 
   it('shares tasks across the orchestrators on Auto by default, persists a change and reads older files', async () => {
@@ -372,6 +551,21 @@ describe('StateStore', () => {
     expect(createStore(filePath).get().settings).toMatchObject({
       boardSelected: true,
       openedSessions: ['fine']
+    })
+  })
+
+  it('selects the board for the next start and keeps the opened chats', async () => {
+    const store = createStore(filePath)
+    store.update((state) => {
+      state.sessions = [sessionOf('a')]
+    })
+    const spaceId = store.get().spaces[0].id
+    store.rememberSelection({ spaceId, sessionId: 'a', taskId: 'a' })
+    store.selectBoard()
+    await store.flush()
+    expect(createStore(filePath).get().settings).toMatchObject({
+      boardSelected: true,
+      openedSessions: ['a']
     })
   })
 
@@ -717,7 +911,7 @@ describe('StateStore', () => {
   it("old state gets the four new fields' defaults", () => {
     const state = defaultState()
     const raw = structuredClone(state)
-    for (const key of ['strictMode', 'configMode', 'ownConfigDir'])
+    for (const key of ['strictMode', 'configMode', 'ownConfigDir', 'jiraFilter'])
       Reflect.deleteProperty(raw.spaces[0], key)
     Reflect.deleteProperty(raw.settings, 'strictHomeLinks')
     mkdirSync(join(directory, 'data'), { recursive: true })
@@ -728,7 +922,8 @@ describe('StateStore', () => {
     expect(state.spaces[0]).toMatchObject({
       strictMode: false,
       configMode: 'shared',
-      ownConfigDir: null
+      ownConfigDir: null,
+      jiraFilter: null
     })
     expect(state.settings.strictHomeLinks).toEqual(DEFAULT_STRICT_LINKS)
   })
@@ -983,6 +1178,16 @@ describe('StateStore', () => {
     Reflect.set(localMerge.refused, 'kind', 'other')
     expect(parseState(JSON.stringify(state))).toBeNull()
   })
+
+  it.each([{ sessionId: 42 }, { hidden: 'yes' }])(
+    'refuses malformed merge visibility: %j',
+    (patch) => {
+      const state = defaultState()
+      state.tasks = [taskOf('t', { localMerge: { merge: { before: 'a', commit: 'b', tip: 'c' } } })]
+      Object.assign(state.tasks[0].localMerge?.merge ?? {}, patch)
+      expect(parseState(JSON.stringify(state))).toBeNull()
+    }
+  )
 
   it.each(['project override', 'space identity', 'aiAccounts'])(
     'refuses malformed M2 state: %s',
@@ -1277,6 +1482,15 @@ it('defaults legacy task tickets to null and rejects malformed ticket references
   expect(
     parseState(JSON.stringify({ ...state, tasks: [{ ...legacy, ticket: { provider: 'other' } }] }))
   ).toBeNull()
+  const jira = {
+    provider: 'jira',
+    id: 'OPS-7',
+    title: 'Logs',
+    url: 'https://team.atlassian.net/browse/OPS-7'
+  }
+  expect(
+    parseState(JSON.stringify({ ...state, tasks: [{ ...legacy, ticket: jira }] }))?.tasks[0].ticket
+  ).toEqual(jira)
 })
 
 it('older prompts gain empty images and malformed stored image lists are refused', () => {

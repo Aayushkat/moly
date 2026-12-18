@@ -269,6 +269,56 @@ it('adds Linear keys through the shared account list and displays workspace and 
   expect(window.moly.removeLinearAccount).toHaveBeenCalledExactlyOnceWith('linear')
 })
 
+it('adds a Jira site with address, email and token, keeping only the token out after a send', async () => {
+  const state = defaultState()
+  state.jiraAccounts = [
+    {
+      id: 'jira',
+      label: 'team.atlassian.net',
+      site: 'https://team.atlassian.net',
+      email: 'operator@example.test',
+      secretRef: 'ref',
+      createdAt: ''
+    }
+  ]
+  const add = vi.fn().mockRejectedValue(new Error('Jira rejected this email or API token'))
+  mockMoly({ addJiraAccount: add, removeJiraAccount: vi.fn().mockResolvedValue(state) })
+  const view = render(createElement(AccountsPanel, { state }))
+  const group = view.container.querySelector<HTMLElement>('section[aria-label="Jira"]')
+  if (!group) throw new Error('Missing Jira section')
+  expect(group.textContent).toContain('team.atlassian.net')
+  expect(group.textContent).toContain('operator@example.test')
+  const field = (name: string): HTMLInputElement => get(group, `input[aria-label="${name}"]`)
+  const [site, email, token] = [
+    'jira.accounts.site',
+    'jira.accounts.email',
+    'jira.accounts.token'
+  ].map((name) => field(t(name as Parameters<typeof t>[0])))
+  expect(token.type).toBe('password')
+  await change(site, 'https://team.atlassian.net')
+  await change(email, 'operator@example.test')
+  expect(button(group, 'Add account').disabled).toBe(true)
+  await change(token, 'fixture-token')
+  await click(button(group, 'Add account'))
+  expect(add).toHaveBeenCalledExactlyOnceWith(
+    'https://team.atlassian.net',
+    'operator@example.test',
+    'fixture-token'
+  )
+  expect([site.value, email.value, token.value]).toEqual([
+    'https://team.atlassian.net',
+    'operator@example.test',
+    ''
+  ])
+  expect(group.querySelector('[role="alert"]')?.textContent).toBe(
+    'Jira rejected this email or API token'
+  )
+  await click(button(group, 'Remove'))
+  expect(group.textContent).toContain(t('jira.accounts.removeConfirm'))
+  await click(button(group, 'Remove'))
+  expect(window.moly.removeJiraAccount).toHaveBeenCalledExactlyOnceWith('jira')
+})
+
 async function key(input: HTMLInputElement, value: string): Promise<void> {
   await act(async () => {
     input.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true }))

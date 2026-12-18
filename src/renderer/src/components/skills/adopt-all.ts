@@ -1,6 +1,6 @@
 import type { ForeignSkill, SkillAdoptionResult, SkillsTarget } from '../../../../shared/types'
+import { failure } from '../../format'
 import { t } from '../../strings/t'
-import { failure } from './view-model'
 
 export const SKIP_REASONS = [
   'link',

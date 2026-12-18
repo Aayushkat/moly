@@ -91,7 +91,7 @@ test('light/dark override', async () => {
     await choose('Dark')
     await expect.poll(() => preview.eval(BACKGROUND)).toBe(SLATE_900)
     await expect.poll(() => preview.eval(DARK_QUERY)).toBe(true)
-    await preview.click(PROBE)
+    await preview.eval(`document.querySelector('${PROBE}').click()`)
     await expect
       .poll(() => preview.eval(`document.querySelector('${PROBE}').textContent`))
       .toBe('true')

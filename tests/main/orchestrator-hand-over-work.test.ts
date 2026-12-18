@@ -67,7 +67,8 @@ beforeEach(async () => {
     checks: {
       built: async () => {},
       round: async () => ({ remarks: [], canRecheck: false }),
-      testsFixed: () => {}
+      testsFixed: () => {},
+      resolved: async () => {}
     },
     pullRequests: async () => null,
     readPulls: () => {},

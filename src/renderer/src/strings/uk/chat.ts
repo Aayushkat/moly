@@ -212,6 +212,71 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
     handoff: 'Передача'
   },
   chat: {
+    toolRawName: 'Інструмент',
+    toolCommands: 'Команди: {commands}',
+    toolInput: 'Вхідні дані',
+    toolResult: 'Результат',
+    toolError: 'Помилка',
+    toolSession: 'Сесія',
+    toolCalls: 'Виклики',
+    toolLastCall: 'Останній виклик із {count}',
+    toolNoResult: 'Немає результату',
+    toolTitles: {
+      list_sessions: 'Показав сесії',
+      read_session: 'Прочитав сесію',
+      send_message: 'Надіслав повідомлення',
+      create_task: 'Створив робочу копію',
+      create_session: 'Створив сесію',
+      wait_for_session: 'Очікує',
+      list_skills: 'Показав навички',
+      skill_status: 'Прочитав стан навички',
+      request_skill: 'Запросив навичку',
+      start_work: 'Почав роботу',
+      work_built: 'Завершив збірку',
+      report_check: 'Повідомив про перевірку',
+      report_fixes: 'Повідомив про виправлення',
+      work_status: 'Прочитав стан роботи',
+      orchestrator_status: 'Прочитав стан оркестратора',
+      add_goal: 'Додав ціль',
+      reprioritise: 'Змінив пріоритет цілі',
+      hold_goals: 'Призупинив цілі',
+      resume_goals: 'Відновив цілі',
+      put_aside_task: 'Відклав завдання',
+      cancel_goal: 'Скасував ціль',
+      delete_goal: 'Видалив ціль',
+      resume_task: 'Відновив завдання',
+      retry_task: 'Повторив завдання',
+      stop_full_run: 'Зупинив повний прогін',
+      run_full_run: 'Запустив повний прогін',
+      accept_task: 'Прийняв завдання',
+      explain_goal: 'Пояснив ціль',
+      explain_task: 'Пояснив завдання',
+      change_plan: 'Змінив план',
+      propose_pull_requests: 'Запропонував пул-реквести',
+      open_pull_requests: 'Відкрив пул-реквести',
+      merge_pull_request: 'Об’єднав пул-реквест',
+      fix_pull_request: 'Почав виправлення пул-реквеста',
+      change_setting: 'Змінив налаштування',
+      update_moly: 'Оновив Moly',
+      submit_plan: 'Надіслав план',
+      give_to_orchestrator: 'Передав оркестратору',
+      linear_read_issue: 'прочитав',
+      linear_image: 'прочитав зображення',
+      linear_team: 'прочитав команду',
+      linear_find_issues: 'шукав завдання',
+      linear_create_issue: 'створив',
+      linear_update_issue: 'оновив',
+      linear_comment: 'прокоментував',
+      linear_edit_comment: 'змінив коментар',
+      linear_delete_comment: 'видалив коментар',
+      linear_relate: 'пов’язав завдання',
+      linear_unrelate: 'видалив зв’язок між завданнями',
+      linear_attach_link: 'прикріпив посилання до',
+      moly_search: 'Шукав команди Moly',
+      moly_read: 'Прочитав скриптом',
+      moly_run: 'Запустив скрипт',
+      failed: 'помилка'
+    },
     find: {
       label: 'Пошук у чаті',
       count: '{current} з {total}',
@@ -240,7 +305,9 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
         one: '{count} застрягло на перевірках',
         few: '{count} застрягли на перевірках',
         many: '{count} застрягло на перевірках'
-      }
+      },
+      days: { one: '{count} день', few: '{count} дні', many: '{count} днів' },
+      busiest: 'Найзавантаженіший день {day}: злито {count}'
     },
     archivedBar: 'Ця сесія в архіві.',
     failed: {
@@ -565,5 +632,27 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
     noConsoleErrors: 'Немає помилок консолі для надсилання',
     sendConsoleErrors: 'Надіслати агентові',
     dismissConsoleErrors: 'Сховати'
+  },
+  folderAccess: {
+    refused: 'macOS заборонила доступ до вашої папки «{folder}»',
+    refusedAllFiles: 'macOS заборонила повний доступ до диска',
+    askedAgain:
+      'macOS запитає знову, коли агент наступного разу відкриє папку «{folder}». Натисніть «Дозволити».',
+    stillRefused:
+      'macOS досі забороняє доступ до папки «{folder}». Дозвольте його в Системних параметрах › Приватність і безпека › Файли й папки.',
+    openSettings: 'Відкрити налаштування',
+    askAgain: 'Запитати знову',
+    openSettingsFailed:
+      'Не вдалося відкрити Системні параметри. Відкрийте їх з меню Apple і перейдіть до розділу «Приватність і безпека».',
+    askAgainFailed:
+      'macOS не скинула доступ до папки «{folder}», тож не запитає знову. Дозвольте його в Системних параметрах.',
+    askAgainNotOffered:
+      'Запитати знову можна лише для папок «Робочий стіл», «Документи» і «Завантаження».',
+    noticeGone: 'Цього сповіщення вже немає в чаті.',
+    folders: {
+      Desktop: 'Робочий стіл',
+      Documents: 'Документи',
+      Downloads: 'Завантаження'
+    }
   }
 }

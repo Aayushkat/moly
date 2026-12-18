@@ -100,7 +100,8 @@ export function SessionSkillFlow({
       await window.moly.saveSkillFlow({
         id: existing?.id ?? crypto.randomUUID(),
         name: name.trim(),
-        skills: flow.skills
+        skills: flow.skills,
+        kind: existing?.kind
       })
       setNotice(t('work.panel.saved', { name: name.trim() }))
       setSaveName(null)

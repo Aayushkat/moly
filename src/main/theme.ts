@@ -1,11 +1,15 @@
 import type { AppState, MolyEvent, ResolvedTheme, Settings, SettingsPatch } from '../shared/types'
 import type { StateStore } from './store'
 
+function nativeSource(appearance: Settings['appearance']): 'light' | 'dark' | 'system' {
+  return appearance === 'aurora' || appearance === 'mono' ? 'dark' : appearance
+}
+
 interface ThemeDeps {
   store: StateStore
   emit: (event: MolyEvent) => void
   native: {
-    themeSource: Settings['appearance']
+    themeSource: ReturnType<typeof nativeSource>
     readonly shouldUseDarkColors: boolean
     on(event: 'updated', cb: () => void): unknown
     removeListener(event: 'updated', cb: () => void): unknown
@@ -22,18 +26,15 @@ export class ThemeService {
   }
 
   constructor(private readonly deps: ThemeDeps) {
-    deps.native.themeSource = deps.store.get().settings.appearance
+    deps.native.themeSource = nativeSource(deps.store.read((state) => state.settings.appearance))
     this.current = this.resolved()
     deps.native.on('updated', this.emitIfChanged)
   }
 
   resolved(): ResolvedTheme {
-    const { native } = this.deps
-    return native.themeSource === 'system'
-      ? native.shouldUseDarkColors
-        ? 'dark'
-        : 'light'
-      : native.themeSource
+    const appearance = this.deps.store.read((state) => state.settings.appearance)
+    if (appearance !== 'system') return appearance
+    return this.deps.native.shouldUseDarkColors ? 'dark' : 'light'
   }
 
   updateSettings(patch: SettingsPatch): AppState {
@@ -43,7 +44,7 @@ export class ThemeService {
       Object.assign(draft.settings.switching, switching)
       Object.assign(draft.settings.notifications, notifications)
     })
-    this.deps.native.themeSource = state.settings.appearance
+    this.deps.native.themeSource = nativeSource(state.settings.appearance)
     this.emitIfChanged()
     return state
   }

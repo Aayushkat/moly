@@ -25,6 +25,7 @@ export interface SelfCheckDeps {
   emit?: (event: MolyEvent) => void
   checks?: SelfCheck[]
   versions?: (pathValue: string) => Promise<CliReading>
+  molylabMcp?: SelfCheckContext['molylabMcp']
 }
 
 // Every check runs, so one run lists every failure.
@@ -51,7 +52,8 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<CliCheck> {
           tmpRoot,
           signal: deps.signal,
           onSpawn: deps.onSpawn,
-          onStopped: deps.onStopped
+          onStopped: deps.onStopped,
+          molylabMcp: deps.molylabMcp
         })
       )
     }

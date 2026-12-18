@@ -1,5 +1,8 @@
 import type { AgentKind, LIMIT_WINDOWS, LimitWindow } from '../../shared/types'
 import { isRecord } from '../../shared/record'
+import { messageOf } from '../../shared/errors'
+import type { StopKind } from '../../shared/orchestrator/state'
+import { codeOf } from '../errno'
 import { usedPct, parseResetsAt } from './usage'
 
 const WINDOW_KEYS = [
@@ -97,6 +100,24 @@ export function classifyTurnError(agent: AgentKind, err: unknown): TurnErrorKind
   )
     ? 'connection'
     : 'other'
+}
+
+// What kind of stop an error is. Any error shows a full disk or a lost network by its code or
+// message; only an agent's own error says it ran out of its limit or needs signing in again.
+export function stopKindOf(error: unknown, agent?: AgentKind): StopKind {
+  const code = codeOf(error)
+  if (code === 'ENOSPC') return 'no-room'
+  if (CONNECTION_ERROR.test(`${code} ${messageOf(error)}`)) return 'connection'
+  switch (agent && classifyTurnError(agent, error)) {
+    case 'exhausted':
+      return 'limit'
+    case 'auth':
+      return 'needs-author'
+    case 'connection':
+      return 'connection'
+    default:
+      return 'other'
+  }
 }
 
 export function exhaustedErrorData(agent: AgentKind): Record<string, string> | undefined {

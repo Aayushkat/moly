@@ -1,3 +1,4 @@
+import { molyScriptTool, scriptDescription } from '../../shared/moly-scripts'
 import { sessionWorking, isLiveState, kindLabelOf, stoppedWork } from '../../shared/background'
 import {
   workingSessions,
@@ -68,6 +69,7 @@ import {
   type ExistingTaskSource,
   type AgentKind,
   type AppState,
+  type ConversationResult,
   type ChatItem,
   type ContinueReason,
   type GoalAction,
@@ -87,7 +89,9 @@ import {
   type SessionIdentityView,
   type SessionPatch,
   type SessionStatus,
-  type Task
+  type FolderAccess,
+  type Task,
+  type WatchedService
 } from '../../shared/types'
 import {
   DEFAULT_VALUE,
@@ -166,6 +170,7 @@ import {
   readDigest,
   removeHandovers
 } from './handover'
+import { handOn } from './hand-on'
 import { HistoryLoadError, isHistoryError, isUnstoredCodexSession } from './history-load'
 import { AcpSession, requestErrorReason, type AcpMeta } from './acp-session'
 import { claudeSessionMeta } from './claude-session-meta'
@@ -192,7 +197,10 @@ import {
 } from './session-title'
 import { editChips, shiftChips, withoutImageChips } from '../../shared/image-chips'
 import { Transcript, promptHash } from './transcript'
+import type { FolderRefusal } from '../folder-access/refusal-notice'
 import { SavedChats } from './saved-chats'
+import type { ConversationIndex } from '../conversations/conversation-index'
+import { sessionsInSpace } from '../space-sessions'
 import { openChat } from './resident-chats'
 import { readSlashCommandImages } from './slash-images'
 import { asRecord, isAirUpdate, type AirEnvelope, type UpdateEnvelope } from './air'
@@ -261,9 +269,12 @@ export interface SessionManagerDeps {
   placeInSpace?: (spaceId: string, names: string[]) => Promise<PresetResult>
   images: PromptImageStash
   store: StateStore
+  conversations?: ConversationIndex
   notifier: Pick<Notifier, 'notify'>
   handoffsDir: string
   pathValue: () => Promise<string>
+  /** Puts back the guard launchers another Moly rewrote; true when it rewrote any. */
+  restoreLaunchers?: () => Promise<boolean>
   worktreeRoot: string
   emit: (event: MolyEvent) => void
   gitEnv: (projectId: string) => Promise<NodeJS.ProcessEnv>
@@ -605,7 +616,7 @@ export class SessionManager {
   private readonly offLimitReading: (() => void) | undefined
 
   constructor(private readonly deps: SessionManagerDeps) {
-    this.transcripts = new SavedChats(deps.store.transcriptDirectory)
+    this.transcripts = new SavedChats(deps.store.transcriptDirectory, deps.conversations)
     this.checks = new ChecksFiles(deps.store.checksDirectory)
     this.offLimitReading = deps.limits?.onExhausted((id) => {
       for (const session of deps.store.get().sessions) {
@@ -2244,6 +2255,40 @@ export class SessionManager {
     this.runtime(sessionId).transcript.notice(text, signInAccountId)
   }
 
+  /**
+   * Tells the chat whose agent leads process group `group` that macOS refused it `service`. False
+   * when no live agent leads that group.
+   */
+  folderAccessRefused(group: number, refusal: FolderRefusal): boolean {
+    const runtime = [...this.runtimes.values()].find(
+      ({ acp, starting }) => acp?.pid === group || starting?.acp?.pid === group
+    )
+    runtime?.transcript.folderAccessRefused(refusal)
+    return runtime !== undefined
+  }
+
+  folderAccessOf(sessionId: string, noticeId: string): FolderAccess {
+    return this.noticeTranscript(sessionId).folderNotice(noticeId).folderAccess
+  }
+
+  /** Runs `reset` for the notice's service, and only once it succeeds says the next access asks. */
+  async askFolderAccessAgain(
+    sessionId: string,
+    noticeId: string,
+    reset: (service: WatchedService) => Promise<void>
+  ): Promise<void> {
+    const transcript = this.noticeTranscript(sessionId)
+    await reset(transcript.folderNotice(noticeId).folderAccess.service)
+    transcript.folderAccessAskedAgain(noticeId, Date.now())
+  }
+
+  // A session without a runtime shows no chat, so it has no notice to act on.
+  private noticeTranscript(sessionId: string): Transcript {
+    const transcript = this.runtimes.get(sessionId)?.transcript
+    if (!transcript) throw new Error(t('folderAccess.noticeGone'))
+    return transcript
+  }
+
   attachToolMedia(sessionId: string, toolCallId: string, media: HiggsfieldMedia[]): void {
     this.runtimes.get(sessionId)?.transcript.attachMedia(toolCallId, media)
   }
@@ -3212,7 +3257,7 @@ export class SessionManager {
       const source = sessionIn(draft, sessionId)
       sessionIn(draft, successor.id).preview = source.preview
       source.preview = null
-      source.supersededBy = successor.id
+      handOn(draft, sessionId, successor.id)
       source.deleteAfter = sessionDeletionDate()
       source.status = 'stopped'
       source.waitingForConnection = false
@@ -4458,6 +4503,11 @@ export class SessionManager {
     const state = this.deps.store.get()
     const session = byId(state.sessions, sessionId, 'session')
     const { trace } = starting
+    const { restoreLaunchers } = this.deps
+    if (restoreLaunchers && (await trace.time('launchers', restoreLaunchers)))
+      this.deps.startLog?.(
+        `${new Date().toISOString()} guards session=${sessionId} restored: another Moly had changed the Codex wrapper or shims`
+      )
     const launchDeps = await trace.time('env', () => this.sessionLaunchDeps())
     const inputs = await prepareSessionLaunch(state, sessionId, {
       ...launchDeps,
@@ -5225,7 +5275,9 @@ export class SessionManager {
     else if (session.agent === 'claude') options = narrowPlanExit(options)
     if (runtime.turn?.sent && request.sessionId === session.acpSessionId)
       runtime.turn.received = true
-    const title = request.toolCall.title ?? ''
+    const script = molyScriptTool(request.toolCall)
+    const title =
+      (script ? scriptDescription(request.toolCall.rawInput) : null) ?? request.toolCall.title ?? ''
     if (isolationRefuses({ title, toolCall: request.toolCall }, refused)) {
       runtime.transcript.notice(t('chat.isolationRefused', { title }))
       // Without a reject option, cancelling is the only answer that keeps the call from running.
@@ -5235,6 +5287,10 @@ export class SessionManager {
         : { outcome: { outcome: 'cancelled' } }
     }
     let answer: string | null = null
+    if (script === 'moly_read' || script === 'moly_search') {
+      const allow = pickOptionId(options, 'allow')
+      if (allow) return { outcome: { outcome: 'selected', optionId: allow } }
+    }
     if (modeless) {
       const { acp, permissionEpoch } = runtime
       const running = this.runningPolicy(sessionId)
@@ -5314,6 +5370,23 @@ export class SessionManager {
     this.deps.store.update((draft) => {
       sessionIn(draft, sessionId).continuationBlocked = waiting
     })
+  }
+
+  searchConversations(spaceId: string, query: string): ConversationResult[] {
+    if (!this.deps.conversations) throw new Error(t('errors.conversationSearchUnavailable'))
+    return this.deps.conversations.search(this.deps.store.get(), {
+      spaceId,
+      text: query,
+      order: 'relevant',
+      limit: 20
+    }).matches
+  }
+
+  async indexConversations(): Promise<void> {
+    await this.deps.conversations?.catchUp(
+      () => new Set(this.deps.store.get().sessions.map(({ id }) => id)),
+      this.transcripts
+    )
   }
 
   private async loadChat(sessionId: string): Promise<void> {
@@ -5703,17 +5776,6 @@ export class SessionManager {
 
 function sessionIn(state: AppState, sessionId: string): Session {
   return byId(state.sessions, sessionId, 'session')
-}
-
-function sessionsInSpace(state: AppState, spaceId: string): Session[] {
-  byId(state.spaces, spaceId, 'space')
-  const projects = new Set(
-    state.projects.filter((project) => project.spaceId === spaceId).map(({ id }) => id)
-  )
-  const tasks = new Set(
-    state.tasks.filter((task) => projects.has(task.projectId)).map(({ id }) => id)
-  )
-  return state.sessions.filter((session) => tasks.has(session.taskId))
 }
 
 function applyStatus(session: Session, status: SessionStatus): void {

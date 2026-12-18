@@ -62,6 +62,10 @@ export class Orchestrators {
     return entry !== undefined && !entry.state.readOnly
   }
 
+  recordedSession(projectId: string): string | null {
+    return this.entries.get(projectId)?.state.sessionId ?? null
+  }
+
   get(projectId: string): OrchestratorState {
     return structuredClone(this.entry(projectId).state)
   }

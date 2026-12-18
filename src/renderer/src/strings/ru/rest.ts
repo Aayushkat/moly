@@ -7,11 +7,26 @@ export const rest: Pick<Translation<'ru'>, KeysOf<'rest'>> = {
   menu: {
     file: 'Файл',
     close: 'Закрыть',
+    safeReload: 'Безопасная перезагрузка',
     label: 'Меню Moly Lab',
     whatsNew: 'Что нового',
     quit: 'Выйти из Moly Lab'
   },
   diagnostics: {
+    commands: {
+      title: 'Команды Moly за сегодня',
+      loading: 'Загружаем счётчики команд…',
+      none: 'Сегодня команды Moly ещё не вызывались.',
+      failed: 'Не удалось прочитать счётчики команд.',
+      command: 'Команда',
+      plain: 'Обычные вызовы',
+      orchestrator: 'Вызовы оркестратора',
+      planner: 'Вызовы планировщика',
+      checker: 'Вызовы проверяющего',
+      errors: 'Ошибки',
+      refusals: 'Отказы',
+      toolUnavailable: 'Инструмент недоступен'
+    },
     export: 'Экспортировать диагностику',
     menu: 'Экспортировать диагностику…',
     show: 'Показать в папке',
@@ -41,6 +56,7 @@ export const rest: Pick<Translation<'ru'>, KeysOf<'rest'>> = {
     name: 'Moly Lab'
   },
   palette: {
+    conversations: 'В переписках',
     session: '{agent} · {task}',
     archivedSession: '{agent} · {task} · В архиве',
     placeholder: 'Поиск или > для действий',
@@ -59,6 +75,7 @@ export const rest: Pick<Translation<'ru'>, KeysOf<'rest'>> = {
     empty: 'Ничего не найдено'
   },
   common: {
+    labelTag: '{label} · {tag}',
     edit: 'Изменить',
     remove: 'Удалить',
     dismiss: 'Скрыть',
@@ -97,6 +114,11 @@ export const rest: Pick<Translation<'ru'>, KeysOf<'rest'>> = {
       'Если оставить пустым, первый коммит подпишет {name}. Введённое здесь имя сохранится в пространстве «{space}».'
   },
   sidebar: {
+    devServer: 'Сервер разработки на порту {port}',
+    failed: {
+      title: 'Не удалось показать боковую панель',
+      body: 'Остальной Moly продолжает работать.'
+    },
     boardAll: 'Доска · Все пространства',
     boardAndSpaces: 'Доска и пространства',
     createSpace: 'Создать пространство…',
@@ -181,6 +203,19 @@ export const rest: Pick<Translation<'ru'>, KeysOf<'rest'>> = {
     project: 'Проект',
     projectInSpace: '{project} · {space}',
     agent: 'Агент',
+    presetDefault: 'по умолчанию',
+    presetDisabled: 'недоступен',
+    presetNone: 'Без проверок после работы',
+    presetOff: {
+      one: '{skills} выключен в {space} · Moly включит его, когда работа начнётся',
+      few: '{skills} выключены в {space} · Moly включит их, когда работа начнётся',
+      many: '{skills} выключены в {space} · Moly включит их, когда работа начнётся'
+    },
+    presetMissing: {
+      one: '{skills} удалён из библиотеки · не запустится',
+      few: '{skills} удалены из библиотеки · не запустятся',
+      many: '{skills} удалены из библиотеки · не запустятся'
+    },
     create: 'Создать рабочую копию',
     creating: 'Создание…'
   },

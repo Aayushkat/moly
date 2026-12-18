@@ -3,6 +3,8 @@ import { writeFile } from 'node:fs/promises'
 import { byId } from '../../shared/by-id'
 import {
   hasOrchestrator,
+  hideLocalMergeOnTurnStart,
+  localMergeToHide,
   localMergeBar,
   localMergeTask,
   mergesOwnWork,
@@ -95,6 +97,7 @@ async function readBar(d: LocalMergeDeps, session: Session): Promise<LocalMergeB
   const { task } = offered.local
   const { facts } = offered
   return localMergeBar(
+    session.id,
     projectLocalMerge(state, task.projectId),
     {
       tip: facts.tip,
@@ -111,14 +114,19 @@ async function readBar(d: LocalMergeDeps, session: Session): Promise<LocalMergeB
 
 // Merges only cleanly: unsaved changes in the folder or a clash with its newer changes are recorded
 // for the bar with nothing changed. always: the project merges on its own from now on.
-export function mergeIntoLocal(d: LocalMergeDeps, taskId: string, always: boolean): Promise<void> {
+export function mergeIntoLocal(
+  d: LocalMergeDeps,
+  sessionId: string,
+  always: boolean
+): Promise<void> {
+  const { taskId } = byId(d.store.get().sessions, sessionId, 'session')
   return d.queue.run(taskId, async () => {
     const local = await offeredTask(d, taskId)
     if (always)
       d.store.update((draft) => {
         byId(draft.projects, local.task.projectId, 'project').overrides.localMerge = 'merge'
       })
-    await mergeTask(d, local, lockMerge(d, taskId))
+    await mergeTask(d, local, lockMerge(d, taskId), sessionId)
   })
 }
 
@@ -129,7 +137,8 @@ function lockMerge(d: LocalMergeDeps, taskId: string): TaskLock {
 async function mergeTask(
   d: LocalMergeDeps,
   { task, repoPath, target, env }: LocalTask,
-  lock: TaskLock
+  lock: TaskLock,
+  sessionId: string
 ): Promise<void> {
   const taskId = task.id
   try {
@@ -170,7 +179,7 @@ async function mergeTask(
       await git(repoPath, ['rev-parse', `${commit}^1`, `${commit}^2`], env)
     )
     record(d, taskId, (local) => {
-      local.merge = { before, commit, tip }
+      local.merge = { before, commit, tip, sessionId }
       delete local.refused
       delete local.notNowAt
     })
@@ -209,6 +218,16 @@ async function undoMerge(d: LocalMergeDeps, taskId: string): Promise<void> {
   } finally {
     lock.unlock()
   }
+}
+
+export function hideLocalMerge(d: LocalMergeDeps, taskId: string): Promise<void> {
+  return d.queue.run(taskId, async () => {
+    const merge = byId(d.store.get().tasks, taskId, 'task').localMerge?.merge
+    if (!merge || merge.hidden) return
+    record(d, taskId, (local) => {
+      if (local.merge) local.merge.hidden = true
+    })
+  })
 }
 
 export async function notNowLocalMerge(d: LocalMergeDeps, taskId: string): Promise<void> {
@@ -263,6 +282,11 @@ async function give(
   })
 }
 
+export function localMergeAtTurnStart(d: Pick<LocalMergeDeps, 'store'>, sessionId: string): void {
+  if (!localMergeToHide(d.store.get(), sessionId)) return
+  d.store.update((draft) => hideLocalMergeOnTurnStart(draft, sessionId))
+}
+
 // The project's own choice at a clean end of a session's turn, without the question. A session gone
 // or a task taken by another operation meanwhile is no work for this turn end.
 // Not to be awaited by the turn end, as it waits for the session's step that ends the turn.
@@ -306,7 +330,7 @@ async function followProjectChoice(d: LocalMergeDeps, sessionId: string): Promis
       // A turn started meanwhile; its own end tries again.
       return
     }
-    await mergeTask(d, local, lock)
+    await mergeTask(d, local, lock, session.id)
   } else if (action === 'hand-over') {
     // Kept when the hand-over fails too, so the bar asks instead of trying again at every turn end.
     record(d, task.id, (kept) => {

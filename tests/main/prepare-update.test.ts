@@ -2,18 +2,22 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { APP_BUNDLE } from '../../src/main/self-update/app-bundle'
 import { prepareUpdate } from '../../src/main/self-update/prepare'
+import { t } from '../../src/renderer/src/strings/t'
 import { onMac } from '../fixtures/platform'
+
+const RUNNING_APP = '/Applications/Moly Lab.app'
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
 
-// The package script leaves a stand-in for the app: it records what it was started with, then
-// does what FAKE_APP says.
+// The package:like script records the app it was told to sign like and leaves a stand-in for the
+// app: it records what it was started with, then does what FAKE_APP says.
 const MAKE_APP = `
 const { mkdirSync, writeFileSync } = require('node:fs')
+writeFileSync(process.env.SIGNED_LIKE_LOG, process.argv[2])
 const dir = 'dist/mac-arm64/${APP_BUNDLE}/Contents/MacOS'
 mkdirSync(dir, { recursive: true })
 writeFileSync(dir + '/Moly Lab', [
@@ -32,7 +36,7 @@ function commit(packageScript: string): string {
   writeFileSync(join(repo, 'make-app.js'), MAKE_APP)
   writeFileSync(
     join(repo, 'package.json'),
-    JSON.stringify({ name: 'fake', scripts: { package: packageScript } })
+    JSON.stringify({ name: 'fake', scripts: { 'package:like': packageScript } })
   )
   git(repo, 'add', '-A')
   git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'c')
@@ -48,10 +52,12 @@ const prepare = (sha: string, env: NodeJS.ProcessEnv = {}): ReturnType<typeof pr
       ...process.env,
       MOLY_ACCOUNTS_ROOT: '/author/accounts',
       FAKE_APP_LOG: join(dir, 'started'),
+      SIGNED_LIKE_LOG: join(dir, 'signed-like'),
       ...env
     },
     signal: new AbortController().signal,
-    into
+    into,
+    runningApp: RUNNING_APP
   })
 const copies = (): number => git(repo, 'worktree', 'list').split('\n').length
 
@@ -66,10 +72,11 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
 it.runIf(onMac)(
-  'packages the commit, keeps the app and checks it opens on throwaway folders',
+  'packages the commit signed like the running app, keeps the app and checks it opens on throwaway folders',
   async () => {
     const sha = commit('node make-app.js')
     expect(await prepare(sha)).toEqual({ kind: 'ready', commit: sha })
+    expect(readFileSync(join(dir, 'signed-like'), 'utf8')).toBe(RUNNING_APP)
     expect(existsSync(join(into, APP_BUNDLE, 'Contents', 'MacOS', 'Moly Lab'))).toBe(true)
     const [home, userData, hidden, accounts] = readFileSync(join(dir, 'started'), 'utf8')
       .trim()
@@ -92,6 +99,31 @@ it.runIf(onMac)('names the step that failed with its output, and removes the cop
   expect(copies()).toBe(1)
 })
 
+it.runIf(onMac)(
+  'says what to allow when packaging never ends, as when codesign waits at a keychain prompt',
+  async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    try {
+      const sha = commit(
+        `node -e "require('node:fs').writeFileSync(process.env.SIGNED_LIKE_LOG, ''); setInterval(() => {}, 1000)"`
+      )
+      const result = prepare(sha)
+      await vi.waitFor(() => expect(existsSync(join(dir, 'signed-like'))).toBe(true), {
+        timeout: 20_000
+      })
+      await vi.advanceTimersByTimeAsync(30 * 60_000)
+      expect(await result).toEqual({
+        kind: 'failed',
+        commit: sha,
+        step: 'package',
+        output: t('orchestrator.update.packageTimedOut')
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  }
+)
+
 it.runIf(onMac)('fails the start check of an app that exits before its window shows', async () => {
   const sha = commit('node make-app.js')
   const result = await prepare(sha, { FAKE_APP: 'crash' })
@@ -107,7 +139,8 @@ it.runIf(onMac)('fails setup with its output before packaging', async () => {
     setupCommand: 'echo no registry && exit 1',
     env: process.env,
     signal: new AbortController().signal,
-    into
+    into,
+    runningApp: RUNNING_APP
   })
   expect(result).toMatchObject({ kind: 'failed', step: 'setup' })
   expect(result.kind === 'failed' ? result.output : '').toContain('no registry')

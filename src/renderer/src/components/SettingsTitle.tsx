@@ -27,6 +27,8 @@ export function SettingsTitle({ state }: { state: AppState }): React.JSX.Element
       scope.kind === 'space'
         ? t('linear.scopeTitle', { name: scope.space.name })
         : t('linear.title'),
+    jira:
+      scope.kind === 'space' ? t('jira.scopeTitle', { name: scope.space.name }) : t('jira.title'),
     plugins:
       scope.kind === 'space'
         ? t('plugins.scopeTitle', { name: scope.space.name })

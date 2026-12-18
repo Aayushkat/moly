@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { previewSessionIds } from '../../src/shared/session-preview'
 import { StateStore } from '../../src/main/store'
 import { sessionOf, taskOf } from '../fixtures/session'
+import { ConsoleDigest } from '../../src/main/dev-server/console-digest'
 import { PreviewManager } from '../../src/main/preview/preview-manager'
 import { capturePreviewImage } from '../../src/main/preview/capture'
 
@@ -148,6 +149,63 @@ describe('PreviewManager', () => {
     manager.disposeAll()
     await store.flush().catch(() => undefined)
     rmSync(dir, { recursive: true, force: true })
+  })
+  it('reports only errors with the current session and page, and removes the listener on close', () => {
+    const listener = vi.fn()
+    const stop = manager.onConsoleError(listener)
+    manager.open('one')
+    const wc = views[0].webContents
+    Object.assign(wc, { getURL: () => 'http://localhost:3000/current' })
+    wc.emit('console-message', { level: 'warning', message: 'warning' })
+    wc.emit('console-message', {
+      level: 'error',
+      message: 'outside iframe',
+      frame: { url: 'https://example.com/frame' }
+    })
+    expect(listener).not.toHaveBeenCalled()
+    wc.emit('console-message', { level: 'error', message: 'Uncaught failure' })
+    expect(listener).toHaveBeenLastCalledWith(
+      'one',
+      'http://localhost:3000/current',
+      'Uncaught failure'
+    )
+    manager.moveSession('one', 'sibling')
+    wc.emit('console-message', { level: 'error', message: 'Uncaught (in promise) failure' })
+    expect(listener).toHaveBeenLastCalledWith(
+      'sibling',
+      'http://localhost:3000/current',
+      'Uncaught (in promise) failure'
+    )
+    stop()
+    wc.emit('console-message', { level: 'error', message: 'unsubscribed' })
+    expect(listener).toHaveBeenCalledTimes(2)
+    expect(wc.listenerCount('console-message')).toBe(1)
+    manager.close('sibling')
+    expect(wc.listenerCount('console-message')).toBe(0)
+  })
+  it('drops a pending digest on close even when the preview reopens within the window', () => {
+    vi.useFakeTimers()
+    const deliver = vi.fn()
+    const digest = new ConsoleDigest({
+      state: () => store.get(),
+      notes: { deliver, withdraw: vi.fn(() => false) }
+    })
+    const stop = manager.onConsoleError((id, url, message) => digest.record(id, url, message))
+    store.onChange(() => digest.reconcile())
+    try {
+      manager.navigate('one', 'http://localhost:3000')
+      const wc = views[0].webContents
+      Object.assign(wc, { getURL: () => 'http://localhost:3000' })
+      wc.emit('console-message', { level: 'error', message: 'before close' })
+      manager.close('one')
+      manager.open('one')
+      vi.advanceTimersByTime(30_000)
+      expect(deliver).not.toHaveBeenCalled()
+    } finally {
+      stop()
+      digest.dispose()
+      vi.useRealTimers()
+    }
   })
   it('keeps each session address, device and placement independent while sharing task cookies', () => {
     manager.open('one')

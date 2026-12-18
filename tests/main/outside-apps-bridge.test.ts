@@ -34,7 +34,7 @@ it('relays each message with authentication and rereads the address after a rest
     headers: {
       Authorization: 'Bearer test-token',
       'Content-Type': 'application/json',
-      Accept: 'application/json'
+      Accept: 'application/json, text/event-stream'
     }
   })
 })

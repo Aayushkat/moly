@@ -25,6 +25,11 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
     unreachableError: 'No se puede contactar con Higgsfield. Inténtalo de nuevo.'
   },
   tickets: {
+    jira: 'Jira',
+    jiraRejected:
+      'Jira rechazó el correo o el token de API de {site}. Vuelve a conectar el sitio en Cuentas.',
+    jiraRefused: 'Jira no aceptó el filtro: {message}',
+    jiraFailed: 'No se pudieron cargar los tickets de Jira. Revisa el sitio de Jira y la conexión.',
     fromTicket: 'Desde ticket',
     filter: 'Buscar por id o título',
     all: 'Todos los tickets abiertos',
@@ -96,6 +101,8 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
     secretsMissing: { one: 'Falta {count} secreto', many: 'Faltan {count} secretos' }
   },
   comms: {
+    statsLoadFailed:
+      'No se pudieron leer los contadores de comandos ({code}). Los nuevos contadores se conservarán solo hasta que se reinicie Moly. El archivo guardado permanecerá sin cambios.',
     finishWakeLimit:
       'Se alcanzó el límite de activaciones al terminar las sesiones auxiliares ({limit}) desde tu último mensaje; los siguientes resultados esperan en la cola.',
     finishWakeFailed:
@@ -184,7 +191,6 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
     },
     adviceFailed: 'No se pudo revisar qué se puede liberar.',
     cleanupFailed: 'La limpieza automática no pudo terminar.',
-    cleanupSkipped: 'La limpieza automática conservó un elemento.',
     advice: {
       worktrees: { one: '{count} worktree fusionado', many: '{count} worktrees fusionados' },
       packages: {
@@ -215,7 +221,7 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
       title: 'Limpieza automática',
       label: 'Liberar espacio por sí sola',
       off: 'Desactivada. No se elimina nada salvo que pulses Liberar.',
-      on: 'Una vez al día, Moly libera los tipos marcados abajo cuando superan la antigüedad. Nunca toca las sesiones activas.',
+      on: 'Una vez al día, cuando el Mac lleva al menos 10 minutos sin usarse, Moly libera los tipos marcados abajo cuando superan la antigüedad. Nunca toca las sesiones activas.',
       age: 'Con más de',
       days: '{days} días',
       kind: {
@@ -224,10 +230,46 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
         chats: 'Registros de chat antiguos',
         checkpoints: 'Puntos de retroceso de chats eliminados'
       },
-      lastFreed: 'Última limpieza: {day}, se liberaron {size}',
-      lastNothing: 'Última limpieza: {day}, nada que liberar',
-      show: 'Mostrar',
-      hide: 'Ocultar',
+      nothingFreed: 'No se liberó espacio',
+      freed: 'Se liberaron {size}',
+      removed: {
+        one: 'Se eliminó {count} elemento',
+        many: 'Se eliminaron {count} elementos'
+      },
+      kept: {
+        one: 'Se conservó {count} elemento',
+        many: 'Se conservaron {count} elementos'
+      },
+      keptGroup: 'Elementos conservados: {items} — {reason}',
+      items: {
+        worktrees: {
+          one: '{count} worktree',
+          many: '{count} worktrees'
+        },
+        packages: {
+          one: '{count} carpeta de paquetes',
+          many: '{count} carpetas de paquetes'
+        },
+        chats: {
+          one: '{count} registro de chat',
+          many: '{count} registros de chat'
+        },
+        checkpoints: {
+          one: '{count} punto de retroceso',
+          many: '{count} puntos de retroceso'
+        }
+      },
+      reason: {
+        openSession: 'una sesión abierta',
+        recent: 'menos de {days} días',
+        noPrPolicy: 'sin política de pull requests',
+        noGithub: 'GitHub no disponible',
+        notMerged: 'sin fusionar',
+        unpushed: 'commits sin enviar',
+        uncommitted: 'archivos sin commit',
+        onBoard: 'aún en el tablero',
+        refused: 'limpieza rechazada'
+      },
       more: { one: 'y {count} más', many: 'y {count} más' }
     },
     kind: {
@@ -285,7 +327,10 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
       listAgentsDenied: 'Listado de otras sesiones',
       configOptions: 'Opciones de modelo y esfuerzo',
       identityEnv: 'Identidad del espacio en las sesiones',
-      limitEvent: 'Eventos de límite en vivo'
+      limitEvent: 'Eventos de límite en vivo',
+      molyClaude: 'Comando moly en Claude',
+      molyGrok: 'Comando moly en Grok',
+      molyCodex: 'Comando moly en Codex'
     },
     notInstalled: '{bin} no está instalado',
     timeout: 'La comprobación no terminó en {minutes} min',
@@ -318,9 +363,64 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
     optionsPresent: '{bin} ofrece una opción de modelo y una de esfuerzo',
     optionsMissing: '{bin} no ofrece la opción {option}',
     limitEventDefaultNotChecked:
-      'Acceso predeterminado no comprobado: ningún espacio con configuración compartida y sin cuentas de Claude permite ejecutarlo'
+      'Acceso predeterminado no comprobado: ningún espacio con configuración compartida y sin cuentas de Claude permite ejecutarlo',
+    molyAnswered: '{bin}: moly overview --json respondió con el espacio {space}',
+    molyNoSpace: '{bin}: moly overview --json no respondió con el espacio {space}',
+    molyNoServer:
+      '{bin}: el servidor de herramientas de Moly Lab no está en marcha, moly no se comprobó',
+    molyNoAccount: '{bin}: ningún espacio puede ejecutarlo, moly no se comprobó'
   },
   jira: {
+    title: 'Jira',
+    none: 'Ninguno',
+    scopeTitle: '{name} · Jira',
+    lead: 'Permite llevar tickets de Jira a nuevas copias de trabajo. Moly Lab lee Jira con el token de API del espacio y nunca se lo da a los agentes.',
+    key: {
+      title: '1. Conexión con Jira',
+      detail: 'Elige un sitio de Jira en Cuentas, en los ajustes de este espacio.',
+      none: 'Jira no está conectado',
+      missing: '{site} no tiene un token de API guardado',
+      stored: 'Guardado para {site}',
+      accepted: 'Jira acepta el token de API de {site}'
+    },
+    source: {
+      title: '2. Tickets en Nueva copia de trabajo',
+      detail:
+        'Nueva copia de trabajo › Desde ticket muestra las primeras 50 incidencias que encuentra el filtro.',
+      countNone: 'El filtro no encuentra tickets',
+      count: {
+        one: 'El filtro encuentra {count} ticket',
+        many: 'El filtro encuentra {count} tickets'
+      },
+      countMax: 'El filtro encuentra 50 tickets o más',
+      waiting: 'Espera la conexión con Jira',
+      tooLong: 'El filtro debe tener menos de {max} caracteres.'
+    },
+    filter: {
+      title: 'Filtro',
+      lead: 'Una consulta JQL para los tickets de este espacio. Déjala vacía para ver tus incidencias abiertas.',
+      label: 'Filtro JQL',
+      save: 'Guardar filtro'
+    },
+    accounts: {
+      site: 'Dirección del sitio',
+      email: 'Correo',
+      token: 'Token de API',
+      tokenEmpty: 'Pega un token de API de Jira.',
+      tokenMalformed: 'Esto no parece un token de API de Jira. Pégalo de nuevo.',
+      badEmail: 'Escribe el correo de la cuenta de Atlassian a la que pertenece el token.',
+      rejected: 'Jira rechazó este correo o token de API. Revísalos e inténtalo de nuevo.',
+      refused: 'Jira denegó el acceso a este sitio. Revisa los permisos de la cuenta.',
+      notJira: 'No se encontró Jira en esta dirección. Revisa la dirección del sitio.',
+      failed: 'No se pudo verificar el sitio de Jira. Inténtalo de nuevo.',
+      saveFailed: 'No se pudo guardar el sitio de Jira. Inténtalo de nuevo.',
+      cleanupFailed: 'No se pudo eliminar el token de API de Jira. Inténtalo de nuevo.',
+      removeConfirm: '¿Quitar este sitio de Jira y desconectarlo de todos los espacios que lo usan?'
+    },
+    tools: {
+      noKey: 'Jira no está conectado en este espacio. Pide al usuario que lo conecte.',
+      keyUnreadable: 'Moly Lab no pudo leer el token de API de Jira de este espacio.'
+    },
     api: {
       badSite: 'Introduce la dirección de un sitio de Jira Cloud, como https://team.atlassian.net.',
       badPath: 'Introduce una ruta de recurso de Jira REST v2.',
@@ -334,8 +434,16 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
         'No se ha podido obtener una respuesta válida de Jira. Comprueba Jira antes de volver a intentar el cambio.'
     }
   },
-  linear: {
+  ticketSource: {
+    setup: 'Preparación',
+    setupLead: 'Ambos pasos se aplican a este espacio.',
+    ready: 'Listo',
+    checking: 'Comprobando…',
     identity: 'Se elige en Cuentas, en los ajustes del espacio',
+    open: 'Nuevo worktree desde ticket',
+    noProject: 'Primero añade un proyecto a este espacio'
+  },
+  linear: {
     none: 'Ninguna',
     accounts: {
       migrationFailed:
@@ -359,10 +467,6 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
       noKey: 'Linear no está conectado en este espacio. Pide al usuario que lo conecte.',
       keyUnreadable: 'Moly Lab no pudo leer la clave de Linear de este espacio en el Llavero.'
     },
-    setup: 'Preparación',
-    setupLead: 'Ambos pasos se aplican a este espacio.',
-    ready: 'Listo',
-    checking: 'Comprobando…',
     key: {
       title: '1. Conexión con Linear',
       detail:
@@ -383,9 +487,7 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
         many: 'Linear tiene {count} tickets abiertos para ti'
       },
       countMax: 'Linear tiene 50 o más tickets abiertos para ti',
-      waiting: 'Espera la clave de Linear',
-      open: 'Nuevo worktree desde ticket',
-      noProject: 'Primero añade un proyecto a este espacio'
+      waiting: 'Espera la clave de Linear'
     },
     prompts: {
       title: 'Prompts para copiar',
@@ -415,6 +517,10 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
     transcriptRemoveFailed: 'No se pudo quitar el chat guardado.',
     transcriptReadFailed: 'No se pudo leer el chat guardado.',
     transcriptSaveFailed: 'No se pudo guardar el chat.',
+    conversationCursorInvalid: 'Este cursor pertenece a otra búsqueda. Busca de nuevo sin él.',
+    conversationSearchUnavailable:
+      'La búsqueda en las conversaciones no está disponible. Reinicia Moly e inténtalo de nuevo.',
+    conversationLimitInvalid: 'El número de resultados debe ser un número entero de al menos 1.',
     startLogFailed: 'No se pudo escribir el registro de inicio.',
     workInterrupted: 'La sesión se interrumpió.',
     grok: {
@@ -551,6 +657,8 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
     identity: {
       linearAccountUnknown:
         'Cuenta de Linear desconocida. Elige una en Cuentas, en los ajustes del espacio.',
+      jiraAccountUnknown:
+        'Sitio de Jira desconocido. Elige uno en Cuentas, en los ajustes del espacio.',
       higgsfieldAccountUnknown:
         'Conexión de Higgsfield desconocida. Elige una en Cuentas, en los ajustes del espacio.',
       claudeAccountUnknown: 'Cuenta de Claude desconocida: {id}',
@@ -803,6 +911,9 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
       goalStarted: 'El objetivo {id} tiene tareas ya iniciadas, así que no se puede eliminar',
       alreadyDecided: 'Esta lección ya se conservó o se omitió',
       notPutAside: 'La tarea {title} no está apartada, así que no se puede eliminar',
+      onHold: 'La tarea {title} está en pausa con su objetivo; reanuda primero el objetivo',
+      alreadyHeld: 'El objetivo {id} ya está en pausa',
+      notHeld: 'El objetivo {id} no está en pausa',
       duplicate: {
         goal: 'El orquestador ya tiene el objetivo {id}',
         orchestratorTask: 'El orquestador ya tiene la tarea {id}',
@@ -822,6 +933,11 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
       notSent: 'La tarea {id} no está en el pull request #{number}',
       notReadyToSend: 'La tarea {title} no espera en la rama de tareas listas para enviar',
       notStuck: 'La tarea {title} no está atascada, así que no hay nada que reintentar',
+      autoTriesUsed: 'La tarea {title} agotó sus intentos automáticos, así que espera al autor',
+      noCheckForConflict:
+        'La tarea {title} no tiene comprobaciones para enviar un conflicto con main a su ejecutor',
+      noStopToNote:
+        'La tarea {title} no está atascada en una parada registrada, así que no se puede anotar main en ella',
       noChangeNotReady:
         'La tarea {title} no está lista, así que no puede esperar sin cambios de código',
       noChangeNotWaiting: 'La tarea {title} no espera tu decisión por quedar sin cambios de código',
@@ -864,6 +980,7 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
     stateRecovered:
       'No se pudo leer el estado guardado y se movió a {path}. Moly Lab empezó de cero.',
     startupFailed: 'Moly Lab no pudo iniciarse',
-    quitStateNotSaved: 'Moly Lab no pudo guardar el estado de sus sesiones al cerrarse'
+    quitStateNotSaved: 'Moly Lab no pudo guardar el estado de sus sesiones al cerrarse',
+    windowPlaceNotSaved: 'Moly Lab no pudo guardar el tamaño y la posición de su ventana: {detail}'
   }
 }

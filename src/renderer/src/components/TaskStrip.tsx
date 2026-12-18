@@ -7,10 +7,9 @@ import { StatusGlyph } from './StatusGlyph'
 
 // Above a worktree an orchestrator leads: the task's four steps, and the way back to its orchestrator.
 export function TaskStrip({ task }: { task: Task }): React.JSX.Element | null {
-  const led = useMoly((store) =>
-    store.orchestrators[task.projectId]?.tasks.find(({ molyTaskId }) => molyTaskId === task.id)
-  )
-  if (!led) return null
+  const orchestrator = useMoly((store) => store.orchestrators[task.projectId])
+  const led = orchestrator?.tasks.find(({ molyTaskId }) => molyTaskId === task.id)
+  if (!orchestrator || !led) return null
   const now = stepIndex(led)
   return (
     <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line px-4 text-xs">
@@ -18,7 +17,7 @@ export function TaskStrip({ task }: { task: Task }): React.JSX.Element | null {
         aria-label={t('orchestrator.strip.label', { title: led.title })}
         className="flex min-w-0 items-center gap-4"
       >
-        {taskSteps(led).map((step, index) => (
+        {taskSteps(led, orchestrator).map((step, index) => (
           <li
             key={step.step}
             aria-current={index === now ? 'step' : undefined}

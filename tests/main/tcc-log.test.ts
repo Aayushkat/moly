@@ -1,10 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import {
-  createTccRefusalReader,
-  folderOf,
-  type AccessRefusal
-} from '../../src/main/folder-access/tcc-log'
+import { createTccRefusalReader, type AccessRefusal } from '../../src/main/folder-access/tcc-log'
+import { folderOf } from '../../src/shared/folder-access'
 
 const MOLY = 'dev.molylab.app'
 
@@ -28,17 +25,20 @@ describe('createTccRefusalReader', () => {
       {
         service: 'SystemPolicyDesktopFolder',
         accessingPid: 22015,
-        accessingPath: '/Library/Developer/CommandLineTools/usr/bin/stapler'
+        accessingPath: '/Library/Developer/CommandLineTools/usr/bin/stapler',
+        loggedAt: null
       },
       {
         service: 'SystemPolicyAllFiles',
         accessingPid: 32642,
-        accessingPath: '/usr/bin/sqlite3'
+        accessingPath: '/usr/bin/sqlite3',
+        loggedAt: null
       },
       {
         service: 'SystemPolicyDocumentsFolder',
         accessingPid: 33924,
-        accessingPath: '/bin/ls'
+        accessingPath: '/bin/ls',
+        loggedAt: null
       }
     ])
   })
@@ -52,6 +52,15 @@ describe('createTccRefusalReader', () => {
     )
     expect(refusalsIn(lines)).toEqual([
       expect.objectContaining({ service: 'SystemPolicyDownloadsFolder' })
+    ])
+  })
+
+  it('times a refusal by the log entry', () => {
+    const lines = requestLines('77517.64').map((line) =>
+      line.replace('{', '{"timestamp": "2026-12-10 12:02:21.790524+0400", ')
+    )
+    expect(refusalsIn(lines)).toEqual([
+      expect.objectContaining({ loggedAt: Date.parse('2026-12-10T08:02:21.790Z') })
     ])
   })
 

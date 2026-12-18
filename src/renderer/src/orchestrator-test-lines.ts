@@ -24,6 +24,8 @@ export function afterTestEvent(
       return before && { ...before, phase: 'passed' }
     case 'task-pull-pushed':
       return before && { ...before, phase: 'passed' }
+    case 'task-updated-for-merge':
+      return { failed: 0, phase: 'running' }
     case 'task-checking':
       if (event.phase !== 'tests') return before
       return before?.phase === 'passed' || !before

@@ -74,6 +74,11 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
   private rulesInPrompts: string | null = null
   private stderrTail = ''
 
+  // Spawned detached, so it is also the id of the process group the agent's commands run in.
+  get pid(): number | undefined {
+    return this.child.pid
+  }
+
   get initializeResponse(): InitializeResponse | null {
     return this.initialized
   }

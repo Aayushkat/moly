@@ -78,7 +78,7 @@ export function finishedQueuedGoals(
 ): Array<{ goalId: string } & GoalDrop> {
   const finished = finishedOf(state)
   return state.goals.flatMap((goal) => {
-    if (!isQueuedGoal(state, goal)) return []
+    if (!isQueuedGoal(state, goal) || goal.heldAt !== undefined) return []
     const drop = doneElsewhere(goal, finished, ticketStates, inMain)
     return drop ? [{ goalId: goal.id, ...drop }] : []
   })
@@ -87,6 +87,7 @@ export function finishedQueuedGoals(
 // Put-aside tasks whose goal is done elsewhere, by the same rule as a waiting goal. Whether a task
 // has work of its own is for git to say before any of them goes. A merge the author undid is never
 // one: its commits stay in main's history behind the undo commit, so git would find none of its own.
+// Nor is any task of a held goal: Moly never removes a held goal's work on its own.
 export function leftoverCandidates(
   state: OrchestratorState,
   ticketStates: ReadonlyMap<string, LinearState>,
@@ -94,8 +95,10 @@ export function leftoverCandidates(
 ): Array<{ taskId: string; reason: GoalDropReason }> {
   const finished = finishedOf(state)
   return state.tasks.flatMap((task) => {
-    if (task.status !== 'put-aside' || task.putAside === 'merge-undone') return []
+    if (task.status !== 'put-aside' || task.putAside === 'merge-undone' || task.putAside === 'held')
+      return []
     const goal = state.goals.find(({ id }) => id === task.goalId)
+    if (goal?.heldAt !== undefined) return []
     const done = goal && doneElsewhere(goal, finished, ticketStates, inMain)
     return done ? [{ taskId: task.id, reason: done.reason }] : []
   })

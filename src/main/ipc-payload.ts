@@ -1,4 +1,5 @@
 import { DAY_PATTERN } from '../shared/orchestrator/archive'
+import { GOAL_MOVES } from '../shared/orchestrator/goal-move'
 import { HAND_OVER_WAYS } from '../shared/orchestrator/hand-over'
 import {
   CHAT_TEXT_MIN,
@@ -16,7 +17,7 @@ import {
   type FreeRequest
 } from '../shared/storage'
 import { isAbsolute } from 'node:path'
-import { skillPresetSchema } from './skills/library-index'
+import { skillFlowSchema, skillPresetSchema } from './skills/library-index'
 import type { SpaceLookValue } from '../shared/space-look'
 import { validSpaceColor, SPACE_ICONS } from '../shared/space-look'
 import { SIDEBAR_KINDS } from '../shared/sidebar-order'
@@ -28,6 +29,7 @@ import { MAX_EDIT_TEXT, STYLE_PROPERTIES, type StyleEdit } from '../shared/direc
 import { TOKEN_CATEGORIES, type ThemeToken } from '../shared/theme'
 import { DEVICE_IDS } from '../shared/preview-device'
 import { isPositiveInteger } from '../shared/numbers'
+import { SCHEDULE_TIME, validDays } from '../shared/schedule-time'
 import { validLevels, type Level, type Run, type WhoBuilds } from '../shared/orchestrator/builders'
 import type { PlanEdit } from '../shared/orchestrator/plan'
 import { MAX_GOAL_CHARS } from '../shared/orchestrator/goal-text'
@@ -65,8 +67,10 @@ import {
   LID_CLOSED_CHOICES,
   NOTIFICATION_KINDS,
   PERMISSION_POLICIES,
+  TICKET_PROVIDERS,
   type ProjectOverridesInput,
   type SkillPreset,
+  type StoredSkillFlow,
   type AdoptTaskInput,
   type DeletionTarget,
   type AccountKind,
@@ -77,6 +81,7 @@ import {
   type MolyMethod,
   type NewProjectInput,
   type NewTaskInput,
+  type ScheduleInput,
   type TicketTaskInput,
   type Ticket,
   type RememberedSelection,
@@ -91,6 +96,7 @@ import {
   type PackRef,
   type TargetScope
 } from '../shared/types'
+import { JIRA_KEY } from '../shared/jira'
 import type { OrchestratorLimits } from '../shared/orchestrator/state'
 import { FAST_MODE_CHOICES, WORK_SOURCES } from '../shared/orchestrator/state'
 import { t } from '../renderer/src/strings/t'
@@ -165,6 +171,10 @@ const archiveDay: Check<string> = (value, name) =>
 const nonBlankText: Check<string> = (value, name) =>
   typeof value === 'string' && value.trim() !== '' ? value : invalid(name)
 const text: Check<string> = (value, name) => (typeof value === 'string' ? value : invalid(name))
+const credentialText: Check<string> = (value, name) => {
+  const text = nonEmptyText(value, name)
+  return text.length <= 1024 ? text : invalid(name)
+}
 const nullable =
   <T>(check: Check<T>): Check<T | null> =>
   (value, name) =>
@@ -188,6 +198,7 @@ const configVendor = oneOf(CONFIG_VENDORS)
 const accountKind = oneOf<AccountKind>([...AGENT_KINDS, 'github'])
 const policy = oneOf(PERMISSION_POLICIES)
 const handOverWay = oneOf(HAND_OVER_WAYS)
+const goalMove = oneOf(GOAL_MOVES)
 const batchInput: Check<BatchInput> = (value, name) => {
   const pins = exactRecord(value, name, ['pins']).pins
   if (!Array.isArray(pins) || pins.length > MAX_PINS) return invalid(`${name}.pins`)
@@ -307,6 +318,7 @@ const orchestratorSettingsChange: Check<OrchestratorSettingsChange> = (value, na
     'taskChecks',
     'recheckAfterFixes',
     'whoBuilds',
+    'whoReviews',
     'runAllTests',
     'testsPerTask',
     'taskTestCommand',
@@ -316,6 +328,7 @@ const orchestratorSettingsChange: Check<OrchestratorSettingsChange> = (value, na
     'watchStalls',
     'selfUpdate'
   ])
+  const whoReviews = optional(run)(fields.whoReviews, `${name}.whoReviews`)
   const rule = optional(whoBuilds)(fields.whoBuilds, `${name}.whoBuilds`)
   const autopilot = optional(oneOf(AUTOPILOT_LEVELS))(fields.autopilot, `${name}.autopilot`)
   const mergeOnItsOwn = optional(flag)(fields.mergeOnItsOwn, `${name}.mergeOnItsOwn`)
@@ -362,6 +375,7 @@ const orchestratorSettingsChange: Check<OrchestratorSettingsChange> = (value, na
     ...(taskChecks === undefined ? {} : { taskChecks }),
     ...(recheckAfterFixes === undefined ? {} : { recheckAfterFixes }),
     ...(rule === undefined ? {} : { whoBuilds: rule }),
+    ...(whoReviews === undefined ? {} : { whoReviews }),
     ...(runAllTests === undefined ? {} : { runAllTests }),
     ...(testsPerTask === undefined ? {} : { testsPerTask }),
     ...(taskTestCommand === undefined ? {} : { taskTestCommand }),
@@ -570,10 +584,14 @@ const browserUrl: Check<string> = (value, name) => {
 }
 const ticket: Check<Ticket> = (value, name) => {
   const input = exactRecord(value, name, ['provider', 'id', 'title', 'url', 'body', 'state'])
-  const provider = oneOf(['linear', 'github'] as const)(input.provider, `${name}.provider`)
+  const provider = oneOf(TICKET_PROVIDERS)(input.provider, `${name}.provider`)
   const ticketId = text(input.id, `${name}.id`)
-  if (!(provider === 'linear' ? /^[a-zA-Z][a-zA-Z0-9]*-[0-9]+$/ : /^#[0-9]+$/).test(ticketId))
-    return invalid(`${name}.id`)
+  const idPattern = {
+    linear: /^[a-zA-Z][a-zA-Z0-9]*-[0-9]+$/,
+    github: /^#[0-9]+$/,
+    jira: JIRA_KEY
+  }[provider]
+  if (!idPattern.test(ticketId)) return invalid(`${name}.id`)
   return {
     provider,
     id: ticketId,
@@ -598,6 +616,25 @@ const ticketTask: Check<TicketTaskInput> = (value, name) => {
     ticket: ticket(input.ticket, `${name}.ticket`),
     agent: agent(input.agent, `${name}.agent`),
     accountId: optional(id)(input.accountId, `${name}.accountId`)
+  }
+}
+
+const scheduleInput: Check<ScheduleInput> = (value, name) => {
+  const input = exactRecord(value, name, ['taskId', 'agent', 'prompt', 'days', 'time'])
+  const days = input.days
+  const time = input.time
+  return {
+    taskId: id(input.taskId, `${name}.taskId`),
+    agent: agent(input.agent, `${name}.agent`),
+    prompt: nonBlankText(input.prompt, `${name}.prompt`),
+    days:
+      Array.isArray(days) &&
+      days.length > 0 &&
+      new Set(days).size === days.length &&
+      validDays(days)
+        ? days.map(Number)
+        : invalid(`${name}.days`),
+    time: typeof time === 'string' && SCHEDULE_TIME.test(time) ? time : invalid(`${name}.time`)
   }
 }
 
@@ -694,6 +731,7 @@ const identityFields: { [K in keyof SpaceIdentity]: Check<SpaceIdentity[K]> } = 
   grokAccountId: nullable(id),
   githubAccountId: nullable(id),
   linearAccountId: nullable(id),
+  jiraAccountId: nullable(id),
   higgsfieldAccountId: nullable(id),
   commitName: nullable(nonEmptyText),
   commitEmail: nullable(nonEmptyText),
@@ -837,6 +875,10 @@ const skillImportInput: Check<SkillImportInput> = (value, name) => {
     location: text(input.location, `${name}.location`)
   }
 }
+const skillFlow: Check<StoredSkillFlow> = (value, name) => {
+  const flow = skillFlowSchema.safeParse(value)
+  return flow.success ? flow.data : invalid(name)
+}
 const skillPreset: Check<SkillPreset> = (value, name) => {
   const preset = skillPresetSchema.safeParse(value)
   return preset.success ? preset.data : invalid(name)
@@ -890,7 +932,7 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
   exportSkillZip: [['names', skillTexts]],
   saveSkillPreset: [['preset', skillPreset]],
   deleteSkillPreset: [['id', id]],
-  saveSkillFlow: [['flow', skillPreset]],
+  saveSkillFlow: [['flow', skillFlow]],
   deleteSkillFlow: [['id', id]],
   reorderSkillPresets: [['ids', skillTexts]],
   applySkillPreset: [
@@ -1027,6 +1069,11 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
   openPreview: [['sessionId', id]],
   closePreview: [['sessionId', id]],
   readWorkChecks: [['sessionId', id]],
+  searchConversations: [
+    ['spaceId', id],
+    ['query', boundedText(2000)]
+  ],
+  readCommandCounts: [],
   readSkillFlowTotals: [],
   fixRemarkAnyway: [
     ['sessionId', id],
@@ -1067,15 +1114,18 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
     ['overrides', overrides]
   ],
   linearSetup: [['spaceId', id]],
+  jiraSetup: [['spaceId', id]],
+  setJiraFilter: [
+    ['spaceId', id],
+    ['filter', nullable(text)]
+  ],
   removeLinearAccount: [['id', id]],
-  addLinearAccount: [
-    [
-      'key',
-      (value, name) => {
-        const key = nonEmptyText(value, name)
-        return key.length <= 1024 ? key : invalid(name)
-      }
-    ]
+  addLinearAccount: [['key', credentialText]],
+  removeJiraAccount: [['id', id]],
+  addJiraAccount: [
+    ['site', credentialText],
+    ['email', credentialText],
+    ['token', credentialText]
   ],
   saveMcpServer: [['input', mcpInput]],
   removeMcpServer: [['serverId', id]],
@@ -1131,6 +1181,7 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
     ['spaceId', id]
   ],
   readClipboardFile: [],
+  rememberClipboardImage: [['key', id]],
   peekClipboardImage: [],
   readClipboardImage: [['key', id]],
   pickRepo: [],
@@ -1207,6 +1258,20 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
     ['projectId', id],
     ['goalId', id]
   ],
+  holdOrchestratorGoal: [
+    ['projectId', id],
+    ['goalId', id]
+  ],
+  moveOrchestratorGoal: [
+    ['projectId', id],
+    ['goalId', id],
+    ['move', goalMove]
+  ],
+  resumeOrchestratorGoal: [
+    ['projectId', id],
+    ['goalId', id]
+  ],
+  resumeAllOrchestratorGoals: [['projectId', id]],
   resumeOrchestratorTask: [
     ['projectId', id],
     ['taskId', id]
@@ -1238,6 +1303,14 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
   giveReplyToOrchestrator: [
     ['sessionId', id],
     ['reply', nonBlankText]
+  ],
+  openFolderAccessSettings: [
+    ['sessionId', id],
+    ['noticeId', id]
+  ],
+  askFolderAccessAgain: [
+    ['sessionId', id],
+    ['noticeId', id]
   ],
   openOrchestrator: [['projectId', id]],
   approveOrchestratorPlan: [
@@ -1294,9 +1367,10 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
   projectHasRemote: [['projectId', id]],
   readLocalMerge: [['sessionId', id]],
   mergeIntoLocal: [
-    ['taskId', id],
+    ['sessionId', id],
     ['always', flag]
   ],
+  hideLocalMerge: [['taskId', id]],
   undoLocalMerge: [['taskId', id]],
   notNowLocalMerge: [['taskId', id]],
   giveLocalMergeToOrchestrator: [
@@ -1312,6 +1386,10 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
   archiveSession: [['sessionId', id]],
   restoreSession: [['sessionId', id]],
   clearPreviousSessions: [['taskId', id]],
+  saveSchedule: [['input', scheduleInput]],
+  removeSchedule: [['taskId', id]],
+  resumeSchedule: [['taskId', id]],
+  runScheduleNow: [['taskId', id]],
   removeSession: [['sessionId', id]],
   openSession: [['sessionId', id]],
   restartSession: [['sessionId', id]],

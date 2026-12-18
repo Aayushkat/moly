@@ -256,7 +256,7 @@ const snapshot: SkillsSnapshot = {
   packErrors: [],
   skills: [],
   presets: [{ id: 'review', name: 'Review', skills: [] }],
-  skillFlows: [{ id: 'ship', name: 'Ship', skills: [] }]
+  skillFlows: [{ id: 'ship', name: 'Ship', skills: [], kind: 'code' }]
 }
 
 function appState(): AppState {
@@ -333,10 +333,9 @@ it('turns the app sidebar into the Skills control panel while Skills is open', a
     'Presets',
     'New preset',
     'Review',
-    'Skill flows',
-    'Skill flows',
-    'New skill flow',
-    'Ship',
+    'Review presets',
+    'Code review',
+    'Plan review',
     'Activity',
     'Backup',
     'Agent access',
@@ -409,7 +408,7 @@ it('shows Library with its skill count and Updates without a count when nothing 
   expect(button(nav, 'Updates').textContent).toBe('Updates')
 })
 
-it('lists presets with their skill count and skill flows after the packs, each heading with a + that creates one', async () => {
+it('lists presets with their skill count, then review presets as one page with a count per kind', async () => {
   mockMoly({
     ...api(usage),
     readSkills: async () => ({
@@ -426,18 +425,21 @@ it('lists presets with their skill count and skill flows after the packs, each h
     'Presets',
     'New preset',
     'Review',
-    'Skill flows',
-    'Skill flows',
-    'New skill flow',
-    'Ship'
+    'Review presets',
+    'Code review',
+    'Plan review'
   ])
   expect(middle.indexOf('Presets')).toBeGreaterThan(middle.indexOf('devkit'))
   expect(button(nav, 'Review').textContent).toBe('Review2')
+  expect(button(nav, 'Code review').textContent).toBe('Code review1')
+  expect(button(nav, 'Plan review').textContent).toBe('Plan review0')
   await click(button(nav, 'New preset'))
   expect(document.querySelector('dialog[open]')?.textContent).toContain(t('presets.new'))
   await click(button(get(document, 'dialog[open]'), 'Cancel'))
-  await click(button(nav, 'New skill flow'))
-  expect(document.querySelector('dialog[open]')?.textContent).toContain(t('skillFlows.new'))
+  const scrolled = stubScrollIntoView()
+  await click(button(nav, 'Plan review'))
+  expect(useMoly.getState().skillsPage).toBe('flows')
+  expect(scrolled.mock.contexts).toEqual([document.getElementById('plan-review-presets')])
 })
 
 it('keeps Activity, Backup, Agent access and Agent config outside the scrolling part, above Add skill', async () => {
@@ -475,8 +477,7 @@ it('highlights whichever page is open', async () => {
     ['Library', 'library'],
     ['Updates', 'updates'],
     ['Review', 'preset:review'],
-    ['Ship', 'flow:ship'],
-    ['Skill flows', 'flows'],
+    ['Review presets', 'flows'],
     ['Activity', 'activity'],
     ['Backup', 'backup'],
     ['Agent access', 'agents'],

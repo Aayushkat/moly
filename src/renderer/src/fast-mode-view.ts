@@ -4,7 +4,7 @@ import { isLiveSession } from '../../shared/sessions'
 import type { Session } from '../../shared/types'
 import type { SessionConfigOption } from '@agentclientprotocol/sdk'
 import { dayClockTime } from './format'
-import type { Choice } from './orchestrator-settings-view'
+import type { Choice } from './choice'
 import { t } from './strings/t'
 
 export function fastModeChoice(fastMode: FastMode | null): FastModeChoice {

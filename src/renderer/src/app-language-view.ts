@@ -4,7 +4,7 @@ import {
   type AppLanguageSetting
 } from '../../shared/app-language'
 import { localeLanguage } from '../../shared/summary-language'
-import type { Choice } from './orchestrator-settings-view'
+import type { Choice } from './choice'
 import { t } from './strings/t'
 
 // A language by its own name, the same whatever Moly shows; Intl writes some in lowercase.

@@ -1,4 +1,4 @@
-import { CircleCheck } from 'lucide-react'
+import { CircleCheck, Laptop } from 'lucide-react'
 import type { LidClosed, Settings } from '../../../../shared/types'
 import { lidChoices, lidLine, lidRowState } from '../../lid-view'
 import { currentPlatform } from '../../platform'
@@ -29,6 +29,7 @@ export function LidRow({ settings }: { settings: Settings }): React.JSX.Element 
     <>
       <div>
         <Row
+          icon={<Laptop />}
           name={<span className={off ? 'opacity-45' : undefined}>{t('settings.lid.title')}</span>}
           line={
             <>

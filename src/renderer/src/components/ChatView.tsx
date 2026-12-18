@@ -37,6 +37,7 @@ import {
   attachClipboardOffer,
   attachImages,
   dismissClipboardOffer,
+  handleClipboardImagePaste,
   pasteClipboardFile,
   bindDraft,
   dismissActionError,
@@ -151,7 +152,7 @@ function Chat(props: ChatViewProps): React.JSX.Element | null {
   )
   const [convert] = useState(threadConverter)
   const transient = useMoly((store) => store.liveActivities[sessionId])
-  const activity = liveActivity(session, items, requests.length > 0, transient)
+  const activity = liveActivity(session, items, requests.length > 0, transient, state)
   // Keep the memo key independent of the activity object passed to the live component.
   const liveItemId = activity?.itemId === undefined ? undefined : String(activity.itemId)
   const chat = useMemo(
@@ -197,6 +198,7 @@ function Chat(props: ChatViewProps): React.JSX.Element | null {
       attach: (files, selection) => attachImages(sessionId, files, selection),
       attachOffer: (selection) => attachClipboardOffer(sessionId, selection),
       dismissOffer: dismissClipboardOffer,
+      handleImagePaste: () => run(handleClipboardImagePaste()),
       pasteFile: (selection, onInserted) => pasteClipboardFile(sessionId, selection, onInserted),
       remove: (id) => removeDraftImage(sessionId, id),
       edit: (text) => editDraft(sessionId, text),

@@ -23,7 +23,7 @@ let manager: SessionManager
 let recovery: SignInRecoveryController
 let needsSignIn: Set<string>
 let renewals: (string | null)[]
-let renewal: 'signsIn' | 'leavesRefused' | 'fails'
+let renewal: 'signsIn' | 'leavesRefused' | 'rejected' | 'fails'
 let noticed: PromiseWithResolvers<void>
 let marked: PromiseWithResolvers<void>
 let renewalGate: Promise<void>
@@ -35,12 +35,13 @@ function signedOut(id: string): string {
 
 // Stands in for the CLI renewal: 'signsIn' signs the account's folder in again, 'leavesRefused'
 // reports success while the agent keeps failing on sign-in.
-async function renew(configDir: string | null): Promise<void> {
+async function renew(configDir: string | null): Promise<boolean> {
   renewals.push(configDir)
   renewalReached.resolve()
   await renewalGate
   if (renewal === 'fails') throw new Error('renewal refused')
   if (renewal === 'signsIn') await rm(join(configDir ?? '', 'fake-signed-out'), { force: true })
+  return renewal !== 'rejected'
 }
 
 function turnsEnded(count: number): Promise<void> {
@@ -180,30 +181,35 @@ it('a renewed login the restarted agent still refuses moves on without renewing 
   await noticed.promise
   await settled()
   expect(renewals).toHaveLength(1)
+  expect(recovery.refuses('A')).toBe(true)
   expect(ControlledAgent.instances).toHaveLength(3)
   expect(sentTexts()).toEqual(['fix it', 'fix it', 'fix it'])
   expect(store.get().sessions[0]).toMatchObject({ accountId: 'B', signInWait: null })
 })
 
-it('a login that cannot be renewed moves the session to another signed-in account and continues', async () => {
-  renewal = 'fails'
-  const done = turnsEnded(2)
-  await manager.sendPrompt('s', 'fix it')
-  await done
-  await noticed.promise
-  await settled()
-  expect(renewals).toEqual([join(root, 'A')])
-  expect(needsSignIn).toEqual(new Set(['A']))
-  expect(store.get().sessions[0]).toMatchObject({ accountId: 'B', signInWait: null })
-  expect(sentTexts()).toEqual(['fix it', 'fix it'])
-  expect(store.get().pendingPrompts).toEqual([])
-  expect(notices(await manager.openSession('s'))).toContainEqual(
-    expect.objectContaining({
-      text: t('limitPause.signInSwitched', { from: 'A', to: 'B' }),
-      signInAccountId: 'A'
-    })
-  )
-})
+it.each(['fails', 'rejected'] as const)(
+  'a login whose renewal %s moves the session to another signed-in account and continues',
+  async (result) => {
+    renewal = result
+    const done = turnsEnded(2)
+    await manager.sendPrompt('s', 'fix it')
+    await done
+    await noticed.promise
+    await settled()
+    expect(renewals).toEqual([join(root, 'A')])
+    expect(needsSignIn).toEqual(new Set(['A']))
+    expect(recovery.refuses('A')).toBe(result === 'rejected')
+    expect(store.get().sessions[0]).toMatchObject({ accountId: 'B', signInWait: null })
+    expect(sentTexts()).toEqual(['fix it', 'fix it'])
+    expect(store.get().pendingPrompts).toEqual([])
+    expect(notices(await manager.openSession('s'))).toContainEqual(
+      expect.objectContaining({
+        text: t('limitPause.signInSwitched', { from: 'A', to: 'B' }),
+        signInAccountId: 'A'
+      })
+    )
+  }
+)
 
 it('with no other account it asks to sign in and sends the prompt again once signed in', async () => {
   renewal = 'fails'
@@ -264,6 +270,7 @@ it('a health check the renewal refutes leaves the prompt waiting and the account
   await noticed.promise
   needsSignIn.delete('A')
   marked = Promise.withResolvers()
+  renewal = 'rejected'
   recovery.signedInAgain('A', 'check')
   await marked.promise
   await settled()
@@ -288,6 +295,7 @@ it('after a resent prompt fails again only a sign-in in Moly sends it once more'
   await settled()
   expect(renewals).toHaveLength(1)
   expect(sentTexts()).toEqual(['fix it', 'fix it'])
+  expect(recovery.refuses('A')).toBe(true)
   await rm(signedOut('A'))
   const resent = turnsEnded(1)
   recovery.signedInAgain('A', 'signIn')
@@ -296,6 +304,7 @@ it('after a resent prompt fails again only a sign-in in Moly sends it once more'
   expect(renewals).toHaveLength(1)
   expect(sentTexts()).toEqual(['fix it', 'fix it', 'fix it'])
   expect(store.get().sessions[0].signInWait).toBeNull()
+  expect(recovery.refuses('A')).toBe(false)
 })
 
 it('a health check during the renewal shares it and the prompt is sent again once', async () => {
@@ -310,4 +319,28 @@ it('a health check during the renewal shares it and the prompt is sent again onc
   await settled()
   expect(renewals).toHaveLength(1)
   expect(sentTexts()).toEqual(['fix it', 'fix it'])
+})
+
+it('a rejected renewal asks once and stays refused until a sign-in in Moly', async () => {
+  renewal = 'rejected'
+  needsSignIn.add('B')
+  await manager.sendPrompt('s', 'fix it')
+  await noticed.promise
+  await settled()
+  expect(renewals).toHaveLength(1)
+  expect(sentTexts()).toEqual(['fix it'])
+  expect(needsSignIn.has('A')).toBe(true)
+  expect(recovery.refuses('A')).toBe(true)
+  expect(store.get().sessions[0].signInWait).toEqual({ accountId: 'A' })
+  recovery.signedInAgain('A', 'check')
+  await settled()
+  expect(renewals).toHaveLength(1)
+  expect(sentTexts()).toEqual(['fix it'])
+  await rm(signedOut('A'))
+  const done = turnsEnded(1)
+  recovery.signedInAgain('A', 'signIn')
+  await done
+  await settled()
+  expect(recovery.refuses('A')).toBe(false)
+  expect(store.get().sessions[0].signInWait).toBeNull()
 })

@@ -178,11 +178,31 @@ it('tells checks, a retry and a dependency that was added to the project', () =>
   ])
 })
 
+it('tells each automatic try on its own line', () => {
+  expect(
+    texts([
+      { type: 'task-stuck', kind: 'tests-failed', taskId: 't1', at: AT },
+      { type: 'task-auto-retried', taskId: 't1', cause: 'main-moved', at: AT },
+      { type: 'task-stuck', kind: 'limit', taskId: 't1', at: AT },
+      { type: 'task-auto-retried', taskId: 't1', cause: 'waited', at: LATER }
+    ]).filter((text) => text.includes('by itself'))
+  ).toEqual([
+    'Dark mode for charts tries again by itself after main moved on',
+    'Dark mode for charts tries again by itself after a wait'
+  ])
+})
+
 it('tells stops, waits, put aside and what a restart corrected', () => {
   expect(
     texts([
-      { type: 'task-stuck', taskId: 't1', at: AT },
-      { type: 'task-stuck', taskId: 't1', reason: 'Grok could not start: no account', at: AT },
+      { type: 'task-stuck', kind: 'other', taskId: 't1', at: AT },
+      {
+        type: 'task-stuck',
+        kind: 'other',
+        taskId: 't1',
+        reason: 'Grok could not start: no account',
+        at: AT
+      },
       { type: 'task-waits', taskId: 't1', until: '2026-11-16T16:30:00', at: AT },
       { type: 'task-put-aside', taskId: 't1', at: AT },
       { type: 'task-resumed', taskId: 't1', at: AT },
@@ -242,7 +262,7 @@ it("tells a builder's question, the author's answer and a suggestion taken when 
     'Dark mode for charts asks you: Include the tool calls?',
     'You answered Dark mode for charts: Yes',
     'Dark mode for charts asks you: Include the tool calls?',
-    'Nobody answered Dark mode for charts in time, so it went with its suggestion: No. It waits for your Accept'
+    'Nobody answered Dark mode for charts in time, so it went with its suggestion: No'
   ])
 })
 
@@ -524,7 +544,7 @@ it('keeps the tests line where it began, among the lines that came after', () =>
       phase('tests'),
       { type: 'task-put-aside', taskId: 't1', at: AT },
       { ...failed, stuck: true },
-      { type: 'task-stuck', taskId: 't1', at: AT }
+      { type: 'task-stuck', kind: 'other', taskId: 't1', at: AT }
     ])
   ).toEqual([
     'Tests on Dark mode for charts failed in round 1',
@@ -537,9 +557,9 @@ it('tells a task that ran out of rounds as failed, and leaves out tests that nev
   expect(texts([phase('tests'), { ...failed, stuck: true }])).toEqual([
     'Tests on Dark mode for charts failed in round 1'
   ])
-  expect(texts([phase('tests'), { type: 'task-stuck', taskId: 't1', at: AT }])).toEqual([
-    'Dark mode for charts is stuck'
-  ])
+  expect(
+    texts([phase('tests'), { type: 'task-stuck', kind: 'other', taskId: 't1', at: AT }])
+  ).toEqual(['Dark mode for charts is stuck'])
 })
 
 it('tells no tests for a task that was ready without any, and a new line for tests after a merge of main', () => {

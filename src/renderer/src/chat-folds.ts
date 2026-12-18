@@ -1,5 +1,6 @@
 import type { ThreadMessageLike } from '@assistant-ui/react'
 import { dayOf } from '../../shared/day'
+import { plainText } from '../../shared/latest-sentence'
 import type { DaySummary } from '../../shared/orchestrator/state'
 import { firstText, type FoldMarker, type MessageMetadata } from './chat-thread'
 import { plural, t } from './strings/t'
@@ -18,7 +19,7 @@ export interface FoldBlock {
   // What the archive holds of this day that the chat does not show yet; read when the block opens.
   archived?: DaySummary
   // What the block's marker tells the rail; the marker adds its label and size.
-  digest: Omit<FoldMarker, 'id' | 'label' | 'size'>
+  digest: Pick<FoldMarker, 'first' | 'last' | 'from' | 'to' | 'merged' | 'stuck'>
 }
 
 export type FoldItem = { kind: 'message'; message: ThreadMessageLike } | FoldBlock
@@ -45,7 +46,16 @@ function block(
   const times = messages.flatMap((message) => timeOf(message) ?? []).sort((a, b) => a - b)
   const iso = (time: number | undefined): string | undefined =>
     time === undefined ? undefined : new Date(time).toISOString()
-  const texts = messages.map(firstText).filter(Boolean)
+  const texts = messages
+    .map((message) =>
+      plainText(
+        firstText(message).replace(
+          /(?:^|\r?\n)[\t ]*(?:✅|⏳|⏸|⚠️)[\t ]+\*\*[^\r\n]+?\*\*[^\r\n]*$/u,
+          ''
+        )
+      ).trim()
+    )
+    .filter(Boolean)
   return {
     kind: 'fold',
     id,
@@ -146,11 +156,18 @@ function mergeStaysOpen(message: ThreadMessageLike, now: Date): boolean {
   return time === undefined || now.getTime() - time < OPEN_MERGE_MS
 }
 
+// The events and messages a block holds, the archived ones included.
+function foldCounts(fold: FoldBlock): Pick<FoldMarker, 'events' | 'messages'> {
+  return {
+    events: fold.events + (fold.archived?.events ?? 0),
+    messages: fold.messages.length - fold.events + (fold.archived?.messages ?? 0)
+  }
+}
+
 export function foldLabel(fold: FoldBlock, now: Date): string {
-  const messages = fold.messages.length - fold.events + (fold.archived?.messages ?? 0)
+  const { events, messages } = foldCounts(fold)
   if (fold.day === undefined)
     return [plural('chat.fold.earlier', messages), ...dateRange(fold, now)].join(' · ')
-  const events = fold.events + (fold.archived?.events ?? 0)
   return [
     dayName(fold.day, now),
     ...(events > 0 ? [plural('chat.fold.events', events)] : []),
@@ -169,12 +186,17 @@ export function foldSummary({ merged, stuck }: Pick<FoldMarker, 'merged' | 'stuc
 
 function dateRange({ digest: { from, to } }: FoldBlock, now: Date): string[] {
   if (from === undefined || to === undefined) return []
-  const first = dayName(dayOf(new Date(from)), now)
-  const last = dayName(dayOf(new Date(to)), now)
-  return [first === last ? first : t('chat.fold.range', { from: first, to: last })]
+  return [dayRange(dayOf(new Date(from)), dayOf(new Date(to)), now)]
 }
 
-function dayName(day: string, now: Date): string {
+// "Nov 5 – Nov 30", or the one day when both ends fall on it.
+export function dayRange(from: string, to: string, now: Date): string {
+  const first = dayName(from, now)
+  const last = dayName(to, now)
+  return first === last ? first : t('chat.fold.range', { from: first, to: last })
+}
+
+export function dayName(day: string, now: Date): string {
   const [year, month, date] = day.split('-').map(Number)
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
   if (day === dayOf(yesterday)) return t('chat.fold.yesterday')
@@ -229,7 +251,9 @@ export function visibleMessages(
         custom: {
           fold: {
             ...item.digest,
+            ...foldCounts(item),
             id: item.id,
+            day: item.day,
             label: foldLabel(item, now),
             size: item.messages.length
           },

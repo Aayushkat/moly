@@ -11,31 +11,44 @@ import {
   type RecheckAfterFixes,
   type RunAllTests
 } from '../../shared/orchestrator/state'
-import { AGENT_KINDS, type AgentChoice, type AgentKind, type SkillFlow } from '../../shared/types'
-import type { SkillsPage } from './store'
+import { findFlow, flowsOfKind } from '../../shared/skill-flows'
+import {
+  AGENT_KINDS,
+  type AgentChoice,
+  type AgentKind,
+  type SkillFlow,
+  type SkillFlowKind
+} from '../../shared/types'
 import { TASK_LIMIT_NUMBERS, type MacLimit, type TaskLimit } from '../../shared/task-limit'
 import { agentName } from './format'
+import type { Choice } from './choice'
 import { plural, t } from './strings/t'
-
-export interface Choice<T> {
-  value: T
-  label: string
-  line: string | null
-  disabled?: boolean
-  warning?: boolean
-}
 
 const QUESTION_MINUTES = [60, 240]
 const DEFAULTS = defaultOrchestratorSettings([])
 
+// The check a setting names, as it will run: a name that is missing or of the wrong kind runs
+// nothing. Before the flows are read (null) the stored name stands.
+export function shownCheck(
+  flows: readonly SkillFlow[] | null,
+  name: string | null,
+  kind: SkillFlowKind
+): string | null {
+  return flows === null || findFlow(flows, name, kind) ? name : null
+}
+
 // The line on top of the Tasks view; it opens Autopilot and checks.
-export function autopilotSummary(settings: OrchestratorSettings): string {
+export function autopilotSummary(
+  settings: OrchestratorSettings,
+  flows: readonly SkillFlow[] | null
+): string {
+  const taskCheck = shownCheck(flows, settings.taskChecks, 'code')
   return [
     t(`orchestrator.summary.autopilot.${settings.autopilot}`),
     t(`orchestrator.takesWorkFrom.short.${settings.takesWorkFrom}`),
-    settings.taskChecks === null
+    taskCheck === null
       ? t('orchestrator.checks.none')
-      : t('orchestrator.checks.summary', { flow: settings.taskChecks })
+      : t('orchestrator.checks.summary', { flow: taskCheck })
   ].join(' · ')
 }
 
@@ -153,30 +166,32 @@ export function quietHoursChoices(current: QuietHours | null): Choice<string | n
   ]
 }
 
-// Settings name a skill flow; one renamed or removed in Skill Manager stays chosen until changed.
+// A slot offers the flows of its kind. The name a setting stores is not a choice when it is missing
+// or of another kind: the slot shows None and flowWarning says why.
 export function flowChoices(
   flows: readonly SkillFlow[],
-  current: string | null,
+  kind: SkillFlowKind,
   noneLine: string
 ): Choice<string | null>[] {
-  const choices: Choice<string | null>[] = [
+  return [
     { value: null, label: t('orchestrator.checks.noFlow'), line: noneLine },
-    ...flows.map(({ name, skills }) => ({ value: name, label: name, line: skills.join(' → ') }))
+    ...flowsOfKind(flows, kind).map(({ name, skills }) => ({
+      value: name,
+      label: name,
+      line: skills.join(' → ')
+    }))
   ]
-  if (current !== null && !flows.some(({ name }) => name === current))
-    choices.push({ value: current, label: current, line: t('orchestrator.checks.gone') })
-  return choices
 }
 
-// Checks naming one flow open it; two different flows, or one no longer found, open the list.
-export function checksSkillsPage(
+export function flowWarning(
   flows: readonly SkillFlow[],
-  { planChecks, taskChecks }: Pick<OrchestratorSettings, 'planChecks' | 'taskChecks'>
-): SkillsPage {
-  const named = new Set([planChecks, taskChecks].filter((name) => name !== null))
-  const [only] = named
-  const flow = named.size === 1 ? flows.find(({ name }) => name === only) : undefined
-  return flow ? `flow:${flow.id}` : 'flows'
+  name: string | null,
+  kind: SkillFlowKind
+): string | null {
+  if (name === null || findFlow(flows, name, kind)) return null
+  return flows.some((flow) => flow.name === name)
+    ? t(`orchestrator.checks.wrongKind.${kind}`, { name })
+    : t('orchestrator.checks.gone', { name })
 }
 
 export function toggledAskBefore(chosen: readonly AskBefore[], reason: AskBefore): AskBefore[] {
@@ -212,12 +227,16 @@ export function offeredChoices(
   ]
 }
 
+export function holdReason(held: HeldBy): string {
+  return t(`orchestrator.pace.holdReason.${held}`)
+}
+
 export function paceRunningLine(running: number, held: HeldBy | null): string {
   const count = plural('orchestrator.pace.running', running)
   return held === null
     ? count
     : t('orchestrator.pace.runningHeld', {
         running: count,
-        reason: t(`orchestrator.pace.holdReason.${held}`)
+        reason: holdReason(held)
       })
 }

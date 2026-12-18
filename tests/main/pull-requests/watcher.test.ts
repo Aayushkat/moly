@@ -230,3 +230,12 @@ it('clears its timers on dispose and reads nothing after', async () => {
   await vi.advanceTimersByTimeAsync(BACKGROUND_MS)
   expect(read).toHaveBeenCalledTimes(1)
 })
+
+it('tells a project never read from one read with no pull request', async () => {
+  const { watcher } = setup([null])
+  expect(watcher.current().read.has('shop')).toBe(false)
+  watcher.start()
+  await vi.waitFor(() => expect(watcher.current().read.has('shop')).toBe(true))
+  expect(watcher.current().view.repositories).toEqual({})
+  watcher.dispose()
+})

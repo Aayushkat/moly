@@ -8,6 +8,7 @@ import {
   type ClaudeCredentials
 } from '../../src/main/secrets/claude-credentials'
 import {
+  claudeSignInWorks,
   ClaudeUsageReader,
   fetchClaudeUsage,
   readClaudeAccessToken,
@@ -419,4 +420,61 @@ it('cancels the token read without fetching', async () => {
   expect(await reading).toMatchObject({ ok: false })
   expect(readSignIn).toHaveBeenCalledWith(target.configDir, undefined, controller.signal)
   expect(fetcher).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['missing', [], false],
+  ['expired', [{ accessToken: token, expiresAt: EXPIRED }], false],
+  ['freshest', [signIn('old-test-token', EXPIRED), signIn(token)], true],
+  ['without expiry', [{ accessToken: token }], true]
+])('checks the %s sign-in before probing usage', async (_case, copies, works) => {
+  const source: ClaudeCredentials = {
+    read: vi.fn(async () => copies.map((claudeAiOauth) => JSON.stringify({ claudeAiOauth }))),
+    remove: vi.fn()
+  }
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json(usage))
+  const signal = new AbortController().signal
+  expect(await claudeSignInWorks('/account', '1', signal, source, fetcher)).toBe(works)
+  expect(source.read).toHaveBeenCalledWith('/account', signal)
+  expect(fetcher).toHaveBeenCalledTimes(works ? 1 : 0)
+  if (works) expect(authorization(fetcher.mock.calls[0][1])).toBe(`Bearer ${token}`)
+})
+
+it.each([
+  [200, '', true],
+  [401, '', false],
+  [401, 'unsupported client', false],
+  [403, 'client not allowed', true],
+  [429, '', true],
+  [500, '', true]
+])('only usage rejection disproves a current login: %s %s', async (status, body, works) => {
+  const source: ClaudeCredentials = {
+    read: async () => [JSON.stringify({ claudeAiOauth: signIn(token) })],
+    remove: vi.fn()
+  }
+  expect(
+    await claudeSignInWorks(
+      null,
+      '1',
+      new AbortController().signal,
+      source,
+      vi.fn<typeof fetch>(async () => new Response(body, { status }))
+    )
+  ).toBe(works)
+})
+
+it('leaves the resend to decide when the usage probe cannot reach the service', async () => {
+  const source: ClaudeCredentials = {
+    read: async () => [JSON.stringify({ claudeAiOauth: signIn(token) })],
+    remove: vi.fn()
+  }
+  expect(
+    await claudeSignInWorks(
+      null,
+      '1',
+      new AbortController().signal,
+      source,
+      vi.fn<typeof fetch>().mockRejectedValue(new Error('offline'))
+    )
+  ).toBe(true)
 })

@@ -1,3 +1,5 @@
+import { waitsForAccept } from '../../shared/orchestrator/merging'
+import { onHoldGoalIds } from '../../shared/orchestrator/hold'
 import type {
   OrchestratorEvent,
   OrchestratorGoal,
@@ -109,7 +111,7 @@ export function tasksAtStops(open: readonly OrchestratorStop[]): number {
 }
 
 // What every orchestrator puts on the Board: what waits for the author, and one group of rows for
-// the tasks at work in each project.
+// the tasks at work in each project. A goal on hold shows nothing until it is resumed.
 export function ledWork(
   state: AppState,
   orchestrators: Record<string, OrchestratorState>
@@ -124,10 +126,13 @@ export function ledWork(
       project: project.name,
       space: { id: owner.id, name: owner.name, color: owner.color, icon: owner.icon }
     }
-    const { log, tasks } = orchestrator
+    const held = onHoldGoalIds(orchestrator)
+    const tasks = orchestrator.tasks.filter(({ goalId }) => !held.has(goalId))
+    const shown = new Set(tasks.map(({ id }) => id))
+    const { log } = orchestrator
     const lastAbout = (about: (event: OrchestratorEvent) => boolean): string =>
       log.findLast(about)?.at ?? ''
-    for (const { question, task, builder } of openQuestions(state, orchestrator)) {
+    for (const { question, task, builder } of openQuestions(state, { ...orchestrator, tasks })) {
       if (builder) work.asking.add(builder.sessionId)
       work.needs.push({
         ...place,
@@ -139,7 +144,9 @@ export function ledWork(
         builder
       })
     }
-    const openStops = orchestrator.stops.filter(({ resolution }) => !resolution)
+    const openStops = orchestrator.stops.filter(
+      ({ resolution, taskId }) => !resolution && shown.has(taskId)
+    )
     const waiting = tasksAtStops(openStops)
     for (const stop of openStops)
       work.needs.push({
@@ -152,7 +159,7 @@ export function ledWork(
         waiting
       })
     for (const goal of orchestrator.goals)
-      if (goal.plan.state === 'proposed')
+      if (goal.plan.state === 'proposed' && !held.has(goal.id))
         work.needs.push({
           ...place,
           kind: 'plan',
@@ -193,6 +200,7 @@ export function ledWork(
       else if (
         task.step === 'ready' &&
         task.status === 'idle' &&
+        waitsForAccept(orchestrator, task) &&
         decidedByTimer(orchestrator, task.id)
       )
         work.needs.push({

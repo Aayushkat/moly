@@ -10,7 +10,7 @@ export function isTaskLimit(value: unknown): value is TaskLimit {
   return value === null || isPositiveInteger(value)
 }
 
-// The setting for tasks across this Mac: a limit, or Auto, which follows what the Mac can take.
+// The setting for tasks across this Mac: a limit, or Auto, which follows its core count.
 export type MacLimit = TaskLimit | 'auto'
 
 export function isMacLimit(value: unknown): value is MacLimit {

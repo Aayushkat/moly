@@ -88,10 +88,37 @@ describe('a lost connection', () => {
     expect(sendPrompt).toHaveBeenCalledTimes(1)
   })
 
+  it('resets the automatic tries when the author tries it, not when the connection is back', async () => {
+    await goal()
+    const marks = (): unknown[] =>
+      orchestrators
+        .get('p')
+        .log.filter((event) => event.type === 'task-retried')
+        .map((event) => ('byAuthor' in event ? event.byAuthor : undefined))
+    await work.onTurnEnd(lost())
+    await work.connectionBack(['p'])
+    await work.onTurnEnd(lost())
+    await work.retry('p', task().id, true)
+    expect(marks()).toEqual([undefined, true])
+  })
+
   it('makes the task stuck on any other failure', async () => {
     await goal()
     await work.onTurnEnd(lost({ error: new Error('boom') }))
-    expect(task().status).toBe('stuck')
+    expect(task()).toMatchObject({ status: 'stuck', stop: { kind: 'other' } })
+  })
+
+  it('records a turn that ran out of its limit as a limit stop, tried again once the limit resets', async () => {
+    await goal()
+    exhausted.set('default:codex', Date.now() + 60 * 60_000)
+    await work.onTurnEnd(
+      lost({ error: { message: 'limit', data: { codexErrorInfo: 'usageLimitExceeded' } } })
+    )
+    await work.checkSources(['p'])
+    expect(task()).toMatchObject({ status: 'stuck', stop: { kind: 'limit' } })
+    exhausted.delete('default:codex')
+    await work.checkSources(['p'])
+    expect(task()).toMatchObject({ status: 'running', lastAutoTry: { cause: 'cleared' } })
   })
 
   it('only takes the task back when its builder is at work again by itself', async () => {
@@ -108,7 +135,7 @@ describe('a lost connection', () => {
     await goal()
     sendPrompt.mockClear()
     await work.onTurnEnd(lost())
-    await work.retry('p', task().id)
+    await work.retry('p', task().id, true)
     expect(task().status).toBe('running')
     await work.onTurnEnd(lost())
     await work.putAside('p', task().id)
@@ -372,7 +399,11 @@ it('reconciling resumes a builder that a quit held, and makes the task stuck whe
   sendPrompt.mockRejectedValueOnce(new Error('Session is gone\n    at sendPrompt'))
   builder().quitWork = undefined
   await work.reconcile('p')
-  expect(task()).toMatchObject({ status: 'stuck', stuckReason: 'Session is gone' })
+  expect(task()).toMatchObject({
+    status: 'stuck',
+    stuckReason: 'Session is gone',
+    stop: { kind: 'other' }
+  })
   expect(reported).toEqual([
     t('orchestrator.continueFailed', {
       title: 'Add hello',
@@ -424,6 +455,7 @@ describe('a carry-on refused because Moly Lab is quitting', () => {
     await goal()
     orchestrators.dispatch('p', {
       type: 'task-stuck',
+      kind: 'other',
       taskId: task().id,
       at: new Date().toISOString()
     })
@@ -473,6 +505,18 @@ describe('the author commands', () => {
     expect(stateOf()).toBe('building/put-aside')
     expect(tests.commands).toEqual([])
     expect(notice).not.toHaveBeenCalled()
+  })
+
+  it('a goal held between the turn end and the tests stays held through the cancelled turn and runs no tests', async () => {
+    await goal()
+    await commitPackage(worktree(), { scripts: { test: 'vitest' } })
+    work.onTurnEnd(turn())
+    await work.holdGoal('p', task().goalId)
+    work.onTurnEnd(turn({ stopReason: 'cancelled' }))
+    await work.dispose()
+    expect(stateOf()).toBe('building/put-aside')
+    expect(task().putAside).toBe('held')
+    expect(tests.commands).toEqual([])
   })
 
   it('refuse a change the task cannot take and leave it as it was', async () => {
@@ -810,7 +854,7 @@ describe('the author commands', () => {
 
   it.each([
     ['memory is full', { memoryUsedPct: 97 }, 'memory'],
-    ['the Mac is busy', { load: 10 }, 'load']
+    ['the Mac is busy', { busyCores: 10 }, 'load']
   ] as const)(
     'starts nothing new while %s, and the queued tasks at the first sample with room',
     async (_, busy, hold) => {
@@ -819,10 +863,10 @@ describe('the author commands', () => {
       await goal()
       expect(orchestrators.get('p').tasks.map(({ status }) => status)).toEqual(['queued'])
       expect(machineHolds.at(-1)).toEqual({ projectId: 'p', hold })
-      heavyWork.sampled({ load: machine.load, memoryUsedPct: machine.memoryUsedPct })
+      heavyWork.sampled({ ...machine })
       expect(orchestrators.get('p').tasks.map(({ status }) => status)).toEqual(['queued'])
-      Object.assign(machine, { load: 0, memoryUsedPct: 0 })
-      heavyWork.sampled({ load: 0, memoryUsedPct: 0 })
+      Object.assign(machine, { load: 0, busyCores: 0, memoryUsedPct: 0 })
+      heavyWork.sampled({ load: 0, busyCores: 0, memoryUsedPct: 0 })
       // The hold is lifted after the start loop, a step after the task shows running.
       await vi.waitFor(
         () => {
@@ -834,9 +878,10 @@ describe('the author commands', () => {
     }
   )
 
-  it('starts only as many tasks as the cores left over the load leave room for', async () => {
+  it('starts only as many tasks as measured CPU leaves room for, despite high load average', async () => {
     await work.changeSettings('p', { tasksAtOnce: null })
-    machine.load = 8
+    machine.load = 30
+    machine.busyCores = 8
     await goal()
     await goal('Add bye')
     await goal('Add later')

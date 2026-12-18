@@ -146,7 +146,7 @@ it('folds queued and backlog tasks into one line that lists the first six and po
   const { state, here } = setup()
   const { container } = render(createElement(Sidebar, { state }))
   expect(text(container)).not.toContain('queued 1')
-  await click(button(container, t('orchestrator.row.folded.both', { queued: 8, putAside: 2 })))
+  await click(button(container, '8 queued · 2 put aside'))
   for (const n of [1, 2, 3, 4, 5, 6]) expect(text(container)).toContain(`queued ${n}`)
   expect(text(container)).not.toContain('queued 7')
   await click(button(container, t('orchestrator.row.more', { count: 4 })))
@@ -159,7 +159,7 @@ it('folds queued and backlog tasks into one line that lists the first six and po
 it('folds the line again when the author moves to another project', async () => {
   const { state } = setup()
   const { container, rerender } = render(createElement(Sidebar, { state }))
-  await click(button(container, t('orchestrator.row.folded.both', { queued: 8, putAside: 2 })))
+  await click(button(container, '8 queued · 2 put aside'))
   expect(text(container)).toContain('queued 1')
   act(() => useMoly.setState({ selectedSessionId: 'elsewhere' }))
   rerender(createElement(Sidebar, { state }))
@@ -174,7 +174,7 @@ it("folds another project's orchestrator tasks that work here by the same rules"
   )
   if (!repo) throw new Error('Missing the repo project')
   expect(text(repo)).not.toContain('Foreign worktree')
-  await click(button(repo, t('orchestrator.row.folded.queued', { queued: 1 })))
+  await click(button(repo, t('orchestrator.row.folded.queued', { count: 1 })))
   expect(text(repo)).toContain('Foreign worktree')
 })
 
@@ -199,9 +199,5 @@ it('keeps a waiting task the author is in out of the fold, with its sessions', (
   })
   const { container } = render(createElement(Sidebar, { state }))
   expect(text(container)).toContain('Queued one')
-  expect(
-    button(container, t('orchestrator.row.folded.both', { queued: 7, putAside: 2 })).getAttribute(
-      'aria-expanded'
-    )
-  ).toBe('false')
+  expect(button(container, '7 queued · 2 put aside').getAttribute('aria-expanded')).toBe('false')
 })

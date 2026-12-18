@@ -5,11 +5,26 @@ export const rest: Pick<Translation<'es'>, KeysOf<'rest'>> = {
   menu: {
     file: 'Archivo',
     close: 'Cerrar',
+    safeReload: 'Recarga segura',
     label: 'Menú de Moly Lab',
     whatsNew: 'Novedades',
     quit: 'Salir de Moly Lab'
   },
   diagnostics: {
+    commands: {
+      title: 'Comandos de Moly de hoy',
+      loading: 'Cargando recuentos de comandos…',
+      none: 'Hoy aún no se han llamado comandos de Moly.',
+      failed: 'No se pudieron leer los recuentos de comandos.',
+      command: 'Comando',
+      plain: 'Llamadas normales',
+      orchestrator: 'Llamadas del orquestador',
+      planner: 'Llamadas del planificador',
+      checker: 'Llamadas del revisor',
+      errors: 'Errores',
+      refusals: 'Rechazos',
+      toolUnavailable: 'Herramienta no disponible'
+    },
     export: 'Exportar diagnóstico',
     menu: 'Exportar diagnóstico…',
     show: 'Mostrar en la carpeta',
@@ -39,6 +54,7 @@ export const rest: Pick<Translation<'es'>, KeysOf<'rest'>> = {
     name: 'Moly Lab'
   },
   palette: {
+    conversations: 'En las conversaciones',
     session: '{agent} · {task}',
     archivedSession: '{agent} · {task} · Archivada',
     placeholder: 'Busca o escribe > para acciones',
@@ -57,6 +73,7 @@ export const rest: Pick<Translation<'es'>, KeysOf<'rest'>> = {
     empty: 'Sin resultados'
   },
   common: {
+    labelTag: '{label} · {tag}',
     edit: 'Editar',
     remove: 'Quitar',
     dismiss: 'Descartar',
@@ -97,6 +114,11 @@ export const rest: Pick<Translation<'es'>, KeysOf<'rest'>> = {
       'Si lo dejas vacío, el primer commit lo firma {name}. Un nombre escrito aquí se guarda en el espacio {space}.'
   },
   sidebar: {
+    devServer: 'Servidor de desarrollo en el puerto {port}',
+    failed: {
+      title: 'No se pudo mostrar la barra lateral',
+      body: 'El resto de Moly sigue funcionando.'
+    },
     boardAll: 'Tablero · Todos los espacios',
     boardAndSpaces: 'Tablero y espacios',
     createSpace: 'Crear espacio…',
@@ -179,6 +201,17 @@ export const rest: Pick<Translation<'es'>, KeysOf<'rest'>> = {
     project: 'Proyecto',
     projectInSpace: '{project} · {space}',
     agent: 'Agente',
+    presetDefault: 'predeterminado',
+    presetDisabled: 'no disponible',
+    presetNone: 'Sin comprobaciones tras el trabajo',
+    presetOff: {
+      one: '{skills} está desactivada en {space} · Moly la activa al empezar el trabajo',
+      many: '{skills} están desactivadas en {space} · Moly las activa al empezar el trabajo'
+    },
+    presetMissing: {
+      one: '{skills} se eliminó de la biblioteca · no puede ejecutarse',
+      many: '{skills} se eliminaron de la biblioteca · no pueden ejecutarse'
+    },
     create: 'Crear worktree',
     creating: 'Creando…'
   },

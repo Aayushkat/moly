@@ -63,6 +63,8 @@ beforeEach(async () => {
       createdAt: ''
     })
     s.spaces[0].identity.githubAccountId = 'gh'
+    s.spaces[0].identity.commitName = 'Fixture'
+    s.spaces[0].identity.commitEmail = 'fixture@users.noreply.github.com'
     s.tasks.push(taskOf('task', { branch: 'topic', worktreePath: worktree }))
     s.sessions.push(sessionOf('s', { taskId: 'task' }))
   })

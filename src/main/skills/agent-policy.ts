@@ -1,4 +1,5 @@
-import type { AgentKind, SkillAgentAccess, SkillTarget, Space } from '../../shared/types'
+import type { AgentKind, SkillAgentAccess, SkillTarget } from '../../shared/types'
+export { visibleSkillTargets } from '../../shared/skill-visibility'
 import { within } from '../path-check'
 
 export function skillAccessAllows(mode: SkillAgentAccess, write: boolean): boolean {
@@ -16,19 +17,6 @@ export function sessionSkillTarget(
       (target === 'space'
         ? scope.kind === 'space' && scope.spaceId === at.spaceId
         : scope.kind === 'project' && scope.projectId === at.projectId)
-  )
-}
-
-export function visibleSkillTargets(
-  targets: SkillTarget[],
-  space: Pick<Space, 'id' | 'configMode'>,
-  projectId: string
-): SkillTarget[] {
-  return targets.filter(
-    ({ scope }) =>
-      (scope.kind === 'space' && scope.spaceId === space.id) ||
-      (scope.kind === 'project' && scope.projectId === projectId) ||
-      (scope.kind === 'base' && space.configMode === 'shared')
   )
 }
 

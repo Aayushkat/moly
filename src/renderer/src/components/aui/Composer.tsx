@@ -24,6 +24,7 @@ export interface ChipActions {
   attach: (files: File[], selection: TextRange) => number | null
   attachOffer: (selection: TextRange) => number | null
   dismissOffer: () => void
+  handleImagePaste: () => void
   pasteFile: (selection: () => TextRange, onInserted: (caret: number) => void) => void
   remove: (id: string) => void
   edit: (text: string) => void
@@ -251,6 +252,7 @@ export function Composer({
         onPaste={(event) => {
           if (event.clipboardData.files.length) {
             event.preventDefault()
+            chips.handleImagePaste()
             attach(Array.from(event.clipboardData.files))
           } else if (event.clipboardData.getData('text/uri-list').trimStart().startsWith('file:')) {
             event.preventDefault()

@@ -344,6 +344,21 @@ it('Codex handoff creates a session in the same task with the summary', async ()
   expect(text).toContain('Fixed the parser')
   expect(text).toContain('Fix bug')
 })
+it("moves the task's builder to the session a handover creates", async () => {
+  store.update((d) => {
+    d.sessions[0].agent = 'codex'
+    d.sessions[0].accountId = 'X'
+    d.tasks[0].builderSessionId = 's'
+  })
+  const session = await handoffToAccount(
+    { store, sessions: manager, handoffsDir: join(root, 'handoffs') },
+    's',
+    { agent: 'codex', accountId: 'Y' },
+    { summary: 'Fixed the parser' }
+  )
+  expect(store.get().sessions[0].supersededBy).toBe(session.id)
+  expect(store.get().tasks[0].builderSessionId).toBe(session.id)
+})
 it('transferToVendor(grok) in a space without a Grok account rejects and enqueues no summary turn', async () => {
   const enqueue = vi.spyOn(manager, 'enqueue')
   await expect(

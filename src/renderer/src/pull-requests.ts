@@ -1,12 +1,14 @@
 import { isLiveSession } from '../../shared/sessions'
-import type { PullProblem, PullRequest, PullRequestsView } from '../../shared/pull-requests'
+import {
+  worktreePull,
+  type PullProblem,
+  type PullRequest,
+  type PullRequestsView,
+  type WorktreePull
+} from '../../shared/pull-requests'
 import type { AppState, Session } from '../../shared/types'
 import type { SpaceTagData } from './board-model'
 import { plural, tEnglish, t } from './strings/t'
-
-export type WorktreePull =
-  | { kind: 'open'; pull: PullRequest; viewer: string }
-  | { kind: 'failed'; problem: PullProblem; detail: string | null }
 
 export type FixReason = 'conflict' | 'changes' | 'checks'
 
@@ -28,18 +30,6 @@ export interface BoardPulls {
   rows: PullRow[]
   // By task id.
   worktrees: Record<string, WorktreePull>
-}
-
-export function worktreePull(
-  view: PullRequestsView,
-  projectId: string,
-  branch: string
-): WorktreePull | null {
-  const repository = view.repositories[projectId]
-  if (!repository) return null
-  if (repository.kind === 'failed') return repository
-  const pull = repository.pulls.find((candidate) => candidate.branch === branch)
-  return pull ? { kind: 'open', pull, viewer: repository.viewer } : null
 }
 
 function sameLogin(a: string, b: string): boolean {

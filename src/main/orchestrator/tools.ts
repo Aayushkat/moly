@@ -1,3 +1,4 @@
+import { CommandRefusal, CommandUnavailable } from '../../shared/localized-error'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { shorten } from '../../shared/latest-sentence'
@@ -19,6 +20,8 @@ import { tEnglish } from '../../renderer/src/strings/t'
 import type { SessionManager } from '../agents/session-manager'
 import type { MolylabContext, MolylabMcp } from '../comms/molylab-mcp'
 import type { StateStore } from '../store'
+import { heldGoalIds } from '../../shared/orchestrator/hold'
+import { holdEffect, resumeEffect, startedBetween } from '../../shared/orchestrator/hold-effect'
 import { reprioritiseEvents } from './commands'
 import { NoFastModeReset, withoutFastMode, workSessions } from '../../shared/orchestrator/fast-mode'
 import { orchestratorConversation, type GoalInput } from './flow'
@@ -28,6 +31,8 @@ import {
   explainTask,
   goalDetail,
   findTask,
+  goalLine,
+  nextGoals,
   orchestratorStatus,
   taskSummary,
   type Builds,
@@ -92,6 +97,8 @@ const orchestratorInput = {
   reprioritise: { goal: id, urgent: z.boolean().optional(), place: z.int().min(1).optional() },
   task: { task: id },
   goal: { goal: id },
+  holdGoals: { goals: z.array(id).min(1).max(MAX_TASKS) },
+  resumeGoals: { goals: z.union([z.literal('all'), z.array(id).min(1).max(MAX_TASKS)]) },
   changePlan: {
     goal: id,
     changes: z.string().trim().min(1).max(MAX_GOAL_CHARS),
@@ -122,6 +129,8 @@ export interface OrchestratorToolsDeps {
     | 'addGoal'
     | 'putAside'
     | 'cancelGoal'
+    | 'holdGoals'
+    | 'resumeGoals'
     | 'deleteGoal'
     | 'handOverGoal'
     | 'resume'
@@ -208,20 +217,34 @@ export class OrchestratorTools {
     const command = (
       name: string,
       key: keyof typeof en.orchestrator.agent.tools,
-      change: (projectId: string, taskId: string) => Promise<void>
+      change: (projectId: string, taskId: string, byAuthor: boolean) => Promise<void>
     ): void =>
       mcp.registerTool(
         name,
         orchestratorInput.task,
         async (ctx, { task }) => {
           const projectId = this.caller(ctx)
-          await change(projectId, task)
+          await change(projectId, task, this.authorTurns.has(ctx.callerSessionId))
           const state = this.d.orchestrators.get(projectId)
-          return taskSummary(findTask(state, task), state, this.now(), this.builds(projectId))
+          return taskSummary(findTask(state, task), this.now(), this.builds(projectId))
         },
         describe(key),
         writes
       )
+    mcp.registerTool(
+      'hold_goals',
+      orchestratorInput.holdGoals,
+      async (ctx, { goals }) => this.holdGoals(this.caller(ctx), ctx.callerSessionId, goals),
+      describe('holdGoals'),
+      writes
+    )
+    mcp.registerTool(
+      'resume_goals',
+      orchestratorInput.resumeGoals,
+      async (ctx, { goals }) => this.resumeGoals(this.caller(ctx), ctx.callerSessionId, goals),
+      describe('resumeGoals'),
+      writes
+    )
     command('put_aside_task', 'putAside', (projectId, task) =>
       this.d.work.putAside(projectId, task)
     )
@@ -248,7 +271,9 @@ export class OrchestratorTools {
       writes
     )
     command('resume_task', 'resume', (projectId, task) => this.d.work.resume(projectId, task))
-    command('retry_task', 'retry', (projectId, task) => this.d.work.retry(projectId, task))
+    command('retry_task', 'retry', (projectId, task, byAuthor) =>
+      this.d.work.retry(projectId, task, byAuthor)
+    )
     mcp.registerTool(
       'stop_full_run',
       {},
@@ -277,18 +302,18 @@ export class OrchestratorTools {
       async (ctx, { task }) => {
         const projectId = this.caller(ctx)
         if (!this.authorTurns.has(ctx.callerSessionId))
-          throw new Error(tEnglish('orchestrator.agent.refused.acceptNotAsked'))
+          throw new CommandRefusal(tEnglish('orchestrator.agent.refused.acceptNotAsked'))
         const inTheWay = await this.d.work.acceptOrWait(projectId, task)
         // Joined here rather than through pathList, whose "and N more" follows the language Moly shows.
         if (inTheWay)
-          throw new Error(
+          throw new CommandRefusal(
             tEnglish('orchestrator.agent.refused.filesInTheWay', {
               title: inTheWay.title,
               paths: inTheWay.files.join(', ')
             })
           )
         const state = this.d.orchestrators.get(projectId)
-        return taskSummary(findTask(state, task), state, this.now(), this.builds(projectId))
+        return taskSummary(findTask(state, task), this.now(), this.builds(projectId))
       },
       describe('accept'),
       writes
@@ -341,7 +366,8 @@ export class OrchestratorTools {
           this.d.orchestrators.get(projectId),
           await this.d.work.sendingCarries(projectId)
         )
-        if (groups.length === 0) throw new Error(tEnglish('orchestrator.send.refused.nothing'))
+        if (groups.length === 0)
+          throw new CommandRefusal(tEnglish('orchestrator.send.refused.nothing'))
         this.proposals.set(projectId, {
           groups,
           sessionId: ctx.callerSessionId,
@@ -364,8 +390,9 @@ export class OrchestratorTools {
         const projectId = this.caller(ctx)
         const proposal = this.proposals.get(projectId)
         if (proposal?.sessionId !== ctx.callerSessionId)
-          throw new Error(tEnglish('orchestrator.send.refused.noProposal'))
-        if (!proposal.answered) throw new Error(tEnglish('orchestrator.send.refused.unconfirmed'))
+          throw new CommandRefusal(tEnglish('orchestrator.send.refused.noProposal'))
+        if (!proposal.answered)
+          throw new CommandRefusal(tEnglish('orchestrator.send.refused.unconfirmed'))
         const sent = await this.d.work.sendPulls(
           projectId,
           split ?? proposal.groups.map(({ tasks }) => tasks.map(({ id }) => id))
@@ -384,7 +411,7 @@ export class OrchestratorTools {
         const projectId = this.caller(ctx)
         // Merging on GitHub is the author's call, never the agent's own.
         if (!this.authorTurns.has(ctx.callerSessionId))
-          throw new Error(tEnglish('orchestrator.sentPull.refused.notAsked'))
+          throw new CommandRefusal(tEnglish('orchestrator.sentPull.refused.notAsked'))
         await this.d.work.mergeSent(projectId, pull)
         return { merged: pull }
       },
@@ -397,7 +424,7 @@ export class OrchestratorTools {
       async (ctx, { pull, task }) => {
         const projectId = this.caller(ctx)
         if (!this.authorTurns.has(ctx.callerSessionId))
-          throw new Error(tEnglish('orchestrator.sentPull.refused.fixNotAsked'))
+          throw new CommandRefusal(tEnglish('orchestrator.sentPull.refused.fixNotAsked'))
         await this.d.work.fixSent(projectId, pull, task)
         return { fixing: { pull, task } }
       },
@@ -410,7 +437,7 @@ export class OrchestratorTools {
       async (ctx, { change }) => {
         const projectId = this.caller(ctx)
         if (!this.authorTurns.has(ctx.callerSessionId))
-          throw new Error(tEnglish('orchestrator.agent.refused.settingNotAsked'))
+          throw new CommandRefusal(tEnglish('orchestrator.agent.refused.settingNotAsked'))
         if (change.setting === 'fastMode') return this.changeFastMode(projectId, change.value)
         const { setting, value } = change
         const before = this.d.orchestrators.get(projectId).settings[setting]
@@ -428,9 +455,10 @@ export class OrchestratorTools {
       async (ctx) => {
         this.caller(ctx)
         if (!this.authorTurns.has(ctx.callerSessionId))
-          throw new Error(tEnglish('orchestrator.agent.refused.updateNotAsked'))
+          throw new CommandRefusal(tEnglish('orchestrator.agent.refused.updateNotAsked'))
         const commit = this.d.readyCommit()
-        if (commit === null) throw new Error(tEnglish('orchestrator.agent.refused.noUpdate'))
+        if (commit === null)
+          throw new CommandRefusal(tEnglish('orchestrator.agent.refused.noUpdate'))
         return { updating: commit }
       },
       describe('updateMoly'),
@@ -441,7 +469,7 @@ export class OrchestratorTools {
       orchestratorInput.submitPlan,
       async (ctx, { tasks, summary }) => {
         const projectId = this.plannerOf(ctx)
-        if (projectId === null) throw new Error(tEnglish('comms.toolUnavailable'))
+        if (projectId === null) throw new CommandUnavailable(tEnglish('comms.toolUnavailable'))
         const taken = await this.d.work.submitPlan(projectId, ctx.callerSessionId, tasks, summary)
         return { plan: tEnglish(`orchestrator.agent.planner.taken.${taken}`) }
       },
@@ -453,7 +481,7 @@ export class OrchestratorTools {
       orchestratorInput.giveGoal,
       async (ctx, { title, details }) => {
         const projectId = this.giverOf(ctx)
-        if (projectId === null) throw new Error(tEnglish('comms.toolUnavailable'))
+        if (projectId === null) throw new CommandUnavailable(tEnglish('comms.toolUnavailable'))
         const goalId = await this.d.work.handOverGoal(ctx.callerSessionId, title, details)
         return { goal: this.goalView(projectId, goalId) }
       },
@@ -470,13 +498,66 @@ export class OrchestratorTools {
     return { goal: this.goalView(projectId, goalId) }
   }
 
+  private async holdGoals(projectId: string, sessionId: string, asked: string[]): Promise<unknown> {
+    if (!this.authorTurns.has(sessionId))
+      throw new CommandRefusal(tEnglish('orchestrator.agent.refused.holdNotAsked'))
+    const before = this.d.orchestrators.get(projectId)
+    const goalIds = [...new Set(asked)]
+    await this.d.work.holdGoals(projectId, goalIds)
+    const after = this.d.orchestrators.get(projectId)
+    const { stopped, freedSlots } = holdEffect(before, after)
+    return {
+      held: goalIds.map((goalId) => ({
+        ...goalLine(after, goalId),
+        stopped: stopped.filter((task) => task.goalId === goalId).map(({ title }) => title)
+      })),
+      freedSlots,
+      ...this.whatGoesNext(before, after)
+    }
+  }
+
+  private async resumeGoals(
+    projectId: string,
+    sessionId: string,
+    asked: 'all' | string[]
+  ): Promise<unknown> {
+    if (!this.authorTurns.has(sessionId))
+      throw new CommandRefusal(tEnglish('orchestrator.agent.refused.resumeNotAsked'))
+    const before = this.d.orchestrators.get(projectId)
+    const held = heldGoalIds(before)
+    if (asked === 'all' && held.size === 0)
+      throw new CommandRefusal(tEnglish('orchestrator.agent.refused.nothingHeld'))
+    const goalIds = new Set(asked === 'all' ? held : asked)
+    const inOrder = before.goals.filter(({ id }) => goalIds.has(id)).map(({ id }) => id)
+    await this.d.work.resumeGoals(projectId, [...goalIds])
+    const after = this.d.orchestrators.get(projectId)
+    const { wentOn, waiting } = resumeEffect(before, after, goalIds)
+    return {
+      resumed: inOrder.map((goalId) => goalLine(after, goalId)),
+      wentOn: wentOn.map(({ title }) => title),
+      waitingForASlot: waiting.map(({ title }) => title),
+      ...this.whatGoesNext(before, after)
+    }
+  }
+
+  // The tasks that started in the slots a hold or resume freed, and the goals that wait next.
+  private whatGoesNext(
+    before: ReturnType<Orchestrators['get']>,
+    after: ReturnType<Orchestrators['get']>
+  ): { started: { id: string; title: string }[]; next: { id: string; text: string }[] } {
+    return {
+      started: startedBetween(before, after).map(({ id, title }) => ({ id, title })),
+      next: nextGoals(after)
+    }
+  }
+
   private async goalInput(
     projectId: string,
     { goal, ticket, urgent = false }: { goal?: string; ticket?: string; urgent?: boolean }
   ): Promise<GoalInput> {
     if (goal !== undefined && ticket === undefined) return { text: goal, urgent }
     if (ticket === undefined || goal !== undefined)
-      throw new Error(tEnglish('orchestrator.agent.refused.goalOrTicket'))
+      throw new CommandRefusal(tEnglish('orchestrator.agent.refused.goalOrTicket'))
     const ref = await this.d.readTicket(projectId, ticket)
     return { text: ref.title, source: { kind: 'ticket', ticket: ref }, urgent }
   }
@@ -565,7 +646,7 @@ export class OrchestratorTools {
         this.d.work.setFastMode(projectId, choice, { fastMode: was })
       } catch (error) {
         if (error instanceof NoFastModeReset)
-          throw new Error(tEnglish('orchestrator.agent.refused.noFastModeReset'), {
+          throw new CommandRefusal(tEnglish('orchestrator.agent.refused.noFastModeReset'), {
             cause: error
           })
         throw error
@@ -586,7 +667,7 @@ export class OrchestratorTools {
 
   private caller(ctx: MolylabContext): string {
     const projectId = this.projectOf(ctx)
-    if (projectId === null) throw new Error(tEnglish('comms.toolUnavailable'))
+    if (projectId === null) throw new CommandUnavailable(tEnglish('comms.toolUnavailable'))
     return projectId
   }
 

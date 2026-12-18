@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findDevServerUrl } from '../../src/shared/dev-url'
+import { devServerAddress, findDevServerUrl } from '../../src/shared/dev-url'
 
 describe('findDevServerUrl', () => {
   it.each([
@@ -12,4 +12,17 @@ describe('findDevServerUrl', () => {
     ['http://localhost:99999', null],
     ['http://localhost', null]
   ])('%s', (text, expected) => expect(findDevServerUrl(text)).toBe(expected))
+})
+
+describe('devServerAddress', () => {
+  it.each([
+    ['http://localhost:5173/app', { host: 'localhost', port: 5173 }],
+    ['http://0.0.0.0:8000/', { host: 'localhost', port: 8000 }],
+    ['https://127.0.0.1:8443/', { host: '127.0.0.1', port: 8443 }],
+    ['http://[::1]:3000/', { host: '[::1]', port: 3000 }],
+    ['http://localhost/', null],
+    ['http://example.com:5173/', null],
+    ['file:///tmp/index.html', null],
+    ['not a url', null]
+  ])('%s', (url, expected) => expect(devServerAddress(url)).toEqual(expected))
 })

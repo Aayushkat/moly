@@ -52,6 +52,7 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
       always: 'Сливать всегда',
       notNow: 'Не сейчас',
       merged: 'Слито в локальную папку.',
+      hide: 'Скрыть',
       inFolder: 'Эта работа уже есть в локальной папке.',
       undo: 'Отменить',
       openFolder: 'Открыть папку',
@@ -74,6 +75,10 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
   },
   board: {
     title: 'Доска',
+    failed: {
+      title: 'Не удалось показать доску',
+      body: 'Остальной Moly продолжает работать.'
+    },
     needYou: 'Ждут вас: {count}',
     countCapped: '{count}+',
     running: 'Работают: {count}',
@@ -220,6 +225,7 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
       },
       idle: 'Ничего не в работе',
       putAside: 'отложено: {count}',
+      onHold: 'на паузе: {count}',
       show: 'Показать задачи',
       hide: 'Скрыть задачи'
     },
@@ -249,8 +255,27 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
         needsYou: 'ждёт вас',
         waits: 'ждёт',
         putAside: 'отложено',
+        onHold: 'на паузе',
         idle: 'простой'
       }
+    },
+    hold: {
+      since: 'на паузе с {time}',
+      resume: 'Продолжить',
+      resumeGoal: 'Продолжить {title}',
+      resumeAll: 'Продолжить все',
+      hold: 'Поставить на паузу',
+      holdGoal: 'Поставить на паузу: {title}',
+      holdHint: 'Остановится в безопасной точке и освободит место и файлы. Ничего не теряется.'
+    },
+    goalMenu: {
+      label: 'Действия: {title}',
+      takeNext: 'Взять следующей',
+      takeNextHint: 'Начнётся раньше всех других целей в очереди.',
+      moveToEnd: 'В конец очереди',
+      drop: 'Отбросить цель…',
+      dropAsk: 'Отбросить и удалить её рабочие копии?',
+      dropConfirm: 'Отбросить'
     },
     section: {
       needsYou: 'Ждут вас',
@@ -258,6 +283,7 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
       done: 'Недавно готовые',
       doneNote: 'каждая уходит через {hours} ч после слияния',
       putAside: 'Отложены',
+      onHold: 'На паузе',
       dropped: 'Вышли из очереди',
       putAsideNote: 'Не в работе. «Продолжить» возобновит, «Удалить» уберёт.',
       clearAll: 'Очистить всё',
@@ -271,9 +297,9 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
       stopped: 'Остановлено: {text}',
       waitsUntil: 'Ждёт · продолжит в {time}',
       waitsConnection: 'Ждёт связи',
+      waitsForSlot: 'Ждёт свободного места',
       mergesOnItsOwn: 'Готово · сольётся само',
       mergesNext: 'Сливается следующей · остальные ждут',
-      mergesNextAfter: '{doing} · сливается следующей · остальные ждут',
       waitsForMerge: 'Ждёт слияния {title}',
       doneAt: '{at} · уйдёт в {leaves}',
       answer: 'Ответить',
@@ -367,6 +393,7 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
       testsNone: 'в проекте нет тестов',
       testsAfterChecks: 'после проверок',
       testsRunning: 'идут',
+      testsWaitsForRoom: 'ждут места',
       testsRound: 'идут · раунд {round}',
       testsFixing: 'раунд {round} упал · исправляется',
       testsFixingCounted: 'раунд {round}: упало {failed} из {total} · исправляется',
@@ -420,9 +447,9 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
         connection: 'Связи; повторит сама',
         after: '{titles} (нужно: {where})',
         afterFirst: 'Завершения {titles}',
-        sameFiles: '«{title}»: {files}',
         merge: 'Слияния {title}',
-        slotAuto: 'Места для ещё одной задачи · «Авто» следит, сколько Mac тянет сейчас',
+        slotAuto:
+          'Места для ещё одной задачи · «Авто»: по одной задаче на ядро, до 90% ядер этого компьютера',
         slot: 'Свободного места · одновременно {count}',
         slotUnlimited: 'Стартует, как только у Mac появится место'
       },
@@ -470,7 +497,7 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
       steadyTest:
         'Все тесты прошли, но {test} понадобилась вторая попытка, поэтому открыта задача сделать его стабильным',
       tasksAtOnceAuto:
-        '«Задач одновременно» сменилось со старого значения 3 на «Авто». Теперь Moly берёт столько задач, сколько тянет этот Mac.',
+        '«Задач одновременно» сменилось со старого значения 3 на «Авто». Теперь Moly запускает по одной задаче на ядро, до 90% ядер этого компьютера.',
       fastModeLapsed:
         'Быстрый режим выключен: недельные лимиты сбросились в {time}. Работа идёт на обычной скорости.',
       backlogSwitched:
@@ -507,6 +534,11 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
         passedInRound: 'Тесты {title} прошли в раунде {round}'
       },
       retried: '{title} пробует ещё раз',
+      autoRetried: {
+        'main-moved': '{title} сама пробует ещё раз после того, как main сдвинулся',
+        waited: '{title} сама пробует ещё раз после ожидания',
+        cleared: '{title} сама пробует ещё раз: причина остановки ушла'
+      },
       updated: '{dependency}: {where}, поэтому {title} подтянула это и заново гоняет тесты',
       updatedConflict:
         '{dependency}: {where}, и это конфликтует с {title}, поэтому её сборщик сливает это к себе',
@@ -557,6 +589,7 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
       },
       mergeConflict:
         '{title} конфликтует с {target}, поэтому её сборщик сливает {target} к себе, и её проверяют заново',
+      updatedForMerge: '{title} взяла {target} и заново гоняет тесты перед слиянием',
       undone: {
         restore:
           '{title} убрана из {target}: {target} вернулась туда, где была до неё. Работа остаётся в ветке {branch}, задача отложена',
@@ -593,8 +626,7 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
       builderRunsE2e: '«{title}» собирает {builder}: он умеет запускать упавшие e2e-тесты',
       asked: '{title} спрашивает вас: {text}',
       answered: 'Вы ответили {title}: {answer}',
-      decided:
-        'Никто не ответил {title} вовремя, поэтому она пошла по своему предложению: {answer}. Ждёт вашего «Принять»'
+      decided: 'Никто не ответил {title} вовремя, поэтому она пошла по своему предложению: {answer}'
     },
     story: {
       decided: {
@@ -778,7 +810,9 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
       testsRound: 'Идут тесты · раунд {round}',
       waitsForRoom: 'Ждёт места на этом Mac',
       fixing: 'Исправление · раунд {round}',
-      pull: 'Pull request #{number} · проверки GitHub'
+      pull: 'Pull request #{number} · проверки GitHub',
+      mergeRetest: 'Взяла {target} · заново гоняет тесты перед слиянием',
+      resolving: 'Разрешает конфликт с {target}'
     },
     question: {
       label: '{agent} спрашивает про {title}',
@@ -791,8 +825,9 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
         'Ждёт только эта задача. Если не ответить, в {time} {agent} пойдёт своим путём и отметит это в задаче.',
       waits: 'Только эта задача ждёт вашего ответа.',
       ownChoice: 'Свой вариант',
+      timerAnswer: 'Решено таймером: {answer}',
       decidedNotice:
-        'Никто не ответил вовремя, поэтому {agent} пошёл по своему предложению: {answer}. Задача ждёт вашего «Принять».',
+        'Никто не ответил вовремя, поэтому {agent} пошёл по своему предложению: {answer}',
       decidedLine: 'Moly выбрала за вас в вопросе без ответа. Проверьте и нажмите «Принять».'
     },
     waitsLine: 'Ждёт, продолжит в {time}',
@@ -856,6 +891,11 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
       },
       body: 'Застряли: {stalled}. Ждут: {waiting}.'
     },
+    autoTried: {
+      'main-moved': 'Сама попробовала ещё раз после того, как main сдвинулся ({count} из {max})',
+      waited: 'Сама попробовала ещё раз после ожидания ({count} из {max})',
+      cleared: 'Сама попробовала ещё раз, когда причина остановки ушла ({count} из {max})'
+    },
     stuck: {
       title: 'Застряла',
       label: 'Застряла: {title}',
@@ -870,6 +910,11 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
       },
       other: 'Она остановилась и не может продолжить сама. Откройте задачу, чтобы узнать почему.',
       others: 'Остальные задачи идут дальше.',
+      autoNext: {
+        now: 'Сама попробует ещё раз с минуты на минуту',
+        at: 'Сама попробует ещё раз в {time}',
+        mainMoves: 'Сама попробует ещё раз, когда main сдвинется'
+      },
       retry: 'Попробовать ещё раз',
       show: 'Показать задачу',
       putAside: 'Отложить'
@@ -886,6 +931,8 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
     update: {
       worktreeFailed: 'Не удалось сделать временную копию проекта для обновления: {reason}',
       noApp: 'Упаковка завершилась, но приложения нет в {path}',
+      packageTimedOut:
+        'Упаковка не закончилась и была остановлена. Если macOS спрашивала, можно ли codesign использовать ключ Developer ID, выберите «Разрешать всегда» или в Связке ключей откройте «Свойства» ключа > «Управление доступом» и добавьте /usr/bin/codesign',
       copyFailed: 'Не удалось скопировать упакованное приложение в папку обновлений: {reason}',
       startTimedOut: 'Упакованное приложение не открыло окно за {seconds} с',
       install: {
@@ -957,6 +1004,7 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
       needsYou: 'Ждёт вас',
       waits: 'Ждёт',
       putAside: 'Отложено',
+      onHold: 'На паузе',
       idle: 'Простой'
     },
     row: {
@@ -975,9 +1023,9 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
       checks: '{word} · {done}/{total}',
       sessions: 'Сессии {task}',
       folded: {
-        queued: 'в очереди: {queued}',
-        putAside: 'отложено: {putAside}',
-        both: 'в очереди: {queued} · отложено: {putAside}'
+        queued: 'в очереди: {count}',
+        putAside: 'отложено: {count}',
+        onHold: 'на паузе: {count}'
       },
       more: '… и ещё {count} — откройте панель «Задачи»'
     },
@@ -1038,8 +1086,10 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
     roundsFailed:
       'Тесты проекта упали подряд столько раз: {count}, поэтому задача застряла:\n{output}',
     checksStuck: 'Проверка этой задачи остановилась, не закончив, поэтому задача застряла.',
-    checksFlowGone: 'цепочки скиллов «{name}» для проверки задач больше нет в Skill Manager',
-    planChecksFlowGone: 'цепочки скиллов «{name}» для проверки планов больше нет в Skill Manager',
+    checksFlowGone: 'пресета проверки «{name}» для задач больше нет в Skill Manager',
+    planChecksFlowGone: 'пресета проверки «{name}» для планов больше нет в Skill Manager',
+    checksFlowWrongKind: '«{name}» не пресет проверки кода, поэтому не может проверять задачи',
+    planChecksFlowWrongKind: '«{name}» не пресет проверки плана, поэтому не может проверять планы',
     changesNotRead:
       'Moly Lab не смогла прочитать изменения задачи, поэтому задача застряла: {message}',
     noHome: 'Домашней рабочей копии оркестратора больше нет',
@@ -1126,7 +1176,11 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
       'Вы просили принять {title} после того, как агенты закончат, но задача не принята: {reason}',
     acceptAskedBackToChecks: 'она вернулась на проверку. Примите её снова, когда она будет готова',
     manualPolicy: 'политика слияния проекта — только вручную, поэтому ждёт вашего «Принять»',
-    mergesNextHold: '{title} сливается первой: её слияние упёрлось в конфликт',
+    mergeFailure: {
+      conflict: 'Слияние в {target} упёрлось в конфликт',
+      tests: 'После взятия {target} упали её тесты',
+      outOfTries: 'Не слилась за {count} попытки. Последняя: {lastFailure}'
+    },
     undo: {
       action: 'Отменить это слияние',
       undoing: 'Отмена…',
@@ -1282,12 +1336,17 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
       summary: 'Проверки: {flow}',
       none: 'Без проверок',
       noFlow: 'Нет',
-      gone: 'Больше нет в Skill Manager',
-      beforePlan: 'Перед стартом плана',
-      beforePlanLine: 'Читает каждый план до того, как агенты начнут сборку.',
+      gone: 'Пресета «{name}» больше нет в Skill Manager. Выберите другой пресет или «Нет».',
+      wrongKind: {
+        plan: '«{name}» не пресет проверки плана. Выберите другой пресет или «Нет».',
+        code: '«{name}» не пресет проверки кода. Выберите другой пресет или «Нет».'
+      },
+      beforePlan: 'Проверка плана',
+      beforePlanLine: 'После того как планировщик напишет план, до того как агенты начнут сборку.',
       beforePlanNone: 'Планы стартуют без проверки',
-      afterTask: 'После сборки задачи',
-      afterTaskLine: 'Ревьюит код, добивается исправления замечаний, затем гоняет тесты проекта.',
+      afterTask: 'Проверка задачи',
+      afterTaskLine:
+        'После сборки задачи: ревьюит код, добивается исправления замечаний, затем гоняет тесты проекта.',
       afterTaskNone: 'Только тесты проекта',
       recheckAfterFixes: 'Перепроверка после исправлений',
       recheckAfterFixesLine: 'Что проверки читают заново, когда замечания исправлены.',
@@ -1364,7 +1423,8 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
       tasksAtOnceLine: 'Больше — быстрее, но быстрее тратит лимиты тарифа. Остальные ждут очереди.',
       atOnce: 'По {count} за раз',
       auto: 'Авто',
-      autoLine: 'Выбирает число по ядрам и памяти этого Mac и снижает его, пока Mac перегружен.',
+      autoLine:
+        'По одной задаче на ядро, до 90% ядер этого компьютера с округлением вниз, минимум одна задача.',
       oneAtOnce: 'По одной, бережнее всего к тарифу',
       unlimited: 'Без ограничений',
       unlimitedLine:
@@ -1438,6 +1498,11 @@ export const orchestrator: Pick<Translation<'ru'>, KeysOf<'orchestrator'>> = {
     },
     run: {
       withEffort: '{name} · {effort}'
+    },
+    whoReviews: {
+      title: 'Кто проверяет',
+      lead: 'Агент, модель и усилие для проверок.',
+      missingSkill: '{agent} не видит {skill}.'
     },
     whoBuilds: {
       title: 'Кто что собирает',

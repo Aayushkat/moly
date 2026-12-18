@@ -5,11 +5,26 @@ export const rest: Pick<Translation<'uk'>, KeysOf<'rest'>> = {
   menu: {
     file: 'Файл',
     close: 'Закрити',
+    safeReload: 'Безпечне перезавантаження',
     label: 'Меню Moly Lab',
     whatsNew: 'Що нового',
     quit: 'Вийти з Moly Lab'
   },
   diagnostics: {
+    commands: {
+      title: 'Команди Moly за сьогодні',
+      loading: 'Завантажуємо лічильники команд…',
+      none: 'Сьогодні команди Moly ще не викликалися.',
+      failed: 'Не вдалося прочитати лічильники команд.',
+      command: 'Команда',
+      plain: 'Звичайні виклики',
+      orchestrator: 'Виклики оркестратора',
+      planner: 'Виклики планувальника',
+      checker: 'Виклики перевіряльника',
+      errors: 'Помилки',
+      refusals: 'Відмови',
+      toolUnavailable: 'Інструмент недоступний'
+    },
     export: 'Експортувати діагностику',
     menu: 'Експортувати діагностику…',
     show: 'Показати в теці',
@@ -39,6 +54,7 @@ export const rest: Pick<Translation<'uk'>, KeysOf<'rest'>> = {
     name: 'Moly Lab'
   },
   palette: {
+    conversations: 'У розмовах',
     session: '{agent} · {task}',
     archivedSession: '{agent} · {task} · Архівна',
     placeholder: 'Пошук або > для дій',
@@ -57,6 +73,7 @@ export const rest: Pick<Translation<'uk'>, KeysOf<'rest'>> = {
     empty: 'Нічого не знайдено'
   },
   common: {
+    labelTag: '{label} · {tag}',
     edit: 'Редагувати',
     remove: 'Прибрати',
     dismiss: 'Сховати',
@@ -95,6 +112,11 @@ export const rest: Pick<Translation<'uk'>, KeysOf<'rest'>> = {
       'Якщо залишити порожнім, перший коміт підпише {name}. Введене тут ім’я збережеться в просторі «{space}».'
   },
   sidebar: {
+    devServer: 'Сервер розробки на порту {port}',
+    failed: {
+      title: 'Не вдалося показати бічну панель',
+      body: 'Решта Moly продовжує працювати.'
+    },
     boardAll: 'Дошка · Усі простори',
     boardAndSpaces: 'Дошка і простори',
     createSpace: 'Створити простір…',
@@ -179,6 +201,19 @@ export const rest: Pick<Translation<'uk'>, KeysOf<'rest'>> = {
     project: 'Проєкт',
     projectInSpace: '{project} · {space}',
     agent: 'Агент',
+    presetDefault: 'за замовчуванням',
+    presetDisabled: 'недоступно',
+    presetNone: 'Без перевірок після роботи',
+    presetOff: {
+      one: '{skills} вимкнено в {space} · Moly увімкне, коли робота почнеться',
+      few: '{skills} вимкнено в {space} · Moly увімкне, коли робота почнеться',
+      many: '{skills} вимкнено в {space} · Moly увімкне, коли робота почнеться'
+    },
+    presetMissing: {
+      one: '{skills} видалено з бібліотеки · не може запуститися',
+      few: '{skills} видалено з бібліотеки · не можуть запуститися',
+      many: '{skills} видалено з бібліотеки · не можуть запуститися'
+    },
     create: 'Створити worktree',
     creating: 'Створюємо…'
   },

@@ -1,4 +1,4 @@
-import type { Machine, MachineStatus, Reading } from '../shared/core-budget'
+import { autoCeiling, type Machine, type MachineStatus, type Reading } from '../shared/core-budget'
 
 export class MachineStatusPublisher {
   private latest: MachineStatus | null = null
@@ -12,14 +12,14 @@ export class MachineStatusPublisher {
     return this.latest
   }
 
-  sampled(reading: Reading, autoCeiling: number): void {
+  sampled(reading: Reading): void {
     const busyPct = Math.round((reading.load / this.machine.cores) * 100)
-    if (this.latest?.busyPct === busyPct && this.latest.autoCeiling === autoCeiling) return
+    if (this.latest?.busyPct === busyPct) return
     this.latest = {
       cores: this.machine.cores,
       memoryGB: Math.round(this.machine.totalMemory / 1024 ** 3),
       busyPct,
-      autoCeiling
+      autoCeiling: autoCeiling(this.machine)
     }
     this.emit(this.latest)
   }

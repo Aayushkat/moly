@@ -37,8 +37,8 @@ export const skills: Pick<Translation<'es'>, KeysOf<'skills'>> = {
     presetSaved: 'Preajuste {name} guardado',
     presetDeleted: 'Preajuste eliminado',
     presetsReordered: 'Preajustes reordenados',
-    flowSaved: 'Flujo de habilidades {name} guardado',
-    flowDeleted: 'Flujo de habilidades eliminado',
+    flowSaved: 'Preajuste de verificación {name} guardado',
+    flowDeleted: 'Preajuste de verificación eliminado',
     removed: {
       one: '{count} habilidad quitada',
       many: '{count} habilidades quitadas'
@@ -952,41 +952,91 @@ export const skills: Pick<Translation<'es'>, KeysOf<'skills'>> = {
     moveDown: 'Bajar'
   },
   skillFlows: {
-    title: 'Flujos de habilidades',
-    new: 'Nuevo flujo de habilidades',
-    empty: 'Aún no hay flujos de habilidades.',
-    count: {
-      one: '{count} habilidad',
-      many: '{count} habilidades'
+    title: 'Preajustes de verificación',
+    intro:
+      'Un preajuste de revisión es una lista ordenada de habilidades que revisa el trabajo terminado. Después, el agente corrige o rechaza cada observación. Las sesiones nuevas reciben una copia; los cambios posteriores no afectan a las sesiones que ya tienen una.',
+    groups: {
+      code: {
+        title: 'Preajustes de revisión de código',
+        tag: 'revisa código',
+        line: 'Cuando un agente termina un trabajo, el preajuste lee el código paso a paso. Después, el agente corrige o rechaza cada observación.',
+        new: 'Nuevo preajuste de revisión de código'
+      },
+      plan: {
+        title: 'Preajustes de revisión del plan',
+        tag: 'revisa el plan',
+        line: 'Antes de que los agentes del orquestador empiecen a construir, el preajuste lee el plan. Después, el planificador lo corrige.',
+        new: 'Nuevo preajuste de revisión del plan',
+        empty:
+          'No se revisa ningún plan hasta que crees un preajuste de revisión del plan y lo elijas como revisión del plan de un orquestador.'
+      }
     },
-    name: 'Nombre',
-    create: 'Crear',
-    save: 'Guardar',
-    rename: 'Renombrar',
-    delete: 'Eliminar',
+    card: {
+      name: 'Nombre del preajuste',
+      noSteps: 'Aún no hay pasos. Añade una habilidad de la biblioteca.',
+      addStep: 'Añadir paso',
+      removeStep: 'Quitar paso',
+      fixes: { code: 'El agente corrige el código', plan: 'El planificador corrige el plan' },
+      fixesNote: 'Siempre al final: cada observación se corrige o se rechaza, con un motivo',
+      usedIn: 'Se usa en: {places}',
+      notUsed: 'Aún no se usa',
+      newSessions: 'Sesiones nuevas',
+      orchestrator: { plan: 'Orquestador de {name} ①', code: 'Orquestador de {name} ②' },
+      delete: 'Eliminar {name}',
+      deleteTitle: '¿Eliminar {name}?',
+      deleteUsed: 'Se usa en: {places}. Esos lugares pasarán a Ninguno.',
+      deleteUnused: 'Aún no se usa en ningún sitio.',
+      deleting: 'Eliminando…'
+    },
+    sidebar: { code: 'Revisión de código', plan: 'Revisión del plan' },
     add: 'Añadir habilidad',
-    remove: 'Quitar del flujo de habilidades',
+    remove: 'Quitar del preajuste de verificación',
     cancel: 'Cancelar',
     moveUp: 'Subir',
     moveDown: 'Bajar',
-    steps: 'Pasos',
-    intro:
-      'Cada trabajo terminado pasa por estas habilidades en orden y después por las correcciones. Las sesiones nuevas reciben una copia; los cambios posteriores no afectan a las sesiones que ya tienen una. Una sesión que empieza con este flujo activa sus habilidades en su espacio.',
-    fixes: 'Correcciones',
-    fixesNote: 'Corrige o rechaza cada observación, con un motivo',
     missingSkill: 'Ya no está en la biblioteca',
-    addEmpty: 'Todas las habilidades de la biblioteca ya están en este flujo de habilidades.',
-    invalid: 'Escribe un nombre de flujo de habilidades de 1 a 80 caracteres.',
-    nameExists: 'Ya existe un flujo de habilidades con este nombre.',
-    failed: 'No se pudo guardar el flujo de habilidades.',
-    useForNewSessions: 'Usar para sesiones nuevas',
-    forSession: 'Flujo de habilidades',
+    addEmpty: 'Todas las habilidades de la biblioteca ya están en este preajuste de verificación.',
+    invalid: 'Escribe un nombre de preajuste de verificación de 1 a 80 caracteres.',
+    nameExists: 'Ya existe un preajuste de verificación con este nombre.',
+    failed: 'No se pudo guardar el preajuste de verificación.',
+    forSession: 'Preajuste de verificación',
     none: 'Ninguno',
     fixesStep: 'correcciones',
-    changeFailed: 'No se pudo cambiar el flujo de habilidades.',
-    loadFailed: 'No se pudieron cargar los flujos de habilidades.',
+    changeFailed: 'No se pudo cambiar el preajuste de verificación.',
+    loadFailed: 'No se pudieron cargar los preajustes de verificación.',
     applyFailed:
-      'Las sesiones nuevas ya usan este flujo de habilidades, pero sus habilidades no se activaron. Actívalas desde Habilidades. {detail}',
+      'Las sesiones nuevas ya usan este preajuste de verificación, pero sus habilidades no se activaron. Actívalas desde Habilidades. {detail}',
+    places: {
+      title: 'Dónde funciona cada preajuste',
+      sessions: 'Tus sesiones',
+      sessionsLine:
+        'El preajuste con el que empieza cada sesión nueva. Un worktree nuevo puede elegir otro.',
+      allNew: 'Todas las sesiones nuevas',
+      allNewLine: 'Elegir un preajuste activa sus habilidades en todos los espacios.',
+      gone: 'El preajuste de las sesiones nuevas ya no está en Skill Manager. Elige otro preajuste, o Ninguna.',
+      followsAll: '= Todos los espacios',
+      followsAllLabel: 'Sigue a Todos los espacios',
+      ready: 'Listo',
+      off: { one: '{skills} está desactivada aquí', many: '{skills} están desactivadas aquí' },
+      missing: {
+        one: '{skills} se eliminó de la biblioteca',
+        many: '{skills} se eliminaron de la biblioteca'
+      },
+      turnOn: 'Activar',
+      turnOnIn: 'Activar en {place}',
+      turnOnFailed: 'No se pudieron activar las habilidades. {detail}',
+      confirmTitle: '¿Activar en Todos los espacios?',
+      confirmBody:
+        '{space} sigue a Todos los espacios. {skills} se activará en cada espacio que comparte Todos los espacios.',
+      turningOn: 'Activando…',
+      orchestrator: 'Orquestador',
+      orchestratorLine:
+        'Verifica dos veces: el plan con un preajuste de plan y luego cada tarea construida con un preajuste de código.',
+      orchestratorPlan: '① Verificación del plan',
+      orchestratorTask: '② Verificación de la tarea',
+      loading: 'Leyendo orquestadores…',
+      noOrchestrators: 'Ningún proyecto tiene orquestador todavía.'
+    },
     usage: {
       title: 'Qué tan útil ha sido cada habilidad',
       period: 'últimos 90 días',

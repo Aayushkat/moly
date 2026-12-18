@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../fixtures/dom'
 import { fromThreadMessageLike } from '@assistant-ui/react'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -7,7 +8,7 @@ import { defaultState } from '../../src/main/store'
 import { sessionOf, taskOf } from '../fixtures/session'
 import { expect, it } from 'vitest'
 import type { ChatItem } from '../../src/shared/types'
-import { threadConverter } from '../../src/renderer/src/chat-thread'
+import { MISSING_TOOL_RESULT, threadConverter } from '../../src/renderer/src/chat-thread'
 import { en } from '../../src/renderer/src/strings/en'
 import { t } from '../../src/renderer/src/strings/t'
 import { MAX_IMAGE_BYTES } from '../../src/shared/prompt-images'
@@ -66,7 +67,14 @@ it('gives each turn user and assistant messages whose parts follow item order', 
           type: 'tool-call',
           toolCallId: 'tool',
           toolName: 'Read',
-          args: { title: 'Read file', status: 'failed' },
+          args: {
+            title: 'Read file',
+            status: 'failed',
+            toolName: 'Read',
+            startedAt: '2026-11-08T12:00:00Z',
+            completedAt: undefined,
+            input: undefined
+          },
           result: 'tool output\nraw output',
           isError: true
         },
@@ -550,4 +558,108 @@ it('carries the stopped-task notice text alongside its tasks, including updates'
     noticeText: updated.text,
     stoppedTasks: updated.tasks
   })
+})
+
+function failedWait(
+  id: string,
+  overrides: Partial<Extract<ChatItem, { kind: 'tool' }>> = {}
+): ChatItem {
+  return toolItem({
+    id,
+    title: 'wait_for_session',
+    toolName: 'mcp__molylab__wait_for_session',
+    status: 'failed',
+    input: { id: 'orchestrator' },
+    startedAt: '2026-11-12T12:00:00Z',
+    completedAt: '2026-11-12T12:01:00Z',
+    output: '```\ntimed out\n```',
+    ...overrides
+  })
+}
+
+it('grows a live failure row with a stable id and summed call times, caching unchanged groups', () => {
+  const convert = threadConverter()
+  const first = failedWait('wait1')
+  const second = failedWait('wait2', { output: 'timed out\nRetry detail' })
+  const third = failedWait('wait3')
+  expect(convert([first])[0].content).toHaveLength(1)
+  const content = convert([first, second, third])[0].content
+  expect(content).toHaveLength(1)
+  expect(content[0]).toMatchObject({
+    toolCallId: 'wait1',
+    args: { count: 3, durationMs: 180000 },
+    result: '```\ntimed out\n```'
+  })
+  const withReply = convert([
+    first,
+    second,
+    third,
+    { kind: 'agent', id: 'reply', turnId: 't1', content: [text('Retrying')] }
+  ])[0].content
+  expect(withReply[0]).toBe(content[0])
+})
+
+it('updates a folded row when a running retry fails and when its result changes', () => {
+  const convert = threadConverter()
+  const first = failedWait('wait1')
+  const running = failedWait('wait2', {
+    status: 'in_progress',
+    output: undefined,
+    completedAt: undefined
+  })
+  expect(convert([first, running])[0].content).toHaveLength(2)
+  const second = failedWait('wait2')
+  expect(convert([first, second])[0].content).toMatchObject([
+    { args: { count: 2, durationMs: 120000 } }
+  ])
+  expect(
+    convert([first, failedWait('wait2', { output: 'permission denied' })])[0].content
+  ).toHaveLength(2)
+})
+
+it('does not fold across messages, thoughts, turn ends or interrupted calls', () => {
+  const first = failedWait('wait1')
+  const last = failedWait('wait3')
+  for (const barrier of [
+    { kind: 'agent', id: 'reply', turnId: 't1', content: [text('Retrying')] } as ChatItem,
+    { kind: 'thought', id: 'thought', turnId: 't1', content: [text('Retrying')] } as ChatItem,
+    { kind: 'turn-end', id: 'end', turnId: 't1', stopReason: 'end_turn' } as ChatItem,
+    failedWait('interrupted', {
+      content: [{ type: 'content', content: text(MISSING_TOOL_RESULT) }],
+      output: undefined
+    })
+  ]) {
+    const content = threadConverter()([first, barrier, last])[0].content
+    expect(content[0]).toMatchObject({ toolCallId: 'wait1' })
+    expect(content.at(-1)).toMatchObject({ toolCallId: 'wait3' })
+  }
+  expect(threadConverter()([first, failedWait('wait2', { turnId: 't2' })])).toHaveLength(2)
+})
+
+it('omits a folded total when a call has no valid timing', () => {
+  const content = threadConverter()([
+    failedWait('wait1'),
+    failedWait('wait2', { startedAt: 'invalid' })
+  ])[0].content
+  expect(content).toMatchObject([{ args: { count: 2, durationMs: undefined } }])
+})
+
+it('retains each folded failure diagnostic and attachment', () => {
+  const first = failedWait('wait1', {
+    output: 'timed out\nFirst diagnostic',
+    content: [{ type: 'content', content: { type: 'image', mimeType: 'image/png', data: 'AAAA' } }]
+  })
+  const last = failedWait('wait2', {
+    output: 'timed out\nSecond diagnostic',
+    media: [{ kind: 'video', url: 'https://cdn.higgsfield.ai/retry.mp4' }]
+  })
+  const calls = [first, last]
+  const saved = structuredClone(calls)
+  const content = threadConverter()(calls)[0].content
+  expect(content).toMatchObject([
+    { args: { count: 2 }, result: 'timed out\nSecond diagnostic' },
+    { type: 'data-media', data: { url: 'https://cdn.higgsfield.ai/retry.mp4' } }
+  ])
+  expect(content).toHaveLength(2)
+  expect(calls).toEqual(saved)
 })

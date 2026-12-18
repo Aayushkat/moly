@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { SkillFlowTotals as Totals } from '../../../../shared/types'
+import { failure } from '../../format'
 import { t } from '../../strings/t'
 import { ErrorBanner } from '../ErrorBanner'
-import { failure } from './view-model'
 
 type Loaded = { totals: Totals[] } | { error: string } | null
 

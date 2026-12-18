@@ -1,3 +1,5 @@
+import { ConversationIndex } from '../../src/main/conversations/conversation-index'
+import { sessionOf, taskOf } from '../fixtures/session'
 import { createTaskFromTicket } from '../../src/main/tickets/tickets'
 import { PROCESS_STATE_TIMEOUT_MS } from '../fixtures/timeouts'
 import { Transcript } from '../../src/main/agents/transcript'
@@ -72,6 +74,8 @@ import { withSpaceMcpServers } from '../fixtures/mcp'
 import { dayOf } from '../../src/shared/day'
 import { onMac } from '../fixtures/platform'
 import { linkFolder } from '../fixtures/fs'
+import { guardPaths } from '../fixtures/guards'
+import { restoreLaunchers } from '../../src/main/finish/git-hooks'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/app/data' } }))
 
@@ -414,6 +418,50 @@ it('adapter starts read the current resolved PATH', async () => {
   expect(spawn).toHaveBeenLastCalledWith(
     expect.objectContaining({ pathValue: expect.stringMatching(/\/shims:\/recovered\/bin$/) })
   )
+})
+
+it('puts back a Codex wrapper another Moly rewrote before the Codex start, logs it once, and starts', async () => {
+  const launchers = guardPaths(join(root, 'moly-home'))
+  const otherMoly = { ...launchers.policy, runner: join(root, 'other-moly', 'Electron') }
+  await restoreLaunchers({ ...launchers, policy: otherMoly })
+  const lines: string[] = []
+  const manager = newManager({
+    restoreLaunchers: () => restoreLaunchers(launchers),
+    startLog: (line) => lines.push(line)
+  })
+  const realSpawn = AcpSession.spawn.bind(AcpSession)
+  const wrapperAtSpawn: string[] = []
+  vi.spyOn(AcpSession, 'spawn').mockImplementation(async (o) => {
+    wrapperAtSpawn.push(await readFile(launchers.codexWrapperFile, 'utf8'))
+    return realSpawn(o)
+  })
+
+  const { session } = await manager.createTask({ projectId, title: 'Codex', agent: 'codex' })
+  expect(await reply(manager, session.id, 'hi')).toBe('echo: hi')
+
+  const second = await manager.createSession(session.taskId, 'codex')
+  expect(second.session.status).not.toBe('error')
+
+  expect(wrapperAtSpawn).toHaveLength(2)
+  expect(wrapperAtSpawn.some((text) => text.includes(otherMoly.runner))).toBe(false)
+  expect(lines.filter((line) => line.includes('another Moly had changed'))).toEqual([
+    expect.stringContaining(`guards session=${session.id} restored`)
+  ])
+})
+
+it('a start whose guard launchers cannot be written fails with that message and spawns nothing', async () => {
+  const failure = t('isolation.installFailed', { message: 'read-only folder' })
+  const manager = newManager({
+    restoreLaunchers: async () => {
+      throw new Error(failure)
+    }
+  })
+  const spawn = vi.spyOn(AcpSession, 'spawn')
+  const { session } = await manager.createTask({ projectId, title: 'Codex', agent: 'codex' })
+
+  expect(session.status).toBe('error')
+  expect(useMoly.getState().errors[session.id]).toBe(failure)
+  expect(spawn).not.toHaveBeenCalled()
 })
 
 it('the renderer can reload pending permissions and stopped-session errors', async () => {
@@ -4487,7 +4535,7 @@ it('a failed launch revokes its issued molylab credential', async () => {
     })
   })
   const { session } = await manager.createTask({ projectId, title: 'Failed MCP', agent: 'claude' })
-  expect(molylabMcp.issueToken).toHaveBeenCalledWith(session.id, { linear: false })
+  expect(molylabMcp.issueToken).toHaveBeenCalledWith(session.id, { linear: false, jira: false })
   expect(molylabMcp.revoke).toHaveBeenCalledWith(session.id)
 })
 
@@ -8547,6 +8595,21 @@ it('records the builder of a task the orchestrator starts, and of no other task'
   expect(built.task.builderSessionId).toBe(built.session.id)
   expect(plain.task.builderSessionId).toBeUndefined()
 })
+it("moves a task's builder to the fresh session its compaction starts", async () => {
+  const manager = newManager()
+  const { session, task } = await manager.createTask({
+    projectId,
+    title: 'Built',
+    agent: 'claude',
+    orchestrated: true
+  })
+  await promptUntilIdle(manager, session.id, 'work')
+  const result = await manager.compact(session.id, { mode: 'fresh' })
+  if (result.mode !== 'handover') throw new Error('Expected handover')
+  expect(store.get().tasks.find((entry) => entry.id === task.id)?.builderSessionId).toBe(
+    result.sessionId
+  )
+})
 it("marks an orchestrator's home task, which has no builder", async () => {
   const manager = newManager()
   const home = await manager.createTask({
@@ -8927,6 +8990,62 @@ it('saves a completed turn before quit and saves later notices on stop', async (
   expect(await chats.load(session.id)).toContainEqual(
     expect.objectContaining({ kind: 'notice', text: 'After the turn' })
   )
+})
+
+it('shows one notice per folder macOS refuses in the chat whose agent leads the refused process group', async () => {
+  const manager = newManager()
+  const { session } = await manager.createTask({ projectId, title: 'Refusals', agent: 'claude' })
+  await promptUntilIdle(manager, session.id, 'first')
+  const { pid } = ControlledAgent.instances[0]
+  const refusals = (): ChatItem[] =>
+    manager
+      .transcriptSnapshot(session.id)
+      .filter((item) => item.kind === 'notice' && item.folderAccess)
+  const downloads = { service: 'SystemPolicyDownloadsFolder', loggedAt: null } as const
+  expect(manager.folderAccessRefused(pid, downloads)).toBe(true)
+  expect(manager.folderAccessRefused(pid, downloads)).toBe(true)
+  expect(refusals()).toEqual([
+    expect.objectContaining({
+      text: 'macOS blocked access to your Downloads folder',
+      folderAccess: { service: 'SystemPolicyDownloadsFolder' }
+    })
+  ])
+  expect(
+    manager.folderAccessRefused(pid + 1, { service: 'SystemPolicyDocumentsFolder', loggedAt: null })
+  ).toBe(false)
+  expect(refusals()).toHaveLength(1)
+  await manager.shutdown()
+})
+
+it('asks a folder again only once its reset succeeds, and changes that notice when macOS still refuses', async () => {
+  const manager = newManager()
+  const { session } = await manager.createTask({ projectId, title: 'Ask again', agent: 'claude' })
+  await promptUntilIdle(manager, session.id, 'first')
+  const { pid } = ControlledAgent.instances[0]
+  const service = 'SystemPolicyDownloadsFolder'
+  manager.folderAccessRefused(pid, { service, loggedAt: null })
+  const notices = (): ChatItem[] =>
+    manager
+      .transcriptSnapshot(session.id)
+      .filter((item) => item.kind === 'notice' && item.folderAccess)
+  const noticeId = notices()[0]?.id ?? ''
+  const failed = new Error('macOS did not reset access')
+  await expect(
+    manager.askFolderAccessAgain(session.id, noticeId, () => Promise.reject(failed))
+  ).rejects.toBe(failed)
+  expect(manager.folderAccessOf(session.id, noticeId)).toEqual({ service })
+  const reset = vi.fn(async () => undefined)
+  await manager.askFolderAccessAgain(session.id, noticeId, reset)
+  expect(reset).toHaveBeenCalledWith(service)
+  expect(manager.folderAccessOf(session.id, noticeId)).toMatchObject({ stage: 'askedAgain' })
+  manager.folderAccessRefused(pid, { service, loggedAt: null })
+  expect(notices()).toEqual([
+    expect.objectContaining({ id: noticeId, folderAccess: { service, stage: 'stillRefused' } })
+  ])
+  expect(() => manager.folderAccessOf(session.id, 'gone')).toThrow(
+    'This notice is no longer in the chat.'
+  )
+  await manager.shutdown()
 })
 
 it('reports a failed chat save without losing the completed turn', async () => {
@@ -10200,3 +10319,95 @@ it.each(['shell', 'workflow', 'monitor', undefined])(
     )
   }
 )
+
+it.each(['claude', 'codex', 'grok'] as const)(
+  'approves Moly reads and searches in ask mode and describes writes for %s',
+  async (kind) => {
+    const manager = kind === 'grok' ? (await grokSession('ask')).manager : newManager()
+    const session =
+      kind === 'grok'
+        ? store.get().sessions.at(-1)
+        : (await manager.createTask({ projectId, title: 'Script permissions', agent: kind }))
+            .session
+    if (!session) throw new Error('Missing session')
+    await manager.setPolicy(session.id, 'ask')
+    const agent = latestAgent()
+    for (const tool of [
+      'moly_read',
+      'moly_search',
+      'moly_run',
+      'moly_reader',
+      'mcp__other__moly_read',
+      'mcp.other.moly_search',
+      'bare'
+    ]) {
+      const title =
+        tool === 'bare'
+          ? 'moly_read'
+          : tool.startsWith('mcp')
+            ? tool
+            : kind === 'codex'
+              ? `mcp.molylab.${tool}`
+              : kind === 'claude'
+                ? `mcp__molylab__${tool}`
+                : `molylab__${tool}`
+      const input = { description: 'Count open tickets', code: 'return 1' }
+      const count = permissionRequests().length
+      const response = agent.askPermission(session.acpSessionId ?? '', tool, [], {
+        title,
+        kind: 'execute',
+        rawInput: kind === 'codex' ? { arguments: input } : input,
+        ...(kind === 'claude' ? { _meta: { claudeCode: { toolName: title } } } : {})
+      })
+      if (tool !== 'moly_read' && tool !== 'moly_search') {
+        const card = permissionRequests().at(-1)
+        expect(card?.title).toBe(tool === 'moly_run' ? input.description : title)
+        if (card) manager.respondPermission(card.requestId, 'reject')
+        expect(await response).toMatchObject({ outcome: { optionId: 'reject' } })
+      } else {
+        expect(await response).toMatchObject({ outcome: { optionId: 'allow' } })
+        expect(permissionRequests()).toHaveLength(count)
+      }
+    }
+  }
+)
+
+it('searches conversations only in the requested space with segments and a 20-result limit', () => {
+  const index = ConversationIndex.open(join(root, 'search.sqlite'))
+  try {
+    const manager = newManager({ conversations: index })
+    store.update((draft) => {
+      draft.spaces.push({ ...draft.spaces[0], id: 'other' })
+      draft.projects.push({ ...draft.projects[0], id: 'other-project', spaceId: 'other' })
+      draft.tasks.push(
+        taskOf('local', { projectId }),
+        taskOf('foreign', { projectId: 'other-project' })
+      )
+      draft.sessions.push(sessionOf('local'), sessionOf('foreign'))
+    })
+    const items: ChatItem[] = Array.from({ length: 21 }, (_, i) => ({
+      kind: 'agent',
+      id: String(i),
+      turnId: 'turn',
+      content: [{ type: 'text', text: 'needle discussion' }]
+    }))
+    index.replace('local', items)
+    index.replace('foreign', items)
+    const found = manager.searchConversations(store.get().spaces[0].id, 'needle')
+    expect(found).toHaveLength(20)
+    expect(found.every((match) => match.sessionId === 'local')).toBe(true)
+    expect(found[0]?.segments).toContainEqual({ text: 'needle', match: true })
+    expect(
+      manager.searchConversations('other', 'needle').every((match) => match.sessionId === 'foreign')
+    ).toBe(true)
+    expect(() => manager.searchConversations('missing', 'needle')).toThrow('Unknown space')
+  } finally {
+    index.close()
+  }
+})
+
+it('reports when conversation search is unavailable', () => {
+  expect(() => newManager().searchConversations(store.get().spaces[0].id, 'needle')).toThrow(
+    t('errors.conversationSearchUnavailable')
+  )
+})

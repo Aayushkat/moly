@@ -4,6 +4,7 @@ import { plural, t } from '../renderer/src/strings/t'
 export interface TrayActions {
   open: () => void
   openSettings: () => void
+  safeReload: () => void
   quit: () => void
 }
 
@@ -22,6 +23,7 @@ export function trayMenu(actions: TrayActions): MenuItemConstructorOptions[] {
   return [
     { label: t('tray.open'), click: actions.open },
     { label: t('settings.title'), click: actions.openSettings },
+    { label: t('menu.safeReload'), click: actions.safeReload },
     { type: 'separator' },
     { label: t('tray.quit'), click: actions.quit }
   ]

@@ -2,6 +2,11 @@ import type { Translation } from '../t'
 
 // The French wording of the English Windows twins in `windowsCopy`.
 export const windowsFr: Translation<'fr'> = {
+  schedules: {
+    awake:
+      'Les exécutions n’ont lieu que si le PC est éveillé et Moly ouverte. Une exécution manquée entre-temps est sautée.',
+    outcome: { missed: 'Sautée : le PC était en veille ou Moly fermée' }
+  },
   apps: {
     title: 'Apps sur ce PC',
     enable: 'Autoriser les apps de ce PC à utiliser Moly',
@@ -113,6 +118,9 @@ export const windowsFr: Translation<'fr'> = {
       'Supprime de ce PC le dossier et les chats de ce worktree. Son travail est déjà fusionné, rien n’est donc perdu.'
   },
   storage: {
+    auto: {
+      on: 'Une fois par jour, lorsque le PC est inactif depuis au moins 10 minutes, Moly libère les types cochés ci-dessous dès qu’ils dépassent l’âge choisi. Les sessions actives ne sont jamais touchées.'
+    },
     lead: 'Ce que Moly et ses agents gardent sur ce PC.',
     keptByMoly: 'gardés par Moly sur ce PC',
     showTitle: 'Afficher {kind} dans l’Explorateur de fichiers',
@@ -132,13 +140,8 @@ export const windowsFr: Translation<'fr'> = {
   orchestrator: {
     task: {
       waits: {
-        slotAuto: 'Place pour une autre tâche · Auto suit ce que le PC peut prendre maintenant',
         slotUnlimited: 'Démarre dès que le PC a de la place'
       }
-    },
-    line: {
-      tasksAtOnceAuto:
-        'Le réglage « Tâches en même temps » est passé de l’ancienne valeur par défaut, 3, à Auto. Moly utilise maintenant autant de tâches que ce PC peut en prendre.'
     },
     whereWorkGoes: {
       thisMac: 'Le travail terminé est enregistré dans votre projet sur ce PC.',
@@ -150,8 +153,6 @@ export const windowsFr: Translation<'fr'> = {
       waitsForRoom: 'Attend de la place sur ce PC'
     },
     pace: {
-      autoLine:
-        'Choisit le nombre selon les cœurs et la mémoire de ce PC, et le réduit tant que le PC reste surchargé.',
       unlimitedLine:
         'Le plus rapide, et ce qui consomme le plus vite les limites de votre forfait. Ne ralentit que lorsque le PC est occupé ou que sa mémoire est pleine.',
       holdReason: {

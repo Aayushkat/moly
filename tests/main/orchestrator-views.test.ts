@@ -1,6 +1,7 @@
 import { OPUS_RUN, SONNET_RUN } from '../../src/shared/orchestrator/builders'
 import { describe, expect, it } from 'vitest'
 import {
+  goalMoveEvents,
   putAsideRefusal,
   reprioritiseEvents,
   resumeRefusal
@@ -15,6 +16,7 @@ import {
   type Builds
 } from '../../src/main/orchestrator/views'
 import { TESTS_LISTED, type TestsStatus } from '../../src/main/orchestrator/tests-status'
+import { MAX_MERGE_ATTEMPTS } from '../../src/shared/orchestrator/merge-queue'
 import { reduceOrchestrator } from '../../src/shared/orchestrator/reducer'
 import type { LiveStage, LiveTestRun, RanStage } from '../../src/shared/orchestrator/test-progress'
 import {
@@ -88,7 +90,7 @@ describe('taskState', () => {
       task({ step: 'checking', status: 'put-aside', putAside: 'author' }),
       task({ step: 'planning', status: 'put-aside', putAside: 'merge-undone' }),
       task({ step: 'building', status: 'idle' })
-    ].map((one) => taskState(one, apply(), now))
+    ].map((one) => taskState(one, now))
     expect(states).toEqual([
       'queued',
       'building',
@@ -107,30 +109,8 @@ describe('taskState', () => {
 
   it('names the day of a wait that ends on another day', () => {
     const later = new Date(2026, 10, 18, 9, 30).toISOString()
-    expect(taskState(task({ status: 'waits-until', waitsUntil: later }), apply(), now)).toBe(
+    expect(taskState(task({ status: 'waits-until', waitsUntil: later }), now)).toBe(
       'waits, continues at Nov 18, 09:30'
-    )
-  })
-
-  it('names the task whose files a queued task waits for, three files and a count of the rest', () => {
-    const files = ['src/main/orchestrator/work.ts', 'src/b.ts', 'src/c.ts', 'src/d.ts', 'src/e.ts']
-    const withFiles = (id: string): PlannedTask => ({
-      id,
-      title: `Task ${id}`,
-      dependsOn: [],
-      ...TASK_PLAN,
-      files
-    })
-    const state = apply(
-      goal('g1'),
-      { type: 'tasks-planned', at, goalId: 'g1', tasks: [withFiles('a'), withFiles('b')] },
-      started('a')
-    )
-    const reason = 'waits for «Task a» to merge: src/b.ts, src/c.ts, src/d.ts and 2 more'
-    expect(taskState(findTask(state, 'b'), state, now)).toBe(reason)
-    expect(explainTask(state, 'b', null, now, asPlanned).state).toBe(reason)
-    expect(orchestratorStatus(state, now, asPlanned).goals[0].tasks).toContainEqual(
-      expect.objectContaining({ id: 'b', state: reason })
     )
   })
 })
@@ -266,6 +246,27 @@ describe('orchestratorStatus', () => {
       pullRequests: [],
       tests: { running: null, last: null }
     })
+  })
+
+  it('lists a task out of merge tries among what waits for the author, with the last failure', () => {
+    const conflict: OrchestratorEvent = {
+      type: 'task-merge-conflict',
+      at,
+      taskId: 'a',
+      target: 'main'
+    }
+    const ready: OrchestratorEvent = { type: 'task-step-reached', at, taskId: 'a', step: 'ready' }
+    const tries = Array.from({ length: MAX_MERGE_ATTEMPTS }, () => [ready, conflict]).flat()
+    const state = apply(goal('g1'), plan('g1', 'a'), started('a'), ...tries)
+    expect(orchestratorStatus(state, now, asPlanned).waitingForTheAuthor).toEqual([
+      {
+        task: 'a',
+        stuck: t('orchestrator.mergeFailure.outOfTries', {
+          count: MAX_MERGE_ATTEMPTS,
+          lastFailure: t('orchestrator.mergeFailure.conflict', { target: 'main' })
+        })
+      }
+    ])
   })
 
   it('shows a ticket goal by its key and shortens a long goal', () => {
@@ -560,8 +561,14 @@ describe('explainTask', () => {
       { type: 'task-resumed', at, taskId: 'b' },
       { type: 'task-put-aside', at, taskId: 'b' },
       { type: 'task-resumed', at, taskId: 'b' },
-      { type: 'task-stuck', at, taskId: 'b' },
-      { type: 'task-stuck', at, taskId: 'b', reason: 'Codex could not start: spawn failed' }
+      { type: 'task-stuck', kind: 'other', at, taskId: 'b' },
+      {
+        type: 'task-stuck',
+        kind: 'other',
+        at,
+        taskId: 'b',
+        reason: 'Codex could not start: spawn failed'
+      }
     )
     expect(explainTask(state, 'b', 'moly/task-b', now, asPlanned)).toEqual({
       id: 'b',
@@ -628,6 +635,26 @@ describe('explainTask', () => {
     expect(explained.history.slice(-2).map(({ what }) => what)).toEqual([
       'Stood still for 20 minutes: asked the builder what is left and why it stopped',
       'Put aside: its builder did not say what is left'
+    ])
+  })
+
+  it('lists each automatic try once, never naming a limit', () => {
+    const state = apply(
+      goal('g1'),
+      plan('g1', 'a'),
+      started('a'),
+      { type: 'task-stuck', at, taskId: 'a', kind: 'tests-failed' },
+      { type: 'task-auto-retried', at, taskId: 'a', cause: 'main-moved', fromMain: 'clean' },
+      { type: 'task-stuck', at, taskId: 'a', kind: 'limit' },
+      { type: 'task-auto-retried', at, taskId: 'a', cause: 'waited' }
+    )
+    expect(
+      explainTask(state, 'a', null, now, asPlanned).history.filter(({ what }) =>
+        what.startsWith('Tried again')
+      )
+    ).toEqual([
+      { at: expect.any(String), what: 'Tried again by itself after main moved on' },
+      { at: expect.any(String), what: 'Tried again by itself after a wait' }
     ])
   })
 
@@ -704,14 +731,12 @@ describe('the author commands', () => {
     ['waits', { step: 'building', status: 'waits-until', waitsUntil: twoPm }],
     ['put-aside', { step: 'building', status: 'put-aside' }]
   ]
-  const allowed = (
-    refusal: (one: OrchestratorTask, state: OrchestratorState, at: Date) => string | null
-  ): string[] =>
-    states.filter(([, patch]) => refusal(task(patch), apply(), now) === null).map(([name]) => name)
+  const allowed = (refusal: (one: OrchestratorTask, at: Date) => string | null): string[] =>
+    states.filter(([, patch]) => refusal(task(patch), now) === null).map(([name]) => name)
 
   it('resume only a task put aside', () => {
     expect(allowed(resumeRefusal)).toEqual(['put-aside'])
-    expect(resumeRefusal(task({}), apply(), now)).toBe(
+    expect(resumeRefusal(task({}), now)).toBe(
       t('orchestrator.agent.refused.resume', { title: 'Add hello', state: 'queued' })
     )
   })
@@ -726,7 +751,7 @@ describe('the author commands', () => {
       'needs-you',
       'waits'
     ])
-    expect(putAsideRefusal(task({ step: 'merged', status: 'idle' }), apply(), now)).toBe(
+    expect(putAsideRefusal(task({ step: 'merged', status: 'idle' }), now)).toBe(
       t('orchestrator.agent.refused.putAside', {
         title: 'Add hello',
         state: 'added to the project'
@@ -798,5 +823,64 @@ describe('reprioritiseEvents', () => {
     expect(() => reprioritiseEvents(state, { goal: 'g1' }, at)).toThrow(
       t('orchestrator.agent.refused.nothingToChange')
     )
+  })
+})
+
+describe('goalMoveEvents', () => {
+  const held = (goalId: string): OrchestratorEvent => ({ type: 'goal-held', at, goalId })
+  const queue = (from: OrchestratorState, events: OrchestratorEvent[]): string[] =>
+    orchestratorStatus(events.reduce(reduceOrchestrator, from), now, asPlanned)
+      .goals.filter(({ held }) => !held)
+      .map(({ id, urgent }) => (urgent ? `${id}!` : id))
+
+  it('takes the first place without urgency when no urgent goal goes before', () => {
+    const state = apply(goal('a'), goal('b'), goal('c'))
+    expect(queue(state, goalMoveEvents(state, 'c', 'next', at))).toEqual(['c', 'a', 'b'])
+  })
+
+  it('marks the goal urgent only when an urgent goal would still go first', () => {
+    const state = apply(goal('a', true), goal('b'), goal('c'))
+    expect(queue(state, goalMoveEvents(state, 'c', 'next', at))).toEqual(['c!', 'a!', 'b'])
+    expect(queue(state, goalMoveEvents(state, 'b', 'next', at))).toEqual(['b!', 'a!', 'c'])
+    const urgentLast = apply(goal('a'), goal('b', true))
+    expect(queue(urgentLast, goalMoveEvents(urgentLast, 'b', 'next', at))).toEqual(['b!', 'a'])
+  })
+
+  it('takes the last place and clears urgency', () => {
+    const state = apply(goal('a', true), goal('b'), goal('c'))
+    expect(queue(state, goalMoveEvents(state, 'a', 'end', at))).toEqual(['b', 'c', 'a'])
+    expect(queue(state, goalMoveEvents(state, 'b', 'end', at))).toEqual(['a!', 'c', 'b'])
+  })
+
+  it('leaves held goals out of the places', () => {
+    const state = apply(goal('a'), goal('b', true), goal('c'), goal('d'), held('b'), held('c'))
+    expect(queue(state, goalMoveEvents(state, 'd', 'next', at))).toEqual(['d', 'a'])
+    expect(queue(state, goalMoveEvents(state, 'a', 'end', at))).toEqual(['d', 'a'])
+    const events = goalMoveEvents(state, 'd', 'next', at)
+    expect(events.some(({ type }) => type === 'goal-urgency-set')).toBe(false)
+  })
+
+  it('refuses an unknown goal and one with no place in the queue', () => {
+    const state = apply(goal('a'), goal('b'), goal('ab'), held('b'))
+    expect(() => goalMoveEvents(state, 'x', 'next', at)).toThrow(
+      t('orchestrator.agent.refused.unknownGoal', { id: 'x' })
+    )
+    expect(() => goalMoveEvents(state, 'b', 'end', at)).toThrow(
+      t('orchestrator.agent.refused.notInQueue', { id: 'b' })
+    )
+  })
+
+  it('lists held goals after the queue, so the places it names are the status places', () => {
+    const state = apply(goal('a'), goal('b'), goal('c'), goal('d', true), held('b'))
+    const { goals } = orchestratorStatus(state, now, asPlanned)
+    expect(goals.map(({ id, held }) => (held ? `${id}~` : id))).toEqual(['d', 'a', 'c', 'b~'])
+    expect(
+      reprioritiseEvents(state, { goal: 'c', place: 2 }, at).map((event) => event.type)
+    ).toEqual(['goal-moved'])
+    expect(queue(state, reprioritiseEvents(state, { goal: 'c', place: 2 }, at))).toEqual([
+      'd!',
+      'c',
+      'a'
+    ])
   })
 })

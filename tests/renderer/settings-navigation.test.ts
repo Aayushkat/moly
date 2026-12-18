@@ -213,3 +213,16 @@ it('Back from a space’s settings leaves no space section behind', async () => 
   expect(container.querySelector(`input[aria-label="${t('space.name')}"]`)).toBeNull()
   expect(container.textContent).toContain(t('settings.appearance'))
 })
+
+it('shows the stored appearance and requests a new palette from General', async () => {
+  const state = settingsState()
+  state.settings.appearance = 'aurora'
+  useMoly.setState({ state })
+  const updateSettings = vi.fn(async () => state)
+  mockMoly({ updateSettings })
+  openSettings()
+  const { container } = render(createElement(App))
+  expect(get(container, 'input[value="aurora"]').checked).toBe(true)
+  await click(get(container, 'input[value="mono"]'))
+  expect(updateSettings).toHaveBeenCalledExactlyOnceWith({ appearance: 'mono' })
+})

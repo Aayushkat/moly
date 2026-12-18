@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, it, vi } from 'vitest'
+import { APPEARANCES } from '../../src/shared/types'
 import {
   WINDOW_BACKGROUND,
   hideMenuBar,
@@ -25,10 +26,9 @@ it('takes the caption colours from the theme tokens', () => {
   const css = readFileSync('src/renderer/src/theme.css', 'utf8')
   const token = (theme: string, name: string): string | undefined =>
     css.slice(css.indexOf(theme)).match(new RegExp(`--${name}: (#[0-9a-f]{6});`))?.[1]
-  for (const [theme, block] of [
-    ['light', "[data-theme='light'] {"],
-    ['dark', "[data-theme='dark'] {"]
-  ] as const) {
+  for (const theme of APPEARANCES) {
+    if (theme === 'system') continue
+    const block = `[data-theme='${theme}'] {`
     expect(windowChrome('windows', theme).titleBarOverlay).toMatchObject({
       color: token(block, 'bg'),
       symbolColor: token(block, 'fg')

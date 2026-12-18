@@ -39,7 +39,12 @@ it('forwards remote schemas and results unchanged, scopes tools, and removes the
     call
   })
   mcp.registerTool('local', { count: z.number().default(3) }, async (_ctx, input) => input)
-  const server = mcp.createServer({ callerSessionId: 'session', spaceId: 'space', linear: false })
+  const server = mcp.createServer({
+    callerSessionId: 'session',
+    spaceId: 'space',
+    linear: false,
+    jira: false
+  })
   const client = new Client({ name: 'fixture', version: '1' })
   const [a, b] = InMemoryTransport.createLinkedPair()
   await server.connect(a)
@@ -86,7 +91,12 @@ it('forwards remote schemas and results unchanged, scopes tools, and removes the
     await client.close()
     await server.close()
   }
-  const foreign = mcp.createServer({ callerSessionId: 'foreign', spaceId: 'other', linear: false })
+  const foreign = mcp.createServer({
+    callerSessionId: 'foreign',
+    spaceId: 'other',
+    linear: false,
+    jira: false
+  })
   const other = new Client({ name: 'fixture', version: '1' })
   const [c, d] = InMemoryTransport.createLinkedPair()
   await foreign.connect(c)
@@ -108,7 +118,12 @@ it('prefers local tools and formats local validation errors', async () => {
   const call = vi.fn(async () => ({ content: [] }))
   mcp.registerRemoteTools({ accepts: () => true, list: async () => [], call })
   mcp.registerTool('generate_image', { count: z.number() }, async (_ctx, input) => input)
-  const server = mcp.createServer({ callerSessionId: 'session', spaceId: 'space', linear: false })
+  const server = mcp.createServer({
+    callerSessionId: 'session',
+    spaceId: 'space',
+    linear: false,
+    jira: false
+  })
   const client = new Client({ name: 'fixture', version: '1' })
   const [a, b] = InMemoryTransport.createLinkedPair()
   await server.connect(a)

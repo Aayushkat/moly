@@ -1,3 +1,4 @@
+import { CommandRefusal, CommandUnavailable } from '../../shared/localized-error'
 import type { z } from 'zod'
 import type {
   Session,
@@ -29,6 +30,7 @@ import {
   reportCheck,
   reportFixes,
   startWork,
+  stopCheck,
   workInput,
   type Finding,
   type ItemChecks
@@ -46,7 +48,7 @@ function caller(store: Pick<StateStore, 'read'>, ctx: MolylabContext): Caller {
     const project = state.projects.find(({ id }) => id === live?.task.projectId)
     return live && project?.spaceId === ctx.spaceId ? live.session : null
   })
-  if (!session?.skillFlow) throw new Error(tEnglish('work.unavailable'))
+  if (!session?.skillFlow) throw new CommandUnavailable(tEnglish('work.unavailable'))
   return { session, flow: session.skillFlow, chain: chainOf(session) }
 }
 
@@ -113,6 +115,8 @@ export class WorkTools {
       async (ctx, input) => {
         const checker = checkerCaller(this.d.store, ctx)
         if (checker) return this.checkerReport(ctx, checker, input)
+        if (input.couldNotRun !== undefined)
+          throw new Error(tEnglish('work.checker.couldNotRunOnlyChecker'))
         if (caller(this.d.store, ctx).flow.fresh)
           throw new Error(tEnglish('work.checkedApart', { step: input.step, item: input.item }))
         const { item, ...report } = input
@@ -185,15 +189,17 @@ export class WorkTools {
   private async checkerReport(
     ctx: MolylabContext,
     view: CheckerView,
-    { item, step, findings, earlier }: CheckInput
+    { item, step, findings, earlier, couldNotRun }: CheckInput
   ): Promise<{ findings: { id: string; where: string }[] }> {
     const refusal = checkerRefusal(view.role, { item, step })
-    if (refusal) throw new Error(refusal)
+    if (refusal) throw new CommandRefusal(refusal)
     const owner = (): Session => {
       const live = checkerCaller(this.d.store, ctx)?.owner
       if (!live) throw new Error(tEnglish('work.checker.ownerGone'))
       return live
     }
+    if (couldNotRun !== undefined && (findings.length > 0 || earlier?.length))
+      throw new Error(tEnglish('work.checker.couldNotRunWithFindings'))
     const target = owner()
     const changed = await changeItem(
       this.d,
@@ -202,7 +208,9 @@ export class WorkTools {
       () => owner().work,
       item,
       (current, checks, others) =>
-        reportCheck(current, checks, { step, fresh: true, findings, earlier }, others)
+        couldNotRun === undefined
+          ? reportCheck(current, checks, { step, fresh: true, findings, earlier }, others)
+          : { item: stopCheck(current, step, couldNotRun), checks, findings: [] }
     )
     await this.stamp(target.id, changed.item)
     await this.d.checkers.reported(ctx.callerSessionId, target.id, changed)

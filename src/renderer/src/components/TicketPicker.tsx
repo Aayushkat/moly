@@ -111,7 +111,16 @@ export function TicketPicker({
                     className="underline"
                     onClick={() => openSettings('general', spaceId, null, 'identity', 'push')}
                   >
-                    {t('linear.identity')}
+                    {t('ticketSource.identity')}
+                  </button>
+                )}
+                {list.provider === 'jira' && spaceId && (
+                  <button
+                    type="button"
+                    className="underline"
+                    onClick={() => openSettings('jira', spaceId, null, null, 'push')}
+                  >
+                    {t('jira.filter.title')}
                   </button>
                 )}
               </p>

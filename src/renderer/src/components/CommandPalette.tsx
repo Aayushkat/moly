@@ -1,13 +1,23 @@
 import { FolderGit2, GitBranch, Search } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { APPEARANCES, type AppState } from '../../../shared/types'
-import { sessionMark, sessionNeedsYou, paletteModel, type PaletteRow } from '../board-model'
+import {
+  sessionMark,
+  sessionNeedsYou,
+  paletteModel,
+  type PaletteRow,
+  conversationRows,
+  type ConversationRow
+} from '../board-model'
 import { useBoardModel } from '../hooks'
+import { useConversationSearch } from '../use-conversation-search'
+import { currentSpace } from '../space-navigation'
 import {
   openNewTask,
   openSettings,
   run,
   select,
+  revealConversation,
   selectTask,
   selectSpace,
   toggleSidebar,
@@ -23,6 +33,8 @@ import { StatusGlyph } from './StatusGlyph'
 import { sessionGlyph, sessionGlyphLabel } from '../glyphs'
 import { NewSessionMenu } from './NewSessionMenu'
 
+type Row = PaletteRow | ConversationRow
+
 export function CommandPalette({ state }: { state: AppState }): React.JSX.Element {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
@@ -37,10 +49,16 @@ export function CommandPalette({ state }: { state: AppState }): React.JSX.Elemen
     state,
     useMoly((store) => store.lastLine)
   )
-  const rows = paletteModel(state, board, query)
+  const selectedSpaceId = useMoly((store) => store.selectedSpaceId)
+  const selectedSessionId = useMoly((store) => store.selectedSessionId)
+  const spaceId = currentSpace(state, selectedSpaceId, selectedSessionId)?.id
+  const conversations = useConversationSearch(spaceId, query)
+  const namedRows = paletteModel(state, board, query)
+  const rows: Row[] = [...namedRows, ...conversationRows(state, conversations.matches)]
   const needsYouRows = rows.filter((row) => row.kind === 'needs-you')
-  const headings: Record<PaletteRow['kind'], string> = {
+  const headings: Record<Row['kind'], string> = {
     'needs-you': t('board.needsYou'),
+    conversation: t('palette.conversations'),
     session: t(query.trim() ? 'palette.sessions' : 'palette.recent'),
     space: t('palette.spaces'),
     project: t('sidebar.projects'),
@@ -52,7 +70,7 @@ export function CommandPalette({ state }: { state: AppState }): React.JSX.Elemen
   }, [active, query, submenu])
   const close = (): void => useMoly.setState({ paletteOpen: false })
   useEffect(() => ref.current?.showModal(), [])
-  const activate = (row: PaletteRow): void => {
+  const activate = (row: Row): void => {
     if (row.kind === 'action' && (row.id === 'newSession' || row.id === 'appearance')) {
       setSubmenu(row.id)
       return
@@ -63,6 +81,7 @@ export function CommandPalette({ state }: { state: AppState }): React.JSX.Elemen
       if (attention) select(attention.sessionId)
     }
     if (row.kind === 'session') select(row.id)
+    if (row.kind === 'conversation') revealConversation(row.sessionId, row.itemId, query)
     if (row.kind === 'space') selectSpace(row.id)
     if (row.kind === 'project') openNewTask(row.id)
     if (row.kind === 'task') selectTask(row.id)
@@ -161,9 +180,11 @@ export function CommandPalette({ state }: { state: AppState }): React.JSX.Elemen
                   ? requests.find((request) => request.requestId === attention.requestId)
                   : undefined
                 const session =
-                  row.kind === 'session'
-                    ? state.sessions.find((session) => session.id === row.id)
-                    : undefined
+                  row.kind === 'conversation'
+                    ? row.session
+                    : row.kind === 'session'
+                      ? state.sessions.find((session) => session.id === row.id)
+                      : undefined
                 const task = state.tasks.find(
                   (task) =>
                     task.id === (session?.taskId ?? (row.kind === 'task' ? row.id : undefined))
@@ -225,7 +246,20 @@ export function CommandPalette({ state }: { state: AppState }): React.JSX.Elemen
                             <GitBranch className="lucide size-3.5 text-muted" />
                           )}
                         </span>
-                        <span className="truncate font-medium">{row.label}</span>
+                        <span className="min-w-0 py-1">
+                          <span className="block truncate font-medium">{row.label}</span>
+                          {row.kind === 'conversation' && (
+                            <span className="block truncate text-xs">
+                              {row.segments.map((segment, index) =>
+                                segment.match ? (
+                                  <strong key={index}>{segment.text}</strong>
+                                ) : (
+                                  <Fragment key={index}>{segment.text}</Fragment>
+                                )
+                              )}
+                            </span>
+                          )}
+                        </span>
                         <span className="row-acts text-xs text-muted">
                           {state.spaces.length > 1 && row.kind !== 'space' && space?.name}
                           {request && <PermissionActions request={request} />}
@@ -247,7 +281,13 @@ export function CommandPalette({ state }: { state: AppState }): React.JSX.Elemen
                 )
               })}
       </ul>
-      {(rows.length === 0 || (submenu === 'newSession' && state.tasks.length === 0)) && (
+      {conversations.failure && (
+        <p role="alert" className="p-3 text-xs">
+          {conversations.failure}
+        </p>
+      )}
+      {((rows.length === 0 && !conversations.failure) ||
+        (submenu === 'newSession' && state.tasks.length === 0)) && (
         <p className="p-4 text-center text-xs text-muted">{t('palette.empty')}</p>
       )}
     </dialog>

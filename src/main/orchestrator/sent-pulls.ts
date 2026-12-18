@@ -1,3 +1,4 @@
+import { CommandRefusal } from '../../shared/localized-error'
 import { byId } from '../../shared/by-id'
 import { MAX_FAILED_ROUNDS } from '../../shared/orchestrator/checking'
 import { pullNext } from '../../shared/orchestrator/pulls'
@@ -129,15 +130,16 @@ export class SentPulls {
   ): Promise<void> {
     const group = sentGroupOf(this.d.orchestrators.get(projectId), number)
     if (!followed(group))
-      throw new Error(tEnglish('orchestrator.sentPull.refused.notFollowed', { number }))
-    if (group.fix) throw new Error(tEnglish('orchestrator.sentPull.refused.fixing', { number }))
+      throw new CommandRefusal(tEnglish('orchestrator.sentPull.refused.notFollowed', { number }))
+    if (group.fix)
+      throw new CommandRefusal(tEnglish('orchestrator.sentPull.refused.fixing', { number }))
     if (!group.taskIds.includes(taskId))
       throw new Error(tEnglish('errors.orchestrator.notSent', { id: taskId, number }))
     const found = open.find((pull) => pull.number === number)
     // Every remark still open goes to the builder the author named.
     const next = found ? pullNext({ ...group, remarks: 0 }, found, new Date()) : null
     if (next?.kind !== 'fix')
-      throw new Error(tEnglish('orchestrator.sentPull.refused.nothingToFix', { number }))
+      throw new CommandRefusal(tEnglish('orchestrator.sentPull.refused.nothingToFix', { number }))
     await this.startFix(projectId, group, taskId, next.fixes)
   }
 

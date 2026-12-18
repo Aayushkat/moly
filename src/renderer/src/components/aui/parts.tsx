@@ -8,7 +8,11 @@ import type {
   ToolCallMessagePartProps
 } from '@assistant-ui/react'
 import { Check, FileText } from 'lucide-react'
-import { firstOutputLine } from '../../../../shared/tool-output'
+import { useShallow } from 'zustand/react/shallow'
+import { useMoly } from '../../store'
+import { toolTitle } from '../../tool-title'
+import { currentLanguage } from '../../strings/t'
+import { durationLabel } from '../../format'
 import { STEPS_TOOL_NAME, type StepsArgs, type ToolArgs } from '../../chat-thread'
 import { toolGlyph } from '../../glyphs'
 import { ZoomableImage } from './ZoomableImage'
@@ -18,6 +22,7 @@ import { t } from '../../strings/t'
 import { StatusGlyph } from '../StatusGlyph'
 import { LinkedText } from '../TaskLinks'
 import { ToolSteps } from './ToolSteps'
+import { ToolDetail } from './ToolDetail'
 import { MarkdownTextPart } from './markdown'
 import { CopyText } from './CopyText'
 import { copyRevealClasses } from './copy-reveal'
@@ -121,21 +126,69 @@ export function ToolRow({
   details: ToolArgs
   result?: unknown
 }): React.JSX.Element {
-  const output = typeof result === 'string' ? firstOutputLine(result) : ''
+  const names = useMoly(
+    useShallow((store) =>
+      Object.fromEntries(
+        (store.state?.sessions ?? []).map((session) => [
+          session.id,
+          [session.name, store.state?.tasks.find((task) => task.id === session.taskId)?.title]
+            .filter(Boolean)
+            .join(' · ')
+        ])
+      )
+    )
+  )
+  const title = toolTitle(
+    { ...details, status: details.status === 'interrupted' ? 'completed' : details.status, result },
+    {
+      sessions: Object.entries(names).map(([id, name]) => ({ id, name, taskId: '' })),
+      tasks: [],
+      language: currentLanguage()
+    }
+  )
+  const seconds =
+    (details.durationMs ??
+      Date.parse(details.completedAt ?? '') - Date.parse(details.startedAt ?? '')) / 1000
+  const duration = Number.isFinite(seconds) ? durationLabel(Math.max(0, seconds)) : ''
+  const mcp = /^(?:mcp__|mcp\.)/.test(title.rawName)
   return (
-    <div className="grid h-[26px] grid-cols-[14px_minmax(0,auto)_minmax(0,1fr)] items-center gap-x-2 text-xs text-muted">
-      {details.status === 'completed' ? (
-        <Check className="lucide size-3.5" />
-      ) : (
-        <StatusGlyph state={toolGlyph(details.status)} />
-      )}
-      <b className="truncate font-medium text-fg-2">{details.title}</b>
-      <span
-        className="num truncate text-[11px]"
-        title={typeof result === 'string' ? result : undefined}
-      >
-        {output}
-      </span>
-    </div>
+    <Disclosure
+      buttonClassName="flex min-w-0 w-full items-center gap-2 text-left"
+      label={
+        <span title={title.rawName} className="flex min-w-0 flex-1 items-center gap-2">
+          {details.status === 'completed' ? (
+            <Check className="lucide size-3.5 shrink-0" />
+          ) : (
+            <StatusGlyph state={toolGlyph(details.status)} />
+          )}
+          <span className="min-w-0 truncate">
+            <b className="font-medium text-fg-2">{title.lead}</b>
+            {title.detail && (
+              <span>
+                {title.separator}
+                {title.detail}
+              </span>
+            )}
+            {title.commands && (
+              <span className="block truncate text-muted">
+                {t('chat.toolCommands', { commands: title.commands })}
+              </span>
+            )}
+            {(title.failureReason || details.status === 'interrupted') && (
+              <span> · {title.failureReason ?? t('chat.toolInterrupted')}</span>
+            )}
+            {!mcp &&
+              details.status !== 'interrupted' &&
+              !title.failureReason &&
+              typeof result === 'string' && <span className="ml-2">{result.split('\n')[0]}</span>}
+          </span>
+          <span className="num ml-auto shrink-0">
+            {[details.count ? `×${details.count}` : '', duration].filter(Boolean).join(' · ')}
+          </span>
+        </span>
+      }
+    >
+      <ToolDetail details={details} rawName={title.rawName} result={result} names={names} />
+    </Disclosure>
   )
 }

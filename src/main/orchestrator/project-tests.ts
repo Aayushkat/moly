@@ -1,6 +1,7 @@
 import { constants, setPriority } from 'node:os'
 import type { Readable } from 'node:stream'
 import { t } from '../../renderer/src/strings/t'
+import { OUTPUT_TAIL } from '../../shared/orchestrator/output-tail'
 import type { Platform } from '../../shared/platform'
 import { platform } from '../platform'
 import { spawnProcess, type ChildProcessByStdio } from '../process/spawn'
@@ -20,7 +21,6 @@ export interface TestRun {
 // How a step's run ended, as far as telling a finished run from one cut short.
 export type StepEnd = Pick<TestRun, 'passed' | 'code'>
 
-const OUTPUT_TAIL = 4000
 export const FULL_RUN_OUTPUT_TAIL = 100_000
 const TEST_TIMEOUT_MS = 30 * 60_000
 const NICE = ['/usr/bin/nice', '-n', '10']
@@ -59,7 +59,7 @@ export function runProjectTests(
     tailChars?: number
     // Each line of stdout and stderr as it ends; a line left open when the run closes comes last.
     onLine?: (line: string) => void
-    // Below the tasks' priority, as the batch run goes.
+    // Task checks and full runs use below-normal process priority.
     lowPriority?: boolean
   },
   deps: ProjectTestsDeps = defaults

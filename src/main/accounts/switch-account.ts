@@ -13,6 +13,7 @@ import {
   type Vendor
 } from '../../shared/types'
 import { t, tEnglish } from '../../renderer/src/strings/t'
+import { handOn } from '../agents/hand-on'
 import { saveHandover } from '../agents/handover'
 import type { SessionManager } from '../agents/session-manager'
 import { byId } from '../../shared/by-id'
@@ -180,7 +181,7 @@ export async function handoffToAccount(
           ...carried.map((prompt) => ({ ...prompt, sessionId: session.id }))
         )
       }
-      source.supersededBy = session.id
+      handOn(draft, sessionId, session.id)
       source.deleteAfter = sessionDeletionDate()
       source.pausedUntil = null
       source.limitHit = null

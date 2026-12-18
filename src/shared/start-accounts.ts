@@ -33,6 +33,22 @@ export function remainingPct(
   return windows.length ? 100 - Math.max(...windows) : null
 }
 
+export function weeklyResetOf(
+  snapshot: LimitSnapshot | null | undefined,
+  now: number
+): string | null {
+  const resetsAt = snapshot?.weekly?.resetsAt
+  return resetsAt && Date.parse(resetsAt) > now ? resetsAt : null
+}
+
+export function weeklyResetAt(
+  snapshot: LimitSnapshot | null | undefined,
+  now: number
+): number | null {
+  const resetsAt = weeklyResetOf(snapshot, now)
+  return resetsAt === null ? null : Date.parse(resetsAt)
+}
+
 export function accountScore(limits: LimitSnapshot[], id: string, now: number): number {
   return (
     remainingPct(
@@ -132,4 +148,9 @@ export function hasFreeAccount(
         (usage.remaining(id) ?? Infinity) > 0
     )
   )
+}
+
+// The agents a session of the project can start on.
+export function startableAgents(state: AppState, projectId: string): AgentKind[] {
+  return AGENT_KINDS.filter((agent) => agentInSpace(state, projectId, agent))
 }

@@ -82,7 +82,12 @@ it('every task menu offers Delete task…; the dialog names what is lost and wha
   await click(button(container, t('sidebar.taskMenu', { task: 'Fix reports' })))
   expect(
     [...container.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)
-  ).toEqual([t('sidebar.copyBranch'), t('sidebar.copyFolderPath'), t('delete.taskMenu')])
+  ).toEqual([
+    t('sidebar.copyBranch'),
+    t('sidebar.copyFolderPath'),
+    t('schedules.menu'),
+    t('delete.taskMenu')
+  ])
   await click(button(container, t('delete.taskMenu')))
   await flush()
   expect(preview).toHaveBeenCalledWith({ kind: 'task', id: 'a' })
