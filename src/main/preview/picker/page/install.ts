@@ -49,6 +49,8 @@ export function installPicker(
   const dragPx = 4
   // The longest wait for a style change to reach the screen before main captures the page.
   const paintWaitMs = 200
+  // The most frame pairs measure waits for the viewport to stop resizing before it reports it.
+  const viewportSettleRounds = 6
   // How long a freeze watches for changes it cannot stop.
   const timerWatchMs = 300
   const maxDrawings = 100
@@ -304,11 +306,17 @@ export function installPicker(
       const element = targets.get(targetId)?.deref()
       if (element?.isConnected) found.push(element)
     }
-    const viewport = { width: innerWidth, height: innerHeight }
     found[0]?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
     capturePinId = withDrawings ? pinId : null
     drawDrawings()
-    await frames()
+    let viewport = { width: innerWidth, height: innerHeight }
+    for (let round = 0; round < viewportSettleRounds; round++) {
+      await frames()
+      const now = { width: innerWidth, height: innerHeight }
+      const steady = now.width === viewport.width && now.height === viewport.height
+      viewport = now
+      if (steady) break
+    }
     if (found.length === 0) return { box: null, viewport }
     let left = Infinity
     let top = Infinity

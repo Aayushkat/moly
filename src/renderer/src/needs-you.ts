@@ -8,6 +8,8 @@ export interface NeedsYou {
   space: SpaceTagData
   sessionId: string
   requestId: string | null
+  // On a question card, what the session asks: see questionRef.
+  questionRef: string | null
   title: string
   // When the session started waiting: the request's time, or the session's last status change.
   since: string
@@ -27,23 +29,39 @@ export function orderNeedsYou(rows: readonly NeedsYou[]): NeedsYou[] {
   )
 }
 
-export function rowKey(row: Pick<NeedsYou, 'kind' | 'sessionId' | 'requestId' | 'since'>): string {
-  return `${row.sessionId}/${row.kind}/${row.requestId ?? row.since}`
+// Names what a session asks, so that a question card keeps its key while the session's status
+// changes under the same question. An operator wait lasts until it is answered, whatever questions
+// come and go under it, so it names the card first; otherwise the pending question's id does.
+export function questionRef(
+  question: { id: string } | undefined,
+  wait: string | undefined
+): string | null {
+  if (wait) return 'wait'
+  return question ? `reply/${question.id}` : null
 }
 
-// A permission card stays while its request is open; any other card until its session's status
-// changes, which moves the session's lastActiveAt.
+export function rowKey(
+  row: Pick<NeedsYou, 'kind' | 'sessionId' | 'requestId' | 'questionRef' | 'since'>
+): string {
+  return `${row.sessionId}/${row.kind}/${row.requestId ?? row.questionRef ?? row.since}`
+}
+
+// A permission card stays while its request is open and a question card while its session still
+// asks that question; any other card until its session's status changes, which moves the
+// session's lastActiveAt.
 export function cardOpen(
   key: string,
   sessions: readonly { id: string; lastActiveAt: string }[],
-  requestIds: ReadonlySet<string>
+  requestIds: ReadonlySet<string>,
+  questionRefs: ReadonlyMap<string, string>
 ): boolean {
-  const [sessionId, kind, ...ref] = key.split('/')
+  const [sessionId, kind, ...rest] = key.split('/')
+  const ref = rest.join('/')
   const session = sessions.find(({ id }) => id === sessionId)
   if (!session) return false
-  return kind === 'permission'
-    ? requestIds.has(ref.join('/'))
-    : session.lastActiveAt === ref.join('/')
+  if (kind === 'permission') return requestIds.has(ref)
+  if (kind === 'question') return questionRefs.get(sessionId) === ref
+  return session.lastActiveAt === ref
 }
 
 // A result is one stop of a session; its next status change makes a new one, which shows again.

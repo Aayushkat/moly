@@ -87,6 +87,11 @@ export const rest: Pick<Translation<'uk'>, KeysOf<'rest'>> = {
     openFolder: 'Відкрити папку',
     createNew: 'Створити новий проєкт',
     name: 'Назва проєкту',
+    shownName: 'Назва',
+    shownNameLine: 'Видно лише в Moly Lab; тека зберігає свою назву.',
+    renameInvalid: 'Назва проєкту має містити від 1 до {max} символів',
+    renameUnreadable:
+      'Назва проєкту має містити видимий символ і не містити керівних символів напрямку тексту',
     location: 'Де створити',
     choose: 'Вибрати…',
     create: 'Створити',

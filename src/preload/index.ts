@@ -148,6 +148,7 @@ const api: MolyApi = {
   setUnsentDraft: invoke('setUnsentDraft'),
   createSpace: invoke('createSpace'),
   renameSession: invoke('renameSession'),
+  renameProject: invoke('renameProject'),
   projectLocation: invoke('projectLocation'),
   pickProjectParent: invoke('pickProjectParent'),
   checkProjectFolder: invoke('checkProjectFolder'),

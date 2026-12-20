@@ -5,7 +5,9 @@ import {
   AREA_CROP_MAX,
   capturePreviewCrop,
   cropRectFor,
-  fitWithin
+  fitWithin,
+  PreviewResizedError,
+  scalesAgree
 } from '../../src/main/preview/capture'
 
 function fakeImage(size: Size): { image: NativeImage; calls: string[] } {
@@ -102,5 +104,23 @@ describe('preview-crop', () => {
       )
     ).rejects.toThrow('The area could not be measured, so it has no crop')
     expect(calls).toEqual([])
+  })
+
+  it('refuses a capture whose horizontal and vertical scales disagree', async () => {
+    const { image, calls } = fakeImage({ width: 1600, height: 1000 })
+    await expect(
+      capturePreviewCrop(
+        { capturePage: async () => image },
+        { x: 0, y: 0, width: 100, height: 100 },
+        { width: 800, height: 600 },
+        AREA_CROP_MAX
+      )
+    ).rejects.toBeInstanceOf(PreviewResizedError)
+    expect(calls).toEqual([])
+  })
+
+  it('tolerates a pixel of rounding on a small viewport but not a resized preview', () => {
+    expect(scalesAgree({ width: 50, height: 30 }, { width: 100, height: 62 })).toBe(true)
+    expect(scalesAgree({ width: 800, height: 600 }, { width: 1600, height: 1000 })).toBe(false)
   })
 })

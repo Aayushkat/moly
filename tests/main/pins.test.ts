@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, type Mock } from 'vitest'
 import { PinBoard } from '../../src/main/frontend/pins'
+import { PreviewResizedError } from '../../src/main/preview/capture'
 import {
   parseCommandReply,
   type FrameworkHints,
@@ -380,6 +381,35 @@ describe('pins', () => {
       await vi.waitFor(() => expect(board.state('t').pins[1].crop).toBe(true))
       expect(board.state('t').pins[0].crop).toBe(false)
       expect(captureModes(sent)).toEqual([true, false, true, false])
+    })
+
+    it('measures again when the preview resized during the capture', async () => {
+      const { board, sent, replies, capture, poll } = setup()
+      replies.captureBox = { box: { x: 0, y: 0, width: 5, height: 5 }, viewport: VIEWPORT }
+      capture.mockRejectedValueOnce(new PreviewResizedError())
+      await board.setOpen('t', true)
+      poll([area()])
+      await vi.waitFor(() => expect(board.state('t').pins[0].crop).toBe(true))
+      expect(sent.filter(({ type }) => type === 'captureBox')).toHaveLength(2)
+      expect(capture).toHaveBeenCalledTimes(2)
+      expect(captureModes(sent)).toEqual([true, false])
+      expect(board.state('t').notice).toBeNull()
+    })
+
+    it('gives up with the crop notice when the preview keeps resizing', async () => {
+      const { board, sent, replies, capture, poll } = setup()
+      replies.captureBox = { box: { x: 0, y: 0, width: 5, height: 5 }, viewport: VIEWPORT }
+      capture.mockRejectedValue(new PreviewResizedError())
+      await board.setOpen('t', true)
+      poll([area()])
+      await vi.waitFor(() =>
+        expect(board.state('t').notice).toBe(
+          'The preview kept resizing, so the area has no crop. Pin it again.'
+        )
+      )
+      expect(capture).toHaveBeenCalledTimes(3)
+      expect(board.state('t').pins[0].crop).toBe(false)
+      expect(captureModes(sent)).toEqual([true, false])
     })
 
     it('keeps no crop and shows a notice when the box reply is unreadable', async () => {

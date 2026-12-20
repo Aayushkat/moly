@@ -87,6 +87,11 @@ export const rest: Pick<Translation<'fr'>, KeysOf<'rest'>> = {
     openFolder: 'Ouvrir un dossier',
     createNew: 'Créer un projet',
     name: 'Nom du projet',
+    shownName: 'Nom',
+    shownNameLine: 'Visible uniquement dans Moly Lab ; le dossier garde son nom.',
+    renameInvalid: 'Le nom du projet doit contenir entre 1 et {max} caractères',
+    renameUnreadable:
+      'Le nom du projet doit contenir un caractère visible et aucun contrôle de direction du texte',
     location: 'Créer dans',
     choose: 'Choisir…',
     create: 'Créer',

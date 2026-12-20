@@ -22,7 +22,7 @@ import type { OrchestratorState } from '../../shared/orchestrator/state'
 import { t } from './strings/t'
 import { agentName } from './format'
 import { ledWork, type LedWork } from './board-orchestrators'
-import { orderNeedsYou, type NeedsYou } from './needs-you'
+import { orderNeedsYou, questionRef, type NeedsYou } from './needs-you'
 import { markWordStarts, searchWords, startsEveryWord } from './word-start-match'
 
 export type SpaceTagData = Pick<Space, 'id' | 'name' | 'color' | 'icon'>
@@ -98,6 +98,24 @@ export function pendingQuestion(
 ): QuickReplyState | undefined {
   const state = quickReplies[sessionId]
   return state && !state.loading && (state.question || state.kind === 'native') ? state : undefined
+}
+
+function sessionQuestionRef(session: Session, quickReplies: QuickReplies): string | null {
+  return questionRef(pendingQuestion(session.id, quickReplies), session.operatorWait?.reason)
+}
+
+// Covers sessions whose question card is hidden for now, behind a permission or an orchestrator's
+// own card: the card comes back with the same question, and its draft with it.
+export function questionRefs(
+  sessions: readonly Session[],
+  quickReplies: QuickReplies
+): Map<string, string> {
+  return new Map(
+    sessions.flatMap((session) => {
+      const ref = sessionQuestionRef(session, quickReplies)
+      return ref === null ? [] : [[session.id, ref] as const]
+    })
+  )
 }
 
 export function sessionNeedsYou(
@@ -284,12 +302,13 @@ export function boardModel(
       const led = isLed(session, task)
       const silent = session.removing || board.led.asking.has(session.id)
       const pending = session.removing ? [] : (requestsBySessionId.get(session.id) ?? [])
-      const ask = (kind: NeedsYou['kind'], title: string): void => {
+      const ask = (kind: NeedsYou['kind'], title: string, questionRef: string | null): void => {
         board.needsYou.push({
           kind,
           space,
           sessionId: session.id,
           requestId: null,
+          questionRef,
           title,
           since: session.lastActiveAt
         })
@@ -303,14 +322,20 @@ export function boardModel(
             space,
             sessionId: session.id,
             requestId: request.requestId,
+            questionRef: null,
             title: request.title,
             since: request.askedAt
           }))
         )
-      } else if (question || wait) ask('question', question?.question || wait || '')
+      } else if (question || wait)
+        ask(
+          'question',
+          question?.question || wait || '',
+          sessionQuestionRef(session, live.quickReplies)
+        )
       else if (session.status === 'error' && session.pausedUntil === null) {
-        if (!builder) ask('stopped', task.title)
-      } else if (!session.removing && !led && isDone(session)) ask('finished', task.title)
+        if (!builder) ask('stopped', task.title, null)
+      } else if (!session.removing && !led && isDone(session)) ask('finished', task.title, null)
       return cardOf(session, pending, live, space, sessionMark(session, state.sessions, live), led)
     })
     const policy = project.overrides.mergePolicy ?? state.settings.mergePolicy

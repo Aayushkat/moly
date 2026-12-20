@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { resolveIdentity } from '../../../../shared/overrides'
 import { SPACE_NAME_MAX_CHARS, type SpaceLookValue } from '../../../../shared/space-look'
 import type { AppState, Space } from '../../../../shared/types'
@@ -6,6 +5,7 @@ import { settingsTitle } from '../../settings-scope'
 import { run } from '../../store'
 import { t } from '../../strings/t'
 import { DeleteSpaceButton } from '../DeleteSpaceButton'
+import { NameInput } from '../NameInput'
 import { Page } from '../Page'
 import { PermissionModePicker } from '../PermissionModePicker'
 import { Row, RowGroup } from '../SettingRows'
@@ -16,32 +16,16 @@ import { SpaceIsolationSection } from '../SpaceIsolationSection'
 import { SpaceTools } from '../SpaceTools'
 
 function SpaceNameAndLook({ space }: { space: Space }): React.JSX.Element {
-  const [draft, setDraft] = useState({ id: space.id, saved: space.name, name: space.name })
-  if (draft.id !== space.id || draft.saved !== space.name)
-    setDraft({ id: space.id, saved: space.name, name: space.name })
-  const saveName = (): void => {
-    const name = draft.name.trim()
-    setDraft({ id: space.id, saved: space.name, name: name || space.name })
-    if (name && name !== space.name) run(window.moly.updateSpace(space.id, { name }))
-  }
   const changeLook = (patch: Partial<SpaceLookValue>): void =>
     run(window.moly.updateSpace(space.id, patch))
   return (
     <RowGroup>
       <Row name={t('space.name')}>
-        <input
-          className="input w-56"
-          aria-label={t('space.name')}
-          value={draft.name}
+        <NameInput
+          label={t('space.name')}
+          saved={space.name}
           maxLength={SPACE_NAME_MAX_CHARS}
-          onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-          onBlur={saveName}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault()
-              event.currentTarget.blur()
-            }
-          }}
+          onSave={(name) => run(window.moly.updateSpace(space.id, { name }))}
         />
       </Row>
       <Row name={t('space.icon')}>

@@ -67,6 +67,7 @@ export type ResolvedTheme = Exclude<Settings['appearance'], 'system'>
 export const PERMISSION_POLICIES = ['ask', 'accept-edits', 'approve-for-me', 'full'] as const
 export type PermissionPolicy = (typeof PERMISSION_POLICIES)[number]
 export const ACCOUNT_NAME_MAX_CHARS = 80
+export const PROJECT_NAME_MAX_CHARS = 80
 
 export const AGENT_KINDS = ['claude', 'codex', 'grok'] as const
 export type AgentKind = (typeof AGENT_KINDS)[number]
@@ -1719,6 +1720,7 @@ export interface MolyApi {
   getPendingAttention(): Promise<PendingAttention>
   createSpace(name: string, look?: SpaceLookValue): Promise<Space>
   renameSession(sessionId: string, name: string): Promise<AppState>
+  renameProject(projectId: string, name: string): Promise<AppState>
   projectLocation(): Promise<ProjectLocation>
   pickProjectParent(parentPath: string): Promise<string | null>
   checkProjectFolder(parentPath: string, name: string): Promise<string | null>

@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import {
   arrivals,
   cardOpen,
+  questionRef,
   hideResult,
   orderNeedsYou,
   resultKey,
@@ -21,6 +22,7 @@ function row(sessionId: string, kind: NeedsYou['kind'], since: string): NeedsYou
     space,
     sessionId,
     requestId: kind === 'permission' ? `${sessionId}-request` : null,
+    questionRef: kind === 'question' ? 'wait' : null,
     title: sessionId,
     since
   }
@@ -47,19 +49,32 @@ it('orders permissions, questions, errors, then finished work, oldest first in e
   ])
 })
 
-it('a card stays open while its request is open or until its session changes status', () => {
+it('a card stays open while its request is open, its session still asks, or until its session changes status', () => {
   const asked = '2026-11-16T10:00:00Z'
   const permission = rowKey(row('s1', 'permission', 'now'))
   const question = rowKey(row('s1', 'question', asked))
+  const finished = rowKey(row('s1', 'finished', asked))
   expect(permission).toBe('s1/permission/s1-request')
-  expect(question).toBe(`s1/question/${asked}`)
+  expect(question).toBe('s1/question/wait')
+  expect(finished).toBe(`s1/finished/${asked}`)
+  expect(questionRef({ id: 'q/1' }, undefined)).toBe('reply/q/1')
+  expect(questionRef({ id: 'q/1' }, 'Waiting')).toBe('wait')
+  expect(questionRef(undefined, '')).toBeNull()
   const sessions = [{ id: 's1', lastActiveAt: asked }]
+  const later = [{ id: 's1', lastActiveAt: '2026-11-16T10:01:00Z' }]
   const open = new Set(['s1-request'])
-  expect(cardOpen(permission, sessions, open)).toBe(true)
-  expect(cardOpen(question, sessions, open)).toBe(true)
-  expect(cardOpen(permission, sessions, new Set())).toBe(false)
-  expect(cardOpen(question, [{ id: 's1', lastActiveAt: '2026-11-16T10:01:00Z' }], open)).toBe(false)
-  expect(cardOpen(question, [], open)).toBe(false)
+  const asks = new Map([['s1', 'wait']])
+  expect(cardOpen(permission, sessions, open, asks)).toBe(true)
+  expect(cardOpen(permission, sessions, new Set(), asks)).toBe(false)
+  expect(cardOpen(question, later, open, asks)).toBe(true)
+  expect(cardOpen(question, sessions, open, new Map([['s1', 'reply/q/1']]))).toBe(false)
+  expect(cardOpen('s1/question/reply/q/1', sessions, open, new Map([['s1', 'reply/q/1']]))).toBe(
+    true
+  )
+  expect(cardOpen(question, sessions, open, new Map())).toBe(false)
+  expect(cardOpen(question, [], open, asks)).toBe(false)
+  expect(cardOpen(finished, sessions, open, asks)).toBe(true)
+  expect(cardOpen(finished, later, open, asks)).toBe(false)
 })
 
 it('Hide takes a result off Needs you until the session stops again', () => {

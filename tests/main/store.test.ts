@@ -20,6 +20,7 @@ import {
 } from '../../src/main/store'
 import { rememberClipboardImage } from '../../src/shared/clipboard-image'
 import { parsePayload } from '../../src/main/ipc-payload'
+import { addProject, renameProject } from '../../src/main/spaces'
 import { stamped } from '../../src/main/written-by'
 import { DEFAULT_STRICT_LINKS } from '../../src/main/strict/strict-lists'
 import { EMPTY_IDENTITY } from '../../src/shared/types'
@@ -280,6 +281,18 @@ describe('StateStore', () => {
     await Promise.allSettled(stores.splice(0).map((store) => store.flush()))
     vi.restoreAllMocks()
     rmSync(directory, { recursive: true, force: true })
+  })
+
+  it('keeps a renamed project name across a restart, tied to the same folder and slug', async () => {
+    const store = createStore(filePath)
+    store.update((state) => {
+      addProject(state, '/work/repo', state.spaces[0].id).id = 'p'
+      renameProject(state, 'p', 'Мой проект')
+    })
+    await store.flush()
+    expect(createStore(filePath).get().projects).toEqual([
+      expect.objectContaining({ id: 'p', name: 'Мой проект', slug: 'repo', repoPath: '/work/repo' })
+    ])
   })
 
   it('defaults clipboard screenshot offers on for older files and persists the switch across a restart', async () => {

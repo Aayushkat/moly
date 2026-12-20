@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import {
   BUILT_IN_SPACE_SLUG,
   EMPTY_IDENTITY,
+  PROJECT_NAME_MAX_CHARS,
   type AppState,
   type Project,
   type Space
@@ -30,14 +31,24 @@ function spaceNameTaken(
   )
 }
 
-function spaceName(state: AppState, name: string, except?: string): string {
+function readableName(name: string, max: number, invalid: string, unreadable: string): string {
   const trimmed = name.normalize('NFC').trim()
-  if (!trimmed || trimmed.length > SPACE_NAME_MAX_CHARS) throw new Error(t('space.invalidName'))
+  if (!trimmed || trimmed.length > max) throw new Error(invalid)
   if (
     !trimmed.replace(/[\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}\u2800]/gu, '') ||
     /\p{Bidi_Control}/u.test(trimmed)
   )
-    throw new Error(t('space.unreadableName'))
+    throw new Error(unreadable)
+  return trimmed
+}
+
+function spaceName(state: AppState, name: string, except?: string): string {
+  const trimmed = readableName(
+    name,
+    SPACE_NAME_MAX_CHARS,
+    t('space.invalidName'),
+    t('space.unreadableName')
+  )
   if (spaceNameTaken(state.spaces, trimmed, except)) throw new Error(t('space.duplicateName'))
   return trimmed
 }
@@ -70,6 +81,17 @@ export function createSpace(draft: AppState, name: string, look?: SpaceLookValue
 export function renameSpace(draft: AppState, spaceId: string, name: string): void {
   const space = byId(draft.spaces, spaceId, 'space')
   space.name = spaceName(draft, name, spaceId)
+}
+
+// Only the shown name changes: the slug, folder, worktrees and sessions stay keyed to the same project.
+export function renameProject(draft: AppState, projectId: string, name: string): void {
+  const project = byId(draft.projects, projectId, 'project')
+  project.name = readableName(
+    name,
+    PROJECT_NAME_MAX_CHARS,
+    t('project.renameInvalid', { max: PROJECT_NAME_MAX_CHARS }),
+    t('project.renameUnreadable')
+  )
 }
 
 function defaultSpaceName(language: AppLanguage): string {

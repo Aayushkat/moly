@@ -52,7 +52,15 @@ function lane(
 }
 
 function waitingRow(sessionId: string, space: SpaceTagData): BoardModel['needsYou'][number] {
-  return { kind: 'question', space, sessionId, requestId: null, title: 'Question', since: '' }
+  return {
+    kind: 'question',
+    space,
+    sessionId,
+    requestId: null,
+    questionRef: 'wait',
+    title: 'Question',
+    since: ''
+  }
 }
 
 const NO_LED: BoardModel['led'] = { needs: [], groups: [], asking: new Set() }
@@ -81,6 +89,7 @@ function busyModel(): BoardModel {
         space: home,
         sessionId: 'stopped',
         requestId: null,
+        questionRef: null,
         title: 'stopped',
         since: ''
       }

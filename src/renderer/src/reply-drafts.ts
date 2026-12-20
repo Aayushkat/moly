@@ -19,6 +19,7 @@ export function openDrafts(
   drafts: ReplyDrafts,
   sessions: readonly { id: string; lastActiveAt: string }[],
   requestIds: ReadonlySet<string>,
+  questionRefs: ReadonlyMap<string, string>,
   openQuestionIds: ReadonlySet<string> | null
 ): ReplyDrafts {
   const questionKeys = new Set([...(openQuestionIds ?? [])].map(orchestratorQuestionDraftKey))
@@ -26,7 +27,7 @@ export function openDrafts(
     Object.entries(drafts).filter(([key]) =>
       key.startsWith(orchestratorQuestionDraftKey(''))
         ? openQuestionIds === null || questionKeys.has(key)
-        : cardOpen(key, sessions, requestIds)
+        : cardOpen(key, sessions, requestIds, questionRefs)
     )
   )
 }

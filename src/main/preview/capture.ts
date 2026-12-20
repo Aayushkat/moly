@@ -96,6 +96,22 @@ export function cropRectFor(box: Box, viewport: Size, image: Size): Box | null {
     : null
 }
 
+const SCALE_TOLERANCE = 0.01
+
+// Whole-pixel viewport and image sides can differ by one pixel each, which a small viewport turns into a large ratio.
+export function scalesAgree(viewport: Size, image: Size): boolean {
+  const tolerance = Math.max(SCALE_TOLERANCE, 2 / Math.min(viewport.width, viewport.height))
+  const ratio = image.width / viewport.width / (image.height / viewport.height)
+  return Math.abs(ratio - 1) <= tolerance
+}
+
+// The capture's horizontal and vertical scales disagree: the preview resized after the page measured the box.
+export class PreviewResizedError extends Error {
+  constructor() {
+    super(t('frontend.cropResized'))
+  }
+}
+
 export async function capturePreviewCrop(
   wc: CaptureSource,
   box: Box | null,
@@ -103,7 +119,9 @@ export async function capturePreviewCrop(
   max: Size
 ): Promise<PromptImage> {
   const whole = await capturePreviewImage(wc)
-  const rect = box && cropRectFor(box, viewport, whole.getSize())
+  const size = whole.getSize()
+  if (box && !scalesAgree(viewport, size)) throw new PreviewResizedError()
+  const rect = box && cropRectFor(box, viewport, size)
   if (box && !rect) throw new Error(t('frontend.cropFailed'))
   const region = rect ? whole.crop(rect) : whole
   const image = region.resize(fitWithin(region.getSize(), max))

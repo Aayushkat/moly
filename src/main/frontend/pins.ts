@@ -16,7 +16,7 @@ import {
 } from '../../shared/frontend-mode'
 import type { MolyEvent, PromptImage } from '../../shared/types'
 import { t } from '../../renderer/src/strings/t'
-import { AREA_CROP_MAX, PAGE_SNAPSHOT_MAX } from '../preview/capture'
+import { AREA_CROP_MAX, PAGE_SNAPSHOT_MAX, PreviewResizedError } from '../preview/capture'
 import type {
   FrameworkHints,
   PageElement,
@@ -39,6 +39,7 @@ export interface PinRecord {
 
 // The room around a drawing's box that its crop keeps, in CSS pixels.
 const DRAWING_PAD = 16
+const CAPTURE_ATTEMPTS = 3
 
 interface Board {
   sessionId: string
@@ -373,33 +374,47 @@ export class PinBoard {
     )
   }
 
+  private async captureOnce(
+    board: Board,
+    record: PinRecord,
+    drawings: boolean
+  ): Promise<PromptImage> {
+    const targetIds = markerIds(record)
+    const { box, viewport } = await this.deps.picker.send(board.sessionId, {
+      type: 'captureBox',
+      pinId: record.view.id,
+      targetIds,
+      drawings
+    })
+    if (targetIds.length > 0 && !box) throw new Error(t('frontend.cropFailed'))
+    return this.deps.capture(
+      board.sessionId,
+      box && drawings
+        ? {
+            x: box.x - DRAWING_PAD,
+            y: box.y - DRAWING_PAD,
+            width: box.width + 2 * DRAWING_PAD,
+            height: box.height + 2 * DRAWING_PAD
+          }
+        : box,
+      viewport,
+      record.view.target.kind === 'page' ? PAGE_SNAPSHOT_MAX : AREA_CROP_MAX
+    )
+  }
+
   // The crop of an element or area pin, or the one snapshot of a page pin; drawings add theirs.
   private snapshot(board: Board, record: PinRecord, drawings: boolean): Promise<void> {
     const run = async (): Promise<boolean> => {
       let image: PromptImage | null = null
       try {
         await this.deps.picker.send(board.sessionId, { type: 'captureMode', on: true })
-        const targetIds = markerIds(record)
-        const { box, viewport } = await this.deps.picker.send(board.sessionId, {
-          type: 'captureBox',
-          pinId: record.view.id,
-          targetIds,
-          drawings
-        })
-        if (targetIds.length > 0 && !box) throw new Error(t('frontend.cropFailed'))
-        image = await this.deps.capture(
-          board.sessionId,
-          box && drawings
-            ? {
-                x: box.x - DRAWING_PAD,
-                y: box.y - DRAWING_PAD,
-                width: box.width + 2 * DRAWING_PAD,
-                height: box.height + 2 * DRAWING_PAD
-              }
-            : box,
-          viewport,
-          record.view.target.kind === 'page' ? PAGE_SNAPSHOT_MAX : AREA_CROP_MAX
-        )
+        for (let attempt = 1; !image; attempt++) {
+          try {
+            image = await this.captureOnce(board, record, drawings)
+          } catch (error) {
+            if (!(error instanceof PreviewResizedError) || attempt === CAPTURE_ATTEMPTS) throw error
+          }
+        }
       } catch (error) {
         board.notice = error instanceof Error ? error.message : String(error)
       } finally {

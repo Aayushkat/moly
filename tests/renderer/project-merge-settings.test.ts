@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement } from 'react'
+import { act, createElement } from 'react'
 import { expect, it, vi } from 'vitest'
 import { defaultState } from '../../src/main/store'
 import { ProjectSettings } from '../../src/renderer/src/components/ProjectSettings'
@@ -120,4 +120,24 @@ it('says the remote check failed and shows the list once Retry reads it', async 
   await flush()
   expect(container.querySelector('[role="alert"]')).toBeNull()
   expect(choices(container)).toEqual(['Ask me', 'Merge on its own', 'Manual'])
+})
+
+it('renames the project from its settings on Enter and leaves an empty name unsaved', async () => {
+  const renameProject = vi.fn(async () => defaultState())
+  mockMoly({ projectHasRemote: async () => true, renameProject })
+  const { container } = shown(stateWith(false))
+  await flush()
+  const input = get(container, 'input[aria-label="Name"]')
+  expect(input.value).toBe('Site')
+  await act(async () => input.focus())
+  await change(input, ' ')
+  await act(async () => input.blur())
+  expect(renameProject).not.toHaveBeenCalled()
+  expect(input.value).toBe('Site')
+  await act(async () => input.focus())
+  await change(input, ' Сайт ')
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  })
+  expect(renameProject).toHaveBeenCalledExactlyOnceWith('p', 'Сайт')
 })

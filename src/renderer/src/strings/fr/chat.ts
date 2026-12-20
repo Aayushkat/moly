@@ -596,6 +596,8 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
     cropChip: 'Recadrage',
     snapshotChip: 'Instantané',
     cropFailed: 'Impossible de mesurer la zone, elle n’a donc pas de recadrage',
+    cropResized:
+      'L’aperçu n’a cessé de se redimensionner, la zone n’a donc pas de recadrage. Repérez-la de nouveau.',
     cropStale: 'La page s’est rechargée avant le recadrage. Repérez la zone de nouveau.',
     captureMissing:
       'Le repère {n} n’a pas d’image, car sa capture a échoué. Refaites-le ou retirez-le.',

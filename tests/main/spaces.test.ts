@@ -4,6 +4,7 @@ import {
   addProject,
   createSpace,
   moveProject,
+  renameProject,
   renameSpace,
   slugifySpace
 } from '../../src/main/spaces'
@@ -147,4 +148,22 @@ it('refuses adding a repository already in another space', () => {
   const other = createSpace(state, 'Work')
   expect(() => addProject(state, '/repo', other.id)).toThrow('Default')
   expect(state.projects).toHaveLength(1)
+})
+
+it('renames only the shown project name, in any script, and keeps its folder, slug and id', () => {
+  const state = defaultState()
+  const project = addProject(state, '/work/repo', state.spaces[0].id)
+  renameProject(state, project.id, '  Мои\u0306 проект Ёлка ')
+  expect(state.projects[0]).toEqual({ ...project, name: 'Мой проект Ёлка' })
+  expect(() => renameProject(state, project.id, ' ')).toThrow(
+    'Project names must contain 1–80 characters'
+  )
+  expect(() => renameProject(state, project.id, 'я'.repeat(81))).toThrow(
+    'Project names must contain 1–80 characters'
+  )
+  expect(() => renameProject(state, project.id, '\u202eWork')).toThrow(
+    'Project names need a visible character and no text-direction controls'
+  )
+  expect(() => renameProject(state, 'gone', 'Work')).toThrow()
+  expect(state.projects[0].name).toBe('Мой проект Ёлка')
 })

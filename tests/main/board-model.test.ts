@@ -88,6 +88,7 @@ it('lanes sort by their most urgent card', () => {
       space,
       sessionId: 'waiting',
       requestId: 'request-waiting',
+      questionRef: null,
       title: 'Run command',
       since: '2026-01-01T00:00:00.000Z'
     },
@@ -96,6 +97,7 @@ it('lanes sort by their most urgent card', () => {
       space,
       sessionId: 'error',
       requestId: null,
+      questionRef: null,
       title: 'error',
       since: '2026-11-08T10:00:00Z'
     },
@@ -104,6 +106,7 @@ it('lanes sort by their most urgent card', () => {
       space,
       sessionId: 'done',
       requestId: null,
+      questionRef: null,
       title: 'done',
       since: '2026-11-08T10:00:00Z'
     }
@@ -469,6 +472,7 @@ it('keeps the unanswered item in Needs you while the session works on another ta
       space: expect.any(Object),
       sessionId: session.id,
       requestId: null,
+      questionRef: 'wait',
       title: 'Choose blue or green',
       since: session.lastActiveAt
     }
@@ -494,7 +498,7 @@ it('a generated text question shows in Needs you with its question, until its re
   const quickReplies = { asking: generatedReplies('Which colour?') }
   const asked = boardModel(state, { ...live, quickReplies })
   expect(asked.needsYou).toMatchObject([
-    { kind: 'question', sessionId: 'asking', requestId: null, title: 'Which colour?' }
+    { kind: 'question', sessionId: 'asking', questionRef: 'reply/q', title: 'Which colour?' }
   ])
   expect(asked.lanes[0]?.cards[0]).toMatchObject({ needsYou: true, lastLine: 'Which colour?' })
   expect(sessionNeedsYou(state.sessions[0] as Session, [], quickReplies)).toBe(true)

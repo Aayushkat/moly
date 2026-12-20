@@ -58,7 +58,14 @@ import type { AccountService } from './accounts/account-service'
 import type { SessionManager } from './agents/session-manager'
 import type { Scheduler } from './schedules/scheduler'
 import { cleanAmbientEnv } from './env-hygiene'
-import { addProject, createSpace, existingProject, renameSpace, moveProject } from './spaces'
+import {
+  addProject,
+  createSpace,
+  existingProject,
+  renameProject,
+  renameSpace,
+  moveProject
+} from './spaces'
 import type { SleepSwitch } from './lid/sleep-switch'
 import { assignMcpServer, validateIdentity, saveMcpServer, removeMcpServer } from './space-settings'
 import { probeSpaceStrictHome, setConfigMode, setStrictMode } from './space-isolation'
@@ -692,6 +699,8 @@ function molyHandlers({
     renameSession: (sessionId, name) => manager.renameSession(sessionId, name),
     reorderSidebar: (kind, id, targetId, position) =>
       store.update((draft) => reorderSidebar(draft, kind, id, targetId, position)),
+    renameProject: (projectId, name) =>
+      store.update((draft) => renameProject(draft, projectId, name)),
     moveProject: (projectId, spaceId) =>
       store.update((draft) => moveProject(draft, projectId, spaceId)),
     projectLocation: async () => {

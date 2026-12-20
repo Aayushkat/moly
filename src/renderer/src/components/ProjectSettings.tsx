@@ -1,11 +1,18 @@
 import { LocalMergePicker, MergePolicyPicker } from './ExecutionSettings'
 import { ErrorBanner } from './ErrorBanner'
+import { NameInput } from './NameInput'
+import { Row, RowGroup } from './SettingRows'
 import { Section } from './Section'
 import { useLoaded } from './skills/hooks'
 import { run } from '../store'
 import { t } from '../strings/t'
 import { hasOrchestrator, projectLocalMerge } from '../../../shared/local-merge'
-import type { AppState, Project, Space } from '../../../shared/types'
+import {
+  PROJECT_NAME_MAX_CHARS,
+  type AppState,
+  type Project,
+  type Space
+} from '../../../shared/types'
 import { IdentityEditor } from './IdentityEditor'
 import { McpAssignments } from './McpAssignments'
 import { ProjectSecrets } from './ProjectSecrets'
@@ -21,6 +28,16 @@ export function ProjectSettings({
 }): React.JSX.Element {
   return (
     <>
+      <RowGroup>
+        <Row name={t('project.shownName')} line={t('project.shownNameLine')}>
+          <NameInput
+            label={t('project.shownName')}
+            saved={project.name}
+            maxLength={PROJECT_NAME_MAX_CHARS}
+            onSave={(name) => run(window.moly.renameProject(project.id, name))}
+          />
+        </Row>
+      </RowGroup>
       <IdentityEditor state={state} project={project} space={space} />
       <McpAssignments state={state} space={space} project={project} />
       <ProjectSecrets key={project.id} project={project} />

@@ -588,6 +588,8 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
     cropChip: 'Recorte',
     snapshotChip: 'Instantánea',
     cropFailed: 'No se pudo medir el área, así que no tiene recorte',
+    cropResized:
+      'La vista previa no dejó de cambiar de tamaño, así que el área no tiene recorte. Márcala de nuevo.',
     cropStale: 'La página se recargó antes de hacer el recorte. Márcala de nuevo.',
     captureMissing:
       'La marca {n} no tiene imagen porque falló su captura. Vuelve a marcarla o quítala.',

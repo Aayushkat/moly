@@ -1,5 +1,5 @@
 import type { PromptReceipt, PermissionRequest, Session } from '../../shared/types'
-import type { BulkRecipient } from './board-model'
+import { questionRefs, type BulkRecipient } from './board-model'
 import { openQuestions } from './board-orchestrators'
 import { errorMessage } from './format'
 import { hideResult, type NeedsYou } from './needs-you'
@@ -23,15 +23,18 @@ function storeDrafts(replyDrafts: ReplyDrafts): void {
   localStorage.setItem(DRAFTS, JSON.stringify(replyDrafts))
 }
 
-// Runs once sessions and open requests are known; question drafts wait for orchestrators to load.
+// Runs once sessions, open requests and quick replies are known; orchestrator question drafts wait
+// for orchestrators to load.
 export function pruneReplyDrafts(): () => void {
   const prune = (): void => {
-    const { state, requests, orchestrators, orchestratorsLoaded, replyDrafts } = useMoly.getState()
+    const { state, requests, quickReplies, orchestrators, orchestratorsLoaded, replyDrafts } =
+      useMoly.getState()
     if (!state) return
     const kept = openDrafts(
       replyDrafts,
       state.sessions,
       new Set(requests.map(({ requestId }) => requestId)),
+      questionRefs(state.sessions, quickReplies),
       orchestratorsLoaded
         ? new Set(
             Object.values(orchestrators).flatMap((orchestrator) =>
@@ -47,6 +50,7 @@ export function pruneReplyDrafts(): () => void {
     if (
       store.state !== previous.state ||
       store.requests !== previous.requests ||
+      store.quickReplies !== previous.quickReplies ||
       store.orchestrators !== previous.orchestrators ||
       store.orchestratorsLoaded !== previous.orchestratorsLoaded
     )

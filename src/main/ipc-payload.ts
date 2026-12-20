@@ -1210,6 +1210,10 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
     ['sessionId', id],
     ['name', text]
   ],
+  renameProject: [
+    ['projectId', id],
+    ['name', text]
+  ],
   reorderSidebar: [
     ['kind', oneOf(SIDEBAR_KINDS)],
     ['id', id],
