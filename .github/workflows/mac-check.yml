@@ -48,7 +48,11 @@ jobs:
           echo "path=$node" >> "$GITHUB_OUTPUT"
           echo "sha256=$(/usr/bin/shasum -a 256 "$node" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
-      - name: Make a build user without sudo and give it a copy of the checkout
+      # The runner's home, and the Node in it, are closed to other users: the build user gets its own
+      # copy of that Node, and the signing steps keep running the original.
+      - name: Make a build user without sudo and give it a copy of the checkout and of Node
+        env:
+          NODE_PATH_USED: ${{ steps.node.outputs.path }}
         run: |
           fail() { echo "::error::$1"; exit 1; }
           dscl . -list /Users UniqueID | awk '{print $2}' | grep -qx "$BUILD_ID" && fail "User ID $BUILD_ID is taken."
@@ -60,6 +64,7 @@ jobs:
           sudo dscl . -create "/Users/$BUILD_USER" NFSHomeDirectory /var/empty
           sudo mkdir -m 700 "$BUILD_ROOT"
           sudo ditto "$GITHUB_WORKSPACE" "$BUILD_ROOT/src"
+          sudo ditto "$(dirname "$(dirname "$NODE_PATH_USED")")" "$BUILD_ROOT/node"
           sudo mkdir "$BUILD_ROOT/home"
           sudo chown -R "$BUILD_USER:$BUILD_USER" "$BUILD_ROOT"
 
@@ -84,12 +89,11 @@ jobs:
           echo "The build user has no sudo and cannot write the checkout, the runner's folders or Node."
 
       - name: Build the app as the build user
-        env:
-          NODE_PATH_USED: ${{ steps.node.outputs.path }}
+        working-directory: /
         run: |
           sudo -u "$BUILD_USER" /usr/bin/env -i \
             HOME="$BUILD_ROOT/home" \
-            PATH="$(dirname "$NODE_PATH_USED"):/usr/bin:/bin:/usr/sbin:/sbin" \
+            PATH="$BUILD_ROOT/node/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
             NODE_OPTIONS="$NODE_OPTIONS" CI=true \
             /bin/sh -c "cd '$BUILD_ROOT/src' && npm ci && npm run package"
 
