@@ -3,6 +3,7 @@ import type { LaunchPhase } from '../launch'
 
 export type StartPhase =
   | 'chat'
+  | 'update'
   | 'launchers'
   | 'env'
   | LaunchPhase
@@ -11,6 +12,7 @@ export type StartPhase =
   | 'initialize'
   | 'load'
   | 'new'
+  | 'fork'
   | 'merge'
   | 'options'
 

@@ -2,13 +2,16 @@ import { sessionMessages, messagePreview } from '../session-message'
 import { handoverTitle } from '../handover-title'
 import { COMPACT_LABELS } from '../compact-labels'
 import { ArrowDown, ArrowUp, ChevronRight, GripVertical, Image, Pencil, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Markdown } from './aui/markdown'
+import { HiddenCharactersNotice } from './aui/HiddenCharactersNotice'
 import type { PendingPrompt, TurnOrigin } from '../../../shared/types'
-import { editChips } from '../../../shared/image-chips'
+import { editChips, type TextRange } from '../../../shared/image-chips'
+import { mergeRemovals, pasteClean, type Removed } from '../../../shared/hidden-characters'
 import { isGoalCommand, placeOver } from '../../../shared/prompt-queue'
 import { run } from '../store'
 import { plural, t } from '../strings/t'
+import { useTextDrop } from '../text-drop'
 
 const ORIGIN_LABELS: Record<
   Exclude<TurnOrigin, 'user' | 'compact' | 'message'>,
@@ -38,7 +41,17 @@ export function QueueList({
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [expanded, setExpanded] = useState<string | null>(null)
+  const [removed, setRemoved] = useState<Removed | null>(null)
   const held = useRef<string | null>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
+  const caretAfter = useRef<number | null>(null)
+  const { dragProps, dropOffset } = useTextDrop()
+  // A value set from outside moves the caret to the end; this puts it back once the field has rendered.
+  useLayoutEffect(() => {
+    if (caretAfter.current === null) return
+    field.current?.setSelectionRange(caretAfter.current, caretAfter.current)
+    caretAfter.current = null
+  })
   useEffect(
     () => () => {
       if (held.current) run(window.moly.setPromptEditing(sessionId, held.current, false), sessionId)
@@ -47,6 +60,15 @@ export function QueueList({
   )
   if (!prompts.length) return null
 
+  // Text that carried hidden characters goes in without them; a clean text is left to the field.
+  const pasteInto = (pasted: string, range: TextRange): boolean => {
+    const cleaned = pasteClean(draft, range, pasted)
+    if (cleaned.removed === null) return false
+    setDraft(cleaned.value)
+    setRemoved((before) => mergeRemovals(before, cleaned.removed))
+    caretAfter.current = cleaned.caret
+    return true
+  }
   const perform = (action: () => Promise<void>): void => {
     setBusy(true)
     run(
@@ -59,6 +81,7 @@ export function QueueList({
       if (held.current) await window.moly.setPromptEditing(sessionId, held.current, false)
       held.current = null
       setEditing(null)
+      setRemoved(null)
     })
   const move = (id: string, overId: string): void => {
     const beforeId = placeOver(prompts, id, overId)
@@ -120,15 +143,43 @@ export function QueueList({
                       await window.moly.editPrompt(sessionId, prompt.id, draft)
                       held.current = null
                       setEditing(null)
+                      setRemoved(null)
                     })
                   }}
                 >
+                  {removed && (
+                    <div className="-mx-2 mb-1.5">
+                      <HiddenCharactersNotice
+                        removed={removed}
+                        onDismiss={() => {
+                          setRemoved(null)
+                          field.current?.focus({ preventScroll: true })
+                        }}
+                      />
+                    </div>
+                  )}
                   <textarea
+                    ref={field}
                     autoFocus
                     aria-label={t('queue.edit')}
                     className={`input h-auto min-h-[60px] max-h-[50vh] w-full resize-none py-1.5 text-xs [field-sizing:content] ${handover ? 'num' : ''}`}
                     value={draft}
                     onChange={(event) => setDraft(event.target.value)}
+                    onPaste={(event) => {
+                      const { selectionStart: start, selectionEnd: end } = event.currentTarget
+                      if (pasteInto(event.clipboardData.getData('text/plain'), { start, end }))
+                        event.preventDefault()
+                    }}
+                    {...dragProps}
+                    onDrop={(event) => {
+                      event.stopPropagation()
+                      const at = dropOffset(event, field.current)
+                      if (
+                        at !== null &&
+                        pasteInto(event.dataTransfer.getData('text/plain'), { start: at, end: at })
+                      )
+                        event.preventDefault()
+                    }}
                     onKeyDown={(event) => {
                       if (event.key === 'Escape' && !busy) cancel()
                     }}
@@ -267,6 +318,7 @@ export function QueueList({
                                   }
                                 }
                                 setDraft(prompt.text)
+                                setRemoved(null)
                                 setEditing(prompt.id)
                               })
                             }

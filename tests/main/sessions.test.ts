@@ -74,6 +74,7 @@ it("lets every project session give work to its orchestrator, builders too, but 
     name: 'app',
     slug: 'app',
     repoPath: '/app',
+    secrets: [],
     overrides: {}
   })
   state.tasks.push(

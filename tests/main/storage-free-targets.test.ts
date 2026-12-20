@@ -30,6 +30,7 @@ beforeEach(async () => {
       name: 'R',
       slug: 'r',
       repoPath: '/r',
+      secrets: [],
       overrides: {}
     }
   ]

@@ -49,6 +49,7 @@ it.each(['task', 'space'])('falls back to the most recently active session in a 
       name: 'p',
       slug: 'p',
       repoPath: '/p',
+      secrets: [],
       overrides: {}
     }
   ]
@@ -76,6 +77,7 @@ function spaceState(): AppState {
     name: id,
     slug: id,
     repoPath: `/${id}`,
+    secrets: [],
     overrides: {}
   }))
   state.tasks = [taskOf('task', { projectId: 'here' }), taskOf('elsewhere', { projectId: 'there' })]

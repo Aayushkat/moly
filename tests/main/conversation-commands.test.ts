@@ -29,6 +29,7 @@ beforeEach(async () => {
     name: spaceId,
     slug: spaceId,
     repoPath: directory,
+    secrets: [],
     overrides: {}
   }))
   state.tasks = ['home', 'other'].map((projectId) => taskOf(projectId, { projectId }))

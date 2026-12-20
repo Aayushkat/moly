@@ -4,7 +4,7 @@ import {
   useAuiState,
   type TextMessagePart
 } from '@assistant-ui/react'
-import { ArrowDownRight, ChevronDown, Send } from 'lucide-react'
+import { ArrowDownRight, ChevronDown, CircleCheck, CircleDashed, Send } from 'lucide-react'
 import {
   createContext,
   useContext,
@@ -14,11 +14,11 @@ import {
   type ReactNode,
   type RefObject
 } from 'react'
-import type { AgentKind, ContinueReason, TurnOrigin } from '../../../../shared/types'
+import type { AgentKind, AnswerImages, ContinueReason, TurnOrigin } from '../../../../shared/types'
 import { useNow } from '../../hooks'
 import { pauseOffscreen } from '../../offscreen-motion'
 import { agentName, durationLabel, messageTimeLabel } from '../../format'
-import { t, type StringKey } from '../../strings/t'
+import { plural, t, type StringKey } from '../../strings/t'
 import { select, useMoly } from '../../store'
 import { SignInAgain } from '../SignInAgain'
 import { FolderAccessActions } from '../FolderAccessActions'
@@ -48,6 +48,8 @@ import { GiveToOrchestrator } from './GiveToOrchestrator'
 import { TurnRail } from './TurnRail'
 import { copyRevealClasses } from './copy-reveal'
 import { FoldBar } from '../FoldBar'
+import { RewindButtons, RewindStatus } from './ReplyRewind'
+import { useReplyRewind, type RewindTarget } from './use-reply-rewind'
 
 const PARTS = {
   Text: TextPart,
@@ -123,6 +125,7 @@ export function Thread({
       }}
     >
       <ThreadPrimitive.Root className="flex min-h-0 flex-1">
+        <TurnRail viewportRef={viewportRef} onToggleFold={onToggleFold} />
         <ThreadPrimitive.Viewport
           ref={viewportRef}
           onScroll={(event) => {
@@ -142,7 +145,6 @@ export function Thread({
             {children}
           </div>
         </ThreadPrimitive.Viewport>
-        <TurnRail viewportRef={viewportRef} onToggleFold={onToggleFold} />
       </ThreadPrimitive.Root>
     </ThreadContext.Provider>
   )
@@ -150,7 +152,7 @@ export function Thread({
 
 function UserMessage(): React.JSX.Element {
   const { agent } = useContext(ThreadContext)
-  const { origin, process, context, askedAbout, reason } = useAuiState(
+  const { origin, process, context, askedAbout, reason, answerImages } = useAuiState(
     (state) => state.message.metadata.custom ?? {}
   ) as MessageMetadata
   if (origin === 'compact')
@@ -170,7 +172,34 @@ function UserMessage(): React.JSX.Element {
         <p className="leading-[18px]">{t('chat.askedAbout', { name: askedAbout })}</p>
       </MessagePrimitive.Root>
     )
-  return <ContinuationMessage origin={origin} process={process} context={context} reason={reason} />
+  return (
+    <ContinuationMessage
+      origin={origin}
+      process={process}
+      context={context}
+      reason={reason}
+      answerImages={answerImages}
+    />
+  )
+}
+
+function AnswerImagesNote({ count, queuedEntryId }: AnswerImages): React.JSX.Element {
+  const sent = queuedEntryId === undefined
+  const Icon = sent ? CircleCheck : CircleDashed
+  return (
+    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs leading-[18px]">
+      <Icon
+        className={`lucide size-3.5 shrink-0 ${sent ? 'text-st-done' : 'text-st-queue'}`}
+        aria-hidden="true"
+      />
+      <b className="font-medium text-fg-2">
+        {plural(sent ? 'images.answerSent' : 'images.answerWaiting', count)}
+      </b>
+      <span className="text-muted">
+        {t(sent ? 'images.answerSentWhy' : 'images.answerWaitingWhy')}
+      </span>
+    </p>
+  )
 }
 
 const MOLY_REQUESTS: Partial<Record<TurnOrigin, { line: StringKey; prompt: StringKey }>> = {
@@ -190,7 +219,8 @@ function ContinuationMessage({
   origin,
   process,
   context,
-  reason
+  reason,
+  answerImages
 }: MessageMetadata): React.JSX.Element {
   const { handoverFile: file } = useContext(ThreadContext)
   const continuation = process === 'continuation'
@@ -252,7 +282,10 @@ function ContinuationMessage({
           {body}
         </Disclosure>
       ) : (
-        body
+        <>
+          {body}
+          {answerImages && <AnswerImagesNote {...answerImages} />}
+        </>
       )}
       {view && file && (
         <HandoverDialog file={file} editing={false} onClose={() => setView(false)} />
@@ -265,8 +298,13 @@ function AssistantMessage(): React.JSX.Element {
   const { agent, streaming, liveActivityVisible } = useContext(ThreadContext)
   const { isLast, metadata, content } = useAuiState((state) => state.message)
   const writing = streaming && isLast
-  const { process, compactOutcome, senders, createdAt, durationMs } = (metadata.custom ??
-    {}) as MessageMetadata
+  const { process, compactOutcome, senders, createdAt, durationMs, turnId, forkable } =
+    (metadata.custom ?? {}) as MessageMetadata
+  const rewind = useReplyRewind(
+    turnId && process !== 'handover'
+      ? { turnId, forkable: forkable === true, createdAt, last: isLast }
+      : null
+  )
   if (senders?.length) return <SessionMessages senders={senders} />
   const text = content.findLast(
     (part): part is TextMessagePart => part.type === 'text' && part.text !== ''
@@ -304,7 +342,7 @@ function AssistantMessage(): React.JSX.Element {
   return (
     <MessagePrimitive.Root
       ref={writing ? pauseOffscreen : undefined}
-      className={`group/message relative flex flex-col gap-2.5 ${writing ? 'streaming' : ''}`}
+      className={`group/message relative flex flex-col gap-2.5 ${writing ? 'streaming' : ''} ${rewind?.rewind.note?.kind === 'undone' ? '-ml-3 border-l-2 border-dashed border-line-strong pl-2.5 text-muted' : ''}`}
     >
       {process === 'handover' &&
         failed.map((index) => (
@@ -344,8 +382,9 @@ function AssistantMessage(): React.JSX.Element {
       ) : (
         body
       )}
-      {text && !writing && (
-        <MessageActions text={text} createdAt={createdAt} durationMs={durationMs} />
+      {rewind && <RewindStatus target={rewind} />}
+      {(text || rewind) && !writing && (
+        <MessageActions text={text} createdAt={createdAt} durationMs={durationMs} rewind={rewind} />
       )}
     </MessagePrimitive.Root>
   )
@@ -354,11 +393,13 @@ function AssistantMessage(): React.JSX.Element {
 function MessageActions({
   text,
   createdAt,
-  durationMs
+  durationMs,
+  rewind
 }: {
-  text: string
+  text?: string
   createdAt?: string
   durationMs?: number
+  rewind: RewindTarget | null
 }): React.JSX.Element {
   const now = useNow()
   const { orchestratorGoalSessionId } = useContext(ThreadContext)
@@ -383,8 +424,9 @@ function MessageActions({
           )}
         </span>
       )}
-      <CopyText text={text} />
-      {orchestratorGoalSessionId && (
+      {text && <CopyText text={text} />}
+      {rewind && <RewindButtons target={rewind} text={text} />}
+      {orchestratorGoalSessionId && text && (
         <GiveToOrchestrator sessionId={orchestratorGoalSessionId} text={text} />
       )}
     </div>

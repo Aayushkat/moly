@@ -1,5 +1,5 @@
-import { pickOptionId } from '../../shared/permissions'
-import type { PermissionRequest, Session } from '../../shared/types'
+import type { PromptReceipt, PermissionRequest, Session } from '../../shared/types'
+import type { BulkRecipient } from './board-model'
 import { openQuestions } from './board-orchestrators'
 import { errorMessage } from './format'
 import { hideResult, type NeedsYou } from './needs-you'
@@ -94,8 +94,8 @@ export async function askToFix(row: PullRow, session: Session): Promise<void> {
 }
 
 // The draft is cleared once the reply reaches the session and stays, with a message, when it does
-// not. When the denial went through but its reason did not, the card is gone, so the reason moves
-// to the session's composer.
+// not. A denial that failed after closing the card moves its reason to the session's composer. A
+// reason that stayed queued because it could not be steered is sent, so it only warns.
 export async function sendBoardReply(
   key: string,
   sessionId: string,
@@ -104,18 +104,17 @@ export async function sendBoardReply(
 ): Promise<void> {
   setReplyError(key, null)
   try {
-    if (denied)
-      await window.moly.respondPermission(denied.requestId, pickOptionId(denied.options, 'reject'))
-  } catch (error) {
-    setReplyError(key, errorMessage(error))
-    return
-  }
-  try {
-    const { warning } = await window.moly.sendPrompt(sessionId, text)
+    const { warning, steerError }: PromptReceipt = denied
+      ? await window.moly.denyWithReason(sessionId, denied.requestId, text)
+      : await window.moly.sendPrompt(sessionId, text)
     noteWarning(sessionId, warning)
     setReplyDraft(key, '')
+    if (steerError) showActionError(sessionId, steerError)
   } catch (error) {
-    if (!denied) {
+    const cardOpen = useMoly
+      .getState()
+      .requests.some(({ requestId }) => requestId === denied?.requestId)
+    if (!denied || cardOpen) {
       setReplyError(key, errorMessage(error))
       return
     }
@@ -123,6 +122,34 @@ export async function sendBoardReply(
     keepUnsent(sessionId, text)
     showActionError(sessionId, errorMessage(error))
   }
+}
+
+export interface BulkFailure {
+  recipient: BulkRecipient
+  message: string
+}
+
+// Sends the text to every recipient once and says which ones it did not reach. A rejection from the
+// main process counts as a failure whatever the recipient looked like when it was picked.
+export async function replyToSessions(
+  recipients: readonly BulkRecipient[],
+  text: string,
+  send: (sessionId: string, text: string) => Promise<PromptReceipt>
+): Promise<BulkFailure[]> {
+  const unique = [
+    ...new Map(recipients.map((recipient) => [recipient.sessionId, recipient])).values()
+  ]
+  const results = await Promise.allSettled(
+    unique.map(async ({ sessionId }) => {
+      const { warning } = await send(sessionId, text)
+      noteWarning(sessionId, warning)
+    })
+  )
+  return results.flatMap((result, index) =>
+    result.status === 'rejected'
+      ? [{ recipient: unique[index], message: errorMessage(result.reason) }]
+      : []
+  )
 }
 
 export async function chooseReply(

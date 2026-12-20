@@ -302,7 +302,7 @@ describe.runIf(onMac)('probeStrictHome', () => {
   const probe = (
     input: Partial<Parameters<typeof probeStrictHome>[0]>
   ): ReturnType<typeof probeStrictHome> => {
-    const normalEnv = { PATH: `${real}/.deno/bin:/usr/bin:/bin`, HOME: real }
+    const normalEnv = { PATH: `${real}/.home-tool/bin:/usr/bin:/bin`, HOME: real }
     return probeStrictHome({
       home,
       realHome: real,
@@ -315,10 +315,10 @@ describe.runIf(onMac)('probeStrictHome', () => {
   }
 
   it('RF3: reports a tool found normally but not in the strict home', async () => {
-    put('.deno/bin/deno', '#!/bin/sh\n', 0o755)
+    put('.home-tool/bin/home-only-tool', '#!/bin/sh\n', 0o755)
     await ensure([])
-    const result = await probe({ bins: ['deno', 'sh'] })
-    expect(result.missingTools).toEqual([{ bin: 'deno', hint: '.deno' }])
+    const result = await probe({ bins: ['home-only-tool', 'sh'] })
+    expect(result.missingTools).toEqual([{ bin: 'home-only-tool', hint: '.home-tool' }])
   })
 
   it('notes a CLAUDE.md @~/ import', async () => {

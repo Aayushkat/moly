@@ -20,7 +20,15 @@ const setup: TicketSourceSetup = {
 const state = defaultState()
 const space = state.spaces[0]
 state.projects = [
-  { id: 'p', spaceId: space.id, name: 'Project', slug: 'p', repoPath: '/repo', overrides: {} }
+  {
+    id: 'p',
+    spaceId: space.id,
+    name: 'Project',
+    slug: 'p',
+    repoPath: '/repo',
+    secrets: [],
+    overrides: {}
+  }
 ]
 const mount = (): ReturnType<typeof render> => render(createElement(LinearPage, { state, space }))
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {

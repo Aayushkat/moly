@@ -48,9 +48,14 @@ it.each(['peer-refused', 'identity-env', 'limit-event'])(
     try {
       const check = SELF_CHECKS.find((check) => check.id === id)
       if (!check) throw new Error('Missing probe')
-      await expect(check.run({ pathValue: '', tmpRoot: root, state: () => state })).rejects.toBe(
-        reached
-      )
+      await expect(
+        check.run({
+          nodeRunner: process.execPath,
+          pathValue: '',
+          tmpRoot: root,
+          state: () => state
+        })
+      ).rejects.toBe(reached)
       expect(spawn).toHaveBeenCalledOnce()
     } finally {
       await rm(root, { recursive: true, force: true })
@@ -74,6 +79,7 @@ it('the moly check binds its probe token to the space and revokes it when the ch
     await expect(
       check.run({
         pathValue: '',
+        nodeRunner: process.execPath,
         tmpRoot: root,
         state: () => state,
         molylabMcp: { issueToken, revoke }

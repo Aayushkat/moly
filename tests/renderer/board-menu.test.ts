@@ -13,6 +13,7 @@ import {
   menuCounts,
   nowBadge,
   openBoardPage,
+  picksOnBoard,
   withPullCounts,
   BOARD_HOME
 } from '../../src/renderer/src/board-menu'
@@ -190,4 +191,12 @@ it('counts pull requests that wait on the author with what waits, per space too'
     kind: 'waiting',
     count: 1
   })
+})
+
+it('keeps only the picks the Now page shows, waiting or running', () => {
+  const content = boardContent(busyModel(), null)
+  expect(picksOnBoard(content, ['seen', 'asking', 'builder', 'gone'])).toEqual([
+    'asking',
+    'builder'
+  ])
 })

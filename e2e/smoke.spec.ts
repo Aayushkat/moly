@@ -12,6 +12,7 @@ import { plural, t } from '../src/renderer/src/strings/t'
 import type { AppState, Project } from '../src/shared/types'
 import {
   addProjectOnFirstRun,
+  boxOf,
   launchApp,
   launch,
   close,
@@ -43,14 +44,6 @@ async function addFixtureProject(page: Page): Promise<Project> {
   })
   await openSpace(page, spaceName)
   return project
-}
-
-async function boxOf(
-  locator: Locator
-): Promise<NonNullable<Awaited<ReturnType<Locator['boundingBox']>>>> {
-  const box = await locator.boundingBox()
-  if (!box) throw new Error('The element is not on screen')
-  return box
 }
 
 test('closing the window keeps the app running; quit exits', async () => {
@@ -334,7 +327,8 @@ test('board is home: Allow from the board, rail', async () => {
     await composer.fill('use rg')
     await composer.press('Enter')
     await expect(transcript.getByText('reject', { exact: true })).toBeVisible()
-    await expect(transcript.getByText('echo: use rg')).toBeVisible()
+    // The reason is steered into the denied turn, or starts the next one when that turn already ended.
+    await expect(transcript.getByText('use rg', { exact: true })).toBeVisible()
 
     const boardItem = sidebar.getByRole('button', {
       name: t('sidebar.placeNeedsYou', { name: t('sidebar.boardAll') }),

@@ -34,6 +34,7 @@ export function sessionOf(id: string, patch: Partial<Session> = {}): Session {
     pausedUntil: null,
     limitHit: null,
     signInWait: null,
+    failedTurn: null,
     acpSessionId: null,
     hasRunTurn: false,
     promptOrigins: [],

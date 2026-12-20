@@ -30,7 +30,7 @@ it('lists only assigned accounts of the agent, including a single exhausted acco
   const space = state.spaces[0]
   space.identity.claudeAccountIds = ['a']
   state.projects = [
-    { id: 'p', spaceId: space.id, name: 'P', slug: 'p', repoPath: '/p', overrides: {} }
+    { id: 'p', spaceId: space.id, name: 'P', slug: 'p', repoPath: '/p', secrets: [], overrides: {} }
   ]
   state.aiAccounts = [
     { id: 'a', vendor: 'claude', label: 'A', configDir: '/a', email: null, createdAt: '' }
@@ -45,7 +45,15 @@ it('lists only assigned accounts of the agent, including a single exhausted acco
 it('offers default logins for Claude and Codex on a fresh install, but none for Grok', () => {
   const state = defaultState()
   state.projects = [
-    { id: 'p', spaceId: state.spaces[0].id, name: 'P', slug: 'p', repoPath: '/p', overrides: {} }
+    {
+      id: 'p',
+      spaceId: state.spaces[0].id,
+      name: 'P',
+      slug: 'p',
+      repoPath: '/p',
+      secrets: [],
+      overrides: {}
+    }
   ]
   for (const agent of ['claude', 'codex'] as const)
     expect(startAccounts(state, 'p', agent)).toEqual([
@@ -72,6 +80,20 @@ it.each([
   [{ usedPct: 40, resetsAt: null }, 40]
 ] as const)('returns only live usage for %j', (window, expected) => {
   expect(liveUsedPct(window, Date.parse('2026-01-02T00:00:00Z'))).toBe(expected)
+})
+
+it('counts the weekly window of the asked family while it is live', () => {
+  const account = snapshot('a', 10, 20)
+  account.weeklyModels = [
+    { family: 'opus', usedPct: 95, resetsAt: '2026-01-03T00:00:00Z' },
+    { family: 'sonnet', usedPct: 99, resetsAt: '2026-01-01T00:00:00Z' }
+  ]
+  const now = Date.parse('2026-01-02T00:00:00Z')
+  expect(remainingPct(account, now)).toBe(80)
+  expect(remainingPct(account, now, 'opus')).toBe(5)
+  expect(remainingPct(account, now, 'sonnet')).toBe(80)
+  expect(remainingPct(account, now, 'haiku')).toBe(80)
+  expect(remainingPct(account, now, null)).toBe(80)
 })
 
 it.each([

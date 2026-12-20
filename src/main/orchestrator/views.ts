@@ -12,12 +12,18 @@ import {
 import { byId } from '../../shared/by-id'
 import type { MacLimit } from '../../shared/task-limit'
 import { finishedAt, landedAt, whereWords } from '../../shared/orchestrator/landing'
-import { authorWaits, stuckReason, type AuthorWait } from '../../shared/orchestrator/author-waits'
-import { mergesOnItsOwn } from '../../shared/orchestrator/merging'
+import {
+  authorWaits,
+  authorWaitText,
+  stuckReason,
+  type AuthorWait
+} from '../../shared/orchestrator/author-waits'
+import { acceptReason, mergesOnItsOwn } from '../../shared/orchestrator/merging'
+import { mergeQueuePlace, testedTogetherWith } from '../../shared/orchestrator/merge-queue'
 import { MAX_FAILED_ROUNDS } from '../../shared/orchestrator/checking'
 import { followed } from '../../shared/orchestrator/sent-pulls'
 import { heldGoalIds, waitsForSlot } from '../../shared/orchestrator/hold'
-import { mayStart } from '../../shared/orchestrator/queue'
+import { mayStart, unfinishedDependencies } from '../../shared/orchestrator/queue'
 import { shorten } from '../../shared/latest-sentence'
 import { messageTimeLabel } from '../../renderer/src/format'
 import { tEnglish } from '../../renderer/src/strings/t'
@@ -123,8 +129,27 @@ export function findTask(state: OrchestratorState, id: string): OrchestratorTask
   return task
 }
 
+function readyState(state: OrchestratorState, task: OrchestratorTask): string {
+  const reason = acceptReason(state, task)
+  if (reason) return tEnglish('orchestrator.agent.state.ready', { reason: authorWaitText(reason) })
+  const mates = testedTogetherWith(state, task)
+  if (mates !== null)
+    return tEnglish(
+      `orchestrator.agent.state.readyTestedTogether.${mates === 1 ? 'one' : 'many'}`,
+      { count: mates }
+    )
+  const place = mergeQueuePlace(state, task)
+  if (place !== null) return tEnglish('orchestrator.agent.state.readyInQueue', { place })
+  const before = unfinishedDependencies(state, task)
+  return before.length > 0
+    ? tEnglish('orchestrator.agent.state.readyAfter', {
+        titles: new Intl.ListFormat('en').format(before.map(({ title }) => title))
+      })
+    : tEnglish('orchestrator.agent.state.readyOutsideQueue')
+}
+
 // A wait for a reset shows only the time the task carries on.
-export function taskState(task: OrchestratorTask, now: Date): string {
+export function taskState(state: OrchestratorState, task: OrchestratorTask, now: Date): string {
   if (task.step === 'merged') return whereWords(finishedAt(task), tEnglish)
   switch (task.status) {
     case 'waits-until':
@@ -156,7 +181,7 @@ export function taskState(task: OrchestratorTask, now: Date): string {
     }
     case 'idle':
       if (task.step !== 'ready') return tEnglish('orchestrator.agent.state.idle')
-      return tEnglish(`orchestrator.agent.state.${task.untested ? 'readyUntested' : 'ready'}`)
+      return readyState(state, task)
     case 'running':
       return tEnglish(
         `orchestrator.agent.state.${task.step === 'checking' ? 'checking' : 'building'}`
@@ -164,13 +189,18 @@ export function taskState(task: OrchestratorTask, now: Date): string {
   }
 }
 
-export function taskSummary(task: OrchestratorTask, now: Date, builds: Builds): TaskSummary {
+export function taskSummary(
+  state: OrchestratorState,
+  task: OrchestratorTask,
+  now: Date,
+  builds: Builds
+): TaskSummary {
   const { id, title, step, complexity } = task
   return {
     id,
     title,
     step,
-    state: taskState(task, now),
+    state: taskState(state, task, now),
     complexity,
     builder: runLabel(builds(task), tEnglish),
     ...(task.dependsOn.length > 0 ? { after: task.dependsOn } : {}),
@@ -308,7 +338,7 @@ export function goalDetail(
     plan: tEnglish(`orchestrator.agent.plan.${goal.plan.state}`),
     tasks: state.tasks
       .filter(({ goalId }) => goalId === id)
-      .map((task) => taskSummary(task, now, builds)),
+      .map((task) => taskSummary(state, task, now, builds)),
     ...(goal.plan.state === 'proposed'
       ? { proposed: goal.plan.tasks.map((task) => proposedSummary(task, builds)) }
       : {})
@@ -344,7 +374,7 @@ export function explainTask(
     id: task.id,
     title: task.title,
     step: task.step,
-    state: taskState(task, now),
+    state: taskState(state, task, now),
     outcome: task.outcome,
     approach: task.approach,
     risks: task.risks,
@@ -356,7 +386,7 @@ export function explainTask(
       of: siblings.length,
       after: task.dependsOn.map((id) => {
         const before = findTask(state, id)
-        return { id, title: before.title, state: taskState(before, now) }
+        return { id, title: before.title, state: taskState(state, before, now) }
       })
     },
     branch,

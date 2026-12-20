@@ -33,11 +33,12 @@ export interface RestoreFs {
 async function objectEnv(
   worktree: string,
   store: CheckpointStore,
-  env: NodeJS.ProcessEnv
+  env: NodeJS.ProcessEnv,
+  signal?: AbortSignal
 ): Promise<NodeJS.ProcessEnv> {
   const objects = resolve(
     worktree,
-    withoutLineEnd(await git(worktree, ['rev-parse', '--git-path', 'objects'], env))
+    withoutLineEnd(await git(worktree, ['rev-parse', '--git-path', 'objects'], env, signal))
   )
   return {
     ...env,
@@ -89,24 +90,25 @@ export async function snapshot(
   worktree: string,
   store: CheckpointStore,
   previous: Manifest | null,
-  env: NodeJS.ProcessEnv
+  env: NodeJS.ProcessEnv,
+  signal?: AbortSignal
 ): Promise<Manifest> {
   const tagged = (
-    await git(worktree, ['ls-files', '-t', '-z', '-c', '-o', '--exclude-standard'], env)
+    await git(worktree, ['ls-files', '-t', '-z', '-c', '-o', '--exclude-standard'], env, signal)
   ).split('\0')
   if (tagged.some((entry) => entry.startsWith('S '))) throw new Error(t('checkpoint.sparse'))
   if (tagged.some((entry) => entry.startsWith('M '))) throw new Error(t('checkpoint.unmerged'))
   const untracked = tagged.filter((entry) => entry.startsWith('? ')).length
   if (untracked > MAX_CHECKPOINT_UNTRACKED)
     throw new Error(t('checkpoint.untracked', { count: untracked }))
-  const indexed = (await git(worktree, ['ls-files', '-s', '-z'], env)).split('\0')
+  const indexed = (await git(worktree, ['ls-files', '-s', '-z'], env, signal)).split('\0')
   const notCovered = indexed
     .filter((entry) => entry.startsWith('160000 '))
     .map((entry) => entry.slice(entry.indexOf('\t') + 1))
   const excluded = new Set(notCovered)
-  const files = await listWorktreeFiles(worktree, env)
+  const files = await listWorktreeFiles(worktree, env, signal)
   await mkdir(join(store.dir, 'objects'), { recursive: true })
-  const objectsEnv = await objectEnv(worktree, store, env)
+  const objectsEnv = await objectEnv(worktree, store, env, signal)
   const entries: Manifest['entries'] = Object.create(null)
   const staging = await mkdtemp(join(store.dir, '.hash-'))
   const pending: {
@@ -116,6 +118,7 @@ export async function snapshot(
   }[] = []
   try {
     for (const path of files) {
+      signal?.throwIfAborted()
       if (path.endsWith('/')) {
         notCovered.push(path.slice(0, -1))
         continue
@@ -132,12 +135,12 @@ export async function snapshot(
         entries[path] = old
         continue
       }
-      const bytes = await readInWorktree(worktree, path)
+      const bytes = await readInWorktree(worktree, path, signal)
       const checked = await stateInWorktree(worktree, path)
       if (!bytes || !checked || !sameMetadata(state, checked))
         throw new Error(t('checkpoint.changed'))
       const temporary = join(staging, String(pending.length))
-      await writeFile(temporary, bytes, { flag: 'wx', mode: 0o600 })
+      await writeFile(temporary, bytes, { flag: 'wx', mode: 0o600, signal })
       pending.push({ path, state, temporary })
     }
     if (pending.length) {
@@ -147,7 +150,8 @@ export async function snapshot(
             worktree,
             ['hash-object', '-w', '--no-filters', '--stdin-paths'],
             objectsEnv,
-            pending.map((p) => `${quotePath(p.temporary)}\n`).join('')
+            pending.map((p) => `${quotePath(p.temporary)}\n`).join(''),
+            signal
           )
         )
           .toString()
@@ -160,6 +164,15 @@ export async function snapshot(
   } finally {
     await rm(staging, { recursive: true, force: true })
   }
+  signal?.throwIfAborted()
+  return saveManifest(store, entries, notCovered)
+}
+
+export async function saveManifest(
+  store: CheckpointStore,
+  entries: Manifest['entries'],
+  notCovered: string[]
+): Promise<Manifest> {
   const manifest = { id: randomUUID(), entries, notCovered }
   const temporary = join(store.dir, `.${manifest.id}.tmp`)
   try {
@@ -222,6 +235,25 @@ export function planRevert(
     .filter((change) => !sameState(current.get(change.path) ?? null, change.after))
     .map((change) => change.path)
   return conflicts.length ? { conflicts } : { steps: changes }
+}
+
+// The entries of a manifest once the steps put each of their files back to its before state.
+export function applySteps(entries: Manifest['entries'], steps: FileChange[]): Manifest['entries'] {
+  const moved = new Set(steps.map(({ path }) => path))
+  return Object.fromEntries([
+    ...Object.entries(entries).filter(([path]) => !moved.has(path)),
+    ...steps.flatMap(({ path, before }) => (before ? [[path, before] as const] : []))
+  ])
+}
+
+// Steps that put every file back to the target point; a file whose current state is not the one the
+// latest point recorded is a conflict.
+export function planRestoreTo(
+  target: Manifest,
+  latest: Manifest,
+  current: ReadonlyMap<string, FileState | null>
+): { conflicts: string[] } | { steps: FileChange[] } {
+  return planRevert(diffManifests(target, latest), current)
 }
 
 export async function currentStates(

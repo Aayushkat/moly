@@ -3,7 +3,7 @@ import { lstat, mkdir, mkdtemp, rename, rm, rmdir, stat } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { READY_BRANCH } from '../../shared/orchestrator/landing'
-import type { UndoFacts } from '../../shared/orchestrator/merging'
+import { folderRefusal, type UndoFacts } from '../../shared/orchestrator/merging'
 import type { OrchestratorTask, TaskMerge, UndoStep } from '../../shared/orchestrator/state'
 import type { Task } from '../../shared/types'
 import { t, tEnglish } from '../../renderer/src/strings/t'
@@ -18,6 +18,7 @@ import { dayOf } from '../../shared/day'
 import { removeFolder } from '../busy-file'
 import { hasCode } from '../errno'
 import { removeWorktreeFolder } from './project-setup'
+import type { TaskLock } from '../agents/session-manager'
 
 // Git on this Mac only: nothing here fetches, pushes or reads a remote.
 
@@ -49,17 +50,24 @@ export async function readBranchWork(
   revisions: readonly string[],
   env: NodeJS.ProcessEnv
 ): Promise<BranchWork> {
-  const uncommitted = porcelainPaths(
-    await git(
-      task.worktreePath,
-      ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all'],
-      env
-    )
-  )
+  const uncommitted = await uncommittedPaths(task.worktreePath, env)
   return {
     ...(await readBranchAhead(repoPath, task.branch, revisions, env)),
     uncommitted
   }
+}
+
+export async function uncommittedPaths(
+  worktree: string,
+  env: NodeJS.ProcessEnv
+): Promise<string[]> {
+  return porcelainPaths(
+    await git(
+      worktree,
+      ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all'],
+      env
+    )
+  )
 }
 
 // What a task that may need no code change is read against: main, and what its dependencies merged
@@ -128,7 +136,30 @@ export async function mergeIntoFolder(
   report: (message: string) => void,
   setAsideOn?: Date
 ): Promise<FolderMerge> {
-  const inTheWay = await untrackedInTheWay(repoPath, `refs/heads/${branch}`, env)
+  return intoFolder(
+    repoPath,
+    branch,
+    `refs/heads/${branch}`,
+    () => mergeInto(repoPath, branch, target, env),
+    env,
+    report,
+    setAsideOn
+  )
+}
+
+// take: what moves the folder's branch to revision, giving the new tip, or null when it cannot with
+// nothing changed, which is given back as a conflict. branch names the work in messages, a list of
+// branches for a batch.
+async function intoFolder(
+  repoPath: string,
+  branch: string,
+  revision: string,
+  take: () => Promise<string | null>,
+  env: NodeJS.ProcessEnv,
+  report: (message: string) => void,
+  setAsideOn?: Date
+): Promise<FolderMerge> {
+  const inTheWay = await untrackedInTheWay(repoPath, revision, env)
   const differing = await differingFiles(repoPath, inTheWay, env)
   if (differing.length > 0 && !setAsideOn) return { kind: 'in-the-way', differing }
   const equal = inTheWay.filter(({ onDisk }) => !differing.includes(onDisk))
@@ -149,7 +180,7 @@ export async function mergeIntoFolder(
   let commit: string | null
   try {
     for (const { folder, paths } of asides) await moveAll(repoPath, folder, paths)
-    commit = await mergeInto(repoPath, branch, target, env)
+    commit = await take()
   } catch (error) {
     await putBack(repoPath, branch, asides, error)
     throw kept
@@ -477,7 +508,11 @@ export async function undoStoppedMerge(cwd: string, env: NodeJS.ProcessEnv): Pro
   return true
 }
 
-async function gitPathExists(cwd: string, name: string, env: NodeJS.ProcessEnv): Promise<boolean> {
+export async function gitPathExists(
+  cwd: string,
+  name: string,
+  env: NodeJS.ProcessEnv
+): Promise<boolean> {
   const path = (await git(cwd, ['rev-parse', '--git-path', name], env)).trim()
   return existsSync(resolve(cwd, path))
 }
@@ -612,26 +647,143 @@ export interface TipMerge {
   commit: string
 }
 
+export interface TipTask {
+  id: string
+  branch: string
+  tip: string
+}
+
+interface Stacked {
+  commit: string
+  merges: TipMerge[]
+}
+
+type TipStack = Stacked | { conflict: string }
+
 // Merges the tasks' recorded tips onto start in order and gives back the last commit with each
 // task's merge, or the first task whose tip conflicts, with nothing kept.
 export async function mergeTips(
   repoPath: string,
   start: string,
   target: string,
-  tasks: readonly { id: string; branch: string; tip: string }[],
+  tasks: readonly TipTask[],
   env: NodeJS.ProcessEnv
-): Promise<{ commit: string; merges: TipMerge[] } | { conflict: string }> {
+): Promise<TipStack> {
+  return inScratchWorktree(repoPath, start, env, (cwd) => stackTips(cwd, start, target, tasks, env))
+}
+
+// Merges the tasks' tips onto start as mergeTips does, then runs test in the worktree that holds
+// them, which is removed afterwards however test ends, a stop included. The commits stay in the
+// repository for landBatch. On a conflict test does not run.
+export async function stackBatch<T>(
+  repoPath: string,
+  start: string,
+  target: string,
+  tasks: readonly TipTask[],
+  env: NodeJS.ProcessEnv,
+  test: (cwd: string, stack: Stacked) => Promise<T>
+): Promise<{ conflict: string } | (Stacked & { tested: T })> {
   return inScratchWorktree(repoPath, start, env, async (cwd) => {
-    let commit = start
-    const merges: TipMerge[] = []
-    for (const { id, branch, tip } of tasks) {
-      const merged = await mergeInto(cwd, branch, target, env, tip)
-      if (merged === null) return { conflict: id }
-      merges.push({ taskId: id, before: commit, commit: merged })
-      commit = merged
-    }
-    return { commit, merges }
+    const stack = await stackTips(cwd, start, target, tasks, env)
+    if ('conflict' in stack) return stack
+    return { ...stack, tested: await test(cwd, stack) }
   })
+}
+
+async function stackTips(
+  cwd: string,
+  start: string,
+  target: string,
+  tasks: readonly TipTask[],
+  env: NodeJS.ProcessEnv
+): Promise<TipStack> {
+  let commit = start
+  const merges: TipMerge[] = []
+  for (const { id, branch, tip } of tasks) {
+    const merged = await mergeInto(cwd, branch, target, env, tip)
+    if (merged === null) return { conflict: id }
+    merges.push({ taskId: id, before: commit, commit: merged })
+    commit = merged
+  }
+  return { commit, merges }
+}
+
+export type BatchLanding =
+  | { kind: 'landed' }
+  // The target is no longer at its recorded tip, so the batch must be stacked and tested again.
+  | { kind: 'moved' }
+  | { kind: 'in-the-way'; differing: string[] }
+
+// Puts a tested batch on target, moving it from targetTip to commit only while it is still there,
+// so nothing that landed since is lost. targetTip is the target's tip read when the batch was
+// stacked: for main the commit the batch was stacked on; for the ready-to-send branch
+// ReadyStart.tip, '' while there is none, which differs from the stacking base once GitHub took the
+// branch's work. The project folder is held to what a single merge needs: its refusals are thrown
+// with the same messages, and files outside git in the way are handled as mergeIntoFolder handles
+// them, without setting differing ones aside.
+export async function landBatch(
+  repoPath: string,
+  target: string,
+  batch: { targetTip: string; commit: string; branches: readonly string[] },
+  env: NodeJS.ProcessEnv,
+  report: (message: string) => void
+): Promise<BatchLanding> {
+  const { targetTip, commit } = batch
+  const branches = batch.branches.join(', ')
+  const ref = `refs/heads/${target}`
+  // Whether a failed move was refused because the target moved; a failure to read it keeps both.
+  const movedAfter = async (error: unknown): Promise<boolean> => {
+    try {
+      return (await branchTip(repoPath, target, env)) !== targetTip
+    } catch (readError) {
+      throw new AggregateError([error, readError], messageOf(readError), { cause: readError })
+    }
+  }
+  if (target === READY_BRANCH) {
+    try {
+      await moveReady(repoPath, commit, targetTip, env)
+    } catch (error) {
+      if (await movedAfter(error)) return { kind: 'moved' }
+      throw error
+    }
+    return { kind: 'landed' }
+  }
+  const refusal = folderRefusal(await readMain(repoPath, env), target, 'orchestrator.acceptRefused')
+  if (refusal) throw new Error(refusal)
+  // Read before the files in the way, which are found against HEAD.
+  if ((await branchTip(repoPath, target, env)) !== targetTip) return { kind: 'moved' }
+  // The branch moves by compare-and-swap first, then the files follow it; a failure there moves
+  // the branch back.
+  const fastForward = async (): Promise<string | null> => {
+    try {
+      await git(repoPath, ['update-ref', ref, commit, targetTip], env)
+    } catch (error) {
+      if (await movedAfter(error)) return null
+      throw batchFailed(branches, target, error)
+    }
+    try {
+      // read-tree, unlike merge, takes a file whose stat changed but not its content as changed.
+      await git(repoPath, ['update-index', '-q', '--refresh'], env)
+      await git(repoPath, ['read-tree', '-m', '-u', targetTip, commit], env)
+    } catch (error) {
+      await git(repoPath, ['update-ref', ref, targetTip, commit], env).catch((undoError) => {
+        throw new AggregateError([error, undoError], messageOf(undoError), { cause: undoError })
+      })
+      throw batchFailed(branches, target, error)
+    }
+    return commit
+  }
+  const landed = await intoFolder(repoPath, branches, commit, fastForward, env, report)
+  // fastForward gives null only once the target moved.
+  if (landed.kind === 'conflict') return { kind: 'moved' }
+  return landed.kind === 'merged' ? { kind: 'landed' } : landed
+}
+
+function batchFailed(branches: string, target: string, error: unknown): Error {
+  return new Error(
+    t('orchestrator.batchFailed', { branches, target, reason: gitFailureReason(error) }),
+    { cause: error }
+  )
 }
 
 // After GitHub merged a pull request, the ready-to-send branch is made again from GitHub's main
@@ -640,7 +792,7 @@ export async function mergeTips(
 export async function rebuildReady(
   repoPath: string,
   github: string,
-  tasks: readonly { id: string; branch: string; tip: string }[],
+  tasks: readonly TipTask[],
   env: NodeJS.ProcessEnv
 ): Promise<{ merges: TipMerge[] } | { conflict: string }> {
   const tip = await branchTip(repoPath, READY_BRANCH, env)
@@ -829,4 +981,19 @@ export async function discardWorktreeAndBranch(
   const tip = await branchTip(repoPath, task.branch, env)
   if (tip) await git(repoPath, ['update-ref', '-d', `refs/heads/${task.branch}`, tip], env)
   await dropBranchConfig(repoPath, task.branch, env)
+}
+
+// A finished task loses its worktree, branch and sessions; a failure is said in failed's words.
+export async function removeTask(
+  lock: Pick<TaskLock, 'stopAdapters' | 'forget'>,
+  o: { repoPath: string; molyTask: Task; tip: string; env: NodeJS.ProcessEnv },
+  failed: (message: string) => string
+): Promise<void> {
+  try {
+    await lock.stopAdapters()
+    await removeWorktreeAndBranch(o.repoPath, o.molyTask, o.tip, o.env)
+    await lock.forget()
+  } catch (error) {
+    throw new Error(failed(messageOf(error)), { cause: error })
+  }
 }

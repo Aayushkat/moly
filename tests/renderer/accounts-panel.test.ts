@@ -4,12 +4,12 @@ import { act, createElement } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defaultState } from '../../src/main/store'
 import { clockTime, resetTime } from '../../src/renderer/src/format'
-import { t } from '../../src/renderer/src/strings/t'
+import { plural, t } from '../../src/renderer/src/strings/t'
 import { AccountUsageCard } from '../../src/renderer/src/components/AccountUsageCard'
 import { AccountsPanel } from '../../src/renderer/src/components/AccountsPanel'
 import { apply, startAccountLogin, useMoly } from '../../src/renderer/src/store'
-import { render, button, click, change, get, mockMoly } from '../fixtures/dom'
-import type { AccountKind, LimitSnapshot, LoginPrompt } from '../../src/shared/types'
+import { render, button, click, change, flush, get, mockMoly } from '../fixtures/dom'
+import type { AccountKind, LimitSnapshot, LoginPrompt, MolyApi } from '../../src/shared/types'
 
 afterEach(() => vi.useRealTimers())
 
@@ -645,6 +645,64 @@ it('shows an account row its limits, when usage was read, and the box above the 
   expect(container.textContent).toContain('Usage is read every 15 min')
   expect(container.textContent).toContain('Sign-in is checked every 15 min')
   expect(container.textContent).not.toMatch(/\bwindow\b/i)
+})
+
+it('shows the 14-day chart under the limit rows and reads it again only for a new reading', async () => {
+  const nowS = Date.parse('2026-11-14T10:00:00Z') / 1000
+  const readLimitHistory = vi.fn(async () => ({
+    fiveHour: [[nowS - 3600, 34, null]],
+    weekly: [[nowS - 86_400, 61, null]]
+  }))
+  mockMoly({ readLimitHistory })
+  const { container } = meteredPanel({})
+  await flush()
+  const row = get(container, 'li[data-account-id="a"]')
+  const chart = row.querySelector('svg[role="img"]')
+  expect(chart?.getAttribute('aria-label')).toBe(
+    plural('limits.history.summary', 14, { account: 'Work', lines: '5h 34%, Week 61%' })
+  )
+  expect(chart && row.querySelector('[role="meter"]')?.compareDocumentPosition(chart)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING
+  )
+  expect(readLimitHistory).toHaveBeenCalledWith('a')
+  await act(async () => useMoly.setState({ accountLoginAccountId: null }))
+  expect(readLimitHistory).toHaveBeenCalledTimes(1)
+  await act(async () =>
+    useMoly.setState((store) => ({
+      limits: store.limits.map((snapshot) => ({ ...snapshot, fetchedAt: '2026-11-14T10:05:00Z' }))
+    }))
+  )
+  expect(readLimitHistory).toHaveBeenCalledTimes(2)
+})
+
+it('gives Claude and Codex accounts the chart and Grok none', async () => {
+  const readLimitHistory = vi.fn<MolyApi['readLimitHistory']>(async () => ({}))
+  mockMoly({ readLimitHistory })
+  const state = defaultState()
+  state.aiAccounts = (['claude', 'codex', 'grok'] as const).map((vendor) => ({
+    id: vendor,
+    vendor,
+    label: vendor,
+    email: null,
+    configDir: `/${vendor}`,
+    createdAt: ''
+  }))
+  const { container } = render(createElement(AccountsPanel, { state }))
+  await flush()
+  const empty = plural('limits.history.empty', 14)
+  expect(get(container, 'li[data-account-id="claude"]').textContent).toContain(empty)
+  expect(get(container, 'li[data-account-id="codex"]').textContent).toContain(empty)
+  expect(get(container, 'li[data-account-id="grok"]').textContent).not.toContain(empty)
+  expect(readLimitHistory.mock.calls.map(([id]) => id).sort()).toEqual(['claude', 'codex'])
+})
+
+it('says when the 14-day history cannot be read', async () => {
+  mockMoly({ readLimitHistory: vi.fn(async () => Promise.reject(new Error('disk gone'))) })
+  const { container } = meteredPanel({})
+  await flush()
+  expect(get(container, 'li[data-account-id="a"]').textContent).toContain(
+    t('limits.history.readFailed', { message: 'disk gone' })
+  )
 })
 
 it('says why a read failed and Retry reads at once', async () => {

@@ -11,7 +11,8 @@ import type {
   SkillSource,
   SkillTarget
 } from '../../shared/types'
-import { MAX_TOOL_WAIT_SEC, type MolylabContext, type MolylabMcp } from '../comms/molylab-mcp'
+import type { MolylabContext, MolylabMcp } from '../comms/molylab-mcp'
+import { awaitAuthor, type Waiting } from '../comms/author-wait'
 import { messageOf } from '../../shared/errors'
 import {
   skillAccessAllows,
@@ -241,10 +242,7 @@ export class SkillAgentTools {
     this.deps.emit({ type: 'skill-requests', requests: this.pending() })
   }
 
-  async request(
-    ctx: MolylabContext,
-    input: Input
-  ): Promise<Result | { status: 'waiting'; message: string }> {
+  async request(ctx: MolylabContext, input: Input): Promise<Result | Waiting> {
     this.access(true)
     const initial = this.target(ctx, input)
     if (input.git) parseSkillGitUrl(input.git)
@@ -270,46 +268,24 @@ export class SkillAgentTools {
     }
     pending.abort.signal.addEventListener('abort', () => decision.resolve(false), { once: true })
     this.requests.set(id, pending)
-    const expiry = setTimeout(() => pending.abort.abort(), SKILL_REQUEST_TTL_MS)
-    expiry.unref()
-    let returnedWaiting = false
-    const cap = MAX_TOOL_WAIT_SEC[initial.session.agent] * 1000
-    const waiting = Promise.withResolvers<{ status: 'waiting'; message: string }>()
-    const timer =
-      cap < SKILL_REQUEST_TTL_MS
-        ? setTimeout(() => {
-            returnedWaiting = true
-            waiting.resolve({ status: 'waiting', message: tEnglish('skillTools.waiting') })
-          }, cap)
-        : undefined
-    timer?.unref()
-    const outcome = this.runRequest(pending)
-      .then(async (result) => {
-        clearTimeout(timer)
-        if (returnedWaiting) {
-          try {
-            await this.deps.deliver(
-              ctx.callerSessionId,
-              tEnglish('skillTools.answer', {
-                name: input.name,
-                message: result.message ?? tEnglish('skillTools.denied')
-              })
-            )
-          } catch (error) {
-            console.error(error)
-          }
-        }
-        return result
-      })
-      .finally(() => {
-        clearTimeout(expiry)
-        clearTimeout(timer)
+    return awaitAuthor({
+      agent: initial.session.agent,
+      ttlMs: SKILL_REQUEST_TTL_MS,
+      abort: pending.abort,
+      waitingMessage: tEnglish('skillTools.waiting'),
+      run: () => this.runRequest(pending),
+      lateAnswer: (result) =>
+        tEnglish('skillTools.answer', {
+          name: input.name,
+          message: result.message ?? tEnglish('skillTools.denied')
+        }),
+      deliver: (text) => this.deps.deliver(ctx.callerSessionId, text),
+      settled: () => {
         this.requests.delete(id)
         this.changed()
         finished.resolve()
-      })
-    if (!timer) return outcome
-    return Promise.race([outcome, waiting.promise])
+      }
+    })
   }
 
   private async preparePreview(

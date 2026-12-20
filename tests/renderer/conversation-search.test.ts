@@ -6,6 +6,7 @@ import { CommandPalette } from '../../src/renderer/src/components/CommandPalette
 import { useMoly } from '../../src/renderer/src/store'
 import { defaultState } from '../../src/main/store'
 import type { AppState, ConversationResult } from '../../src/shared/types'
+import { t } from '../../src/renderer/src/strings/t'
 import { sessionOf, taskOf } from '../fixtures/session'
 import { change, mockMoly, render, stubScrollIntoView } from '../fixtures/dom'
 
@@ -27,6 +28,7 @@ function setup(
       name: 'Repo',
       slug: 'repo',
       repoPath: '/repo',
+      secrets: [],
       overrides: {}
     }
   ]
@@ -125,10 +127,11 @@ it('builds conversation rows with shared session labels and excludes missing or 
   const rows = conversationRows(state, matches)
   expect(rows[0]?.label).toBe(paletteSessionLabel(state, session))
   expect(rows[0]?.label).toContain('Archived')
+  expect(rows[0]?.heading).toBe(`${t('palette.untitled')} · Claude · Deploy`)
   expect(rows[0]?.session).toBe(session)
   session.name = 'Named session'
   expect(conversationRows(state, matches)[0]?.label).toBe(
-    `Named session · ${paletteSessionLabel(state, session)}`
+    `Named session · Claude · Deploy · ${t('palette.archived')}`
   )
   session.supersededBy = 'replacement'
   expect(conversationRows(state, matches)).toEqual([])

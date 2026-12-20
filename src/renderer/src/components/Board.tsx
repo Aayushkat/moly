@@ -7,6 +7,7 @@ import { BoardIdle } from './BoardIdle'
 import { BoardNow } from './BoardNow'
 import { BoardStorage } from './BoardStorage'
 import { CliUpdateBanner } from './CliUpdateBanner'
+import { PickBar } from './PickBar'
 
 export function Board({ state }: { state: AppState }): React.JSX.Element {
   const view = useMoly((store) => store.boardView)
@@ -39,6 +40,7 @@ export function Board({ state }: { state: AppState }): React.JSX.Element {
           />
         )}
       </div>
+      {view.page === 'now' && <PickBar state={state} content={content} />}
     </div>
   )
 }

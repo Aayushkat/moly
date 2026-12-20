@@ -31,6 +31,7 @@ import { TASK_PLAN } from '../fixtures/orchestrator'
 
 const now = new Date(2026, 10, 16, 10, 0)
 const at = now.toISOString()
+const board = newOrchestrator('p', [])
 const twoPm = new Date(2026, 10, 16, 14, 0).toISOString()
 const ticket = { provider: 'linear' as const, id: 'ENG-7', title: 'Dark theme', url: 'u' }
 const asPlanned: Builds = (task) => task.builder
@@ -90,12 +91,12 @@ describe('taskState', () => {
       task({ step: 'checking', status: 'put-aside', putAside: 'author' }),
       task({ step: 'planning', status: 'put-aside', putAside: 'merge-undone' }),
       task({ step: 'building', status: 'idle' })
-    ].map((one) => taskState(one, now))
+    ].map((one) => taskState(board, one, now))
     expect(states).toEqual([
       'queued',
       'building',
       'checking',
-      "ready for the author's Accept",
+      "ready for the author's Accept: merge on its own is off",
       'added to the project',
       'done · no code change needed',
       'stuck',
@@ -107,9 +108,57 @@ describe('taskState', () => {
     ])
   })
 
+  it('tells a ready task in the merge queue from one waiting for the author', () => {
+    const ready = { step: 'ready', status: 'idle', molyTaskId: 'wt' } as const
+    const first = task({ id: 'a', ...ready, readyAt: '2026-11-16T09:00:00Z' })
+    const second = task({ id: 'b', ...ready, readyAt: '2026-11-16T09:30:00Z' })
+    const untested = task({ id: 'c', ...ready, untested: true })
+    const merging = {
+      ...board,
+      settings: { ...board.settings, mergeOnItsOwn: true },
+      tasks: [second, first, untested]
+    }
+    expect(taskState(merging, first, now)).toBe('ready, in merge queue (#1)')
+    expect(taskState(merging, second, now)).toBe('ready, in merge queue (#2)')
+    expect(taskState(merging, untested, now)).toBe(
+      "ready for the author's Accept: no tests checked it"
+    )
+    const base = task({ id: 'x', title: 'Store notes', step: 'building', status: 'running' })
+    const blocked = task({ id: 'd', ...ready, dependsOn: ['x'] })
+    expect(taskState({ ...merging, tasks: [base, blocked] }, blocked, now)).toBe(
+      'ready, waits for Store notes to merge first'
+    )
+    const noWorktree = task({ id: 'e', step: 'ready', status: 'idle', molyTaskId: null })
+    expect(taskState({ ...merging, tasks: [noWorktree] }, noWorktree, now)).toBe(
+      'ready, not in the merge queue yet'
+    )
+  })
+
+  it('says a task under test in a merge batch is tested with the others, and a waiting half is not', () => {
+    const ready = { step: 'ready', status: 'idle', molyTaskId: 'wt' } as const
+    const [a, b, c] = ['a', 'b', 'c'].map((id) => task({ id, ...ready }))
+    const merging = {
+      ...board,
+      settings: { ...board.settings, mergeOnItsOwn: true },
+      tasks: [a, b, c],
+      mergeBatch: { taskIds: ['a', 'b'], target: 'main', base: 'x', pending: [['c']] }
+    }
+    expect(taskState(merging, a, now)).toBe(
+      'ready, in merge queue, tested together with 1 other task'
+    )
+    expect(taskState(merging, c, now)).toBe('ready, in merge queue (#3)')
+    const three = {
+      ...merging,
+      mergeBatch: { ...merging.mergeBatch, taskIds: ['a', 'b', 'c'], pending: [] }
+    }
+    expect(taskState(three, c, now)).toBe(
+      'ready, in merge queue, tested together with 2 other tasks'
+    )
+  })
+
   it('names the day of a wait that ends on another day', () => {
     const later = new Date(2026, 10, 18, 9, 30).toISOString()
-    expect(taskState(task({ status: 'waits-until', waitsUntil: later }), now)).toBe(
+    expect(taskState(board, task({ status: 'waits-until', waitsUntil: later }), now)).toBe(
       'waits, continues at Nov 18, 09:30'
     )
   })
@@ -731,12 +780,14 @@ describe('the author commands', () => {
     ['waits', { step: 'building', status: 'waits-until', waitsUntil: twoPm }],
     ['put-aside', { step: 'building', status: 'put-aside' }]
   ]
-  const allowed = (refusal: (one: OrchestratorTask, at: Date) => string | null): string[] =>
-    states.filter(([, patch]) => refusal(task(patch), now) === null).map(([name]) => name)
+  const allowed = (
+    refusal: (one: OrchestratorTask, at: Date, state: OrchestratorState) => string | null
+  ): string[] =>
+    states.filter(([, patch]) => refusal(task(patch), now, board) === null).map(([name]) => name)
 
   it('resume only a task put aside', () => {
     expect(allowed(resumeRefusal)).toEqual(['put-aside'])
-    expect(resumeRefusal(task({}), now)).toBe(
+    expect(resumeRefusal(task({}), now, board)).toBe(
       t('orchestrator.agent.refused.resume', { title: 'Add hello', state: 'queued' })
     )
   })
@@ -751,7 +802,7 @@ describe('the author commands', () => {
       'needs-you',
       'waits'
     ])
-    expect(putAsideRefusal(task({ step: 'merged', status: 'idle' }), now)).toBe(
+    expect(putAsideRefusal(task({ step: 'merged', status: 'idle' }), now, board)).toBe(
       t('orchestrator.agent.refused.putAside', {
         title: 'Add hello',
         state: 'added to the project'

@@ -180,6 +180,13 @@ vi.mock('../../src/main/selfcheck/service', () => ({
     cancel = h.cancel
   }
 }))
+// The real updater would look up and run the machine's own Claude Code and Codex.
+vi.mock('../../src/main/agents/cli-updater', () => ({
+  CliUpdater: class {
+    start = vi.fn(async () => {})
+    dispose = vi.fn(async () => {})
+  }
+}))
 vi.mock('../../src/main/comms/loopback-server', () => ({
   LoopbackServer: class {
     start = vi.fn(async () => ({ port: 12345 }))

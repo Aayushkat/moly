@@ -48,6 +48,7 @@ function check(signal?: AbortSignal): Promise<CheckOutcome> {
   return item.run({
     tmpRoot: root,
     pathValue: pathOf(FIXTURE_BIN, process.env.PATH ?? ''),
+    nodeRunner: process.execPath,
     state: defaultState,
     signal
   })

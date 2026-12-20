@@ -6,6 +6,7 @@ export const ENTITLEMENTS = 'build/entitlements.mac.plist'
 // entitlements; the helper processes get only the JIT.
 export const HELPER_ENTITLEMENTS = 'build/entitlements.mac.inherit.plist'
 export const NOTARY_PROFILE_VAR = 'MOLY_NOTARY_PROFILE'
+export const NOTARY_KEY_VARS = ['MOLY_NOTARY_KEY', 'MOLY_NOTARY_KEY_ID', 'MOLY_NOTARY_ISSUER']
 
 const DEVELOPER_ID = 'Developer ID Application:'
 const REDACTED = '[signing identity]'
@@ -116,16 +117,33 @@ export function sameSigner(built, installed) {
 }
 
 /**
+ * How notarytool signs in: a keychain profile on a Mac that stored one, or an App Store Connect
+ * API key (the .p8 file's path, its key ID and the issuer ID) where none can be stored ahead, as on
+ * a CI runner.
  * @param {Record<string, string | undefined>} env
- * @returns {string}
+ * @returns {{ args: string[]; source: string }}
  */
-export function notaryProfile(env) {
+export function notaryAuth(env) {
   const profile = env[NOTARY_PROFILE_VAR]?.trim()
-  if (!profile)
+  if (profile)
+    return {
+      args: ['--keychain-profile', profile],
+      source: `the keychain profile named in ${NOTARY_PROFILE_VAR}`
+    }
+  const [key = '', keyId = '', issuer = ''] = NOTARY_KEY_VARS.map((name) => env[name]?.trim() ?? '')
+  const missing = NOTARY_KEY_VARS.filter((name) => !env[name]?.trim())
+  if (missing.length === 0)
+    return {
+      args: ['--key', key, '--key-id', keyId, '--issuer', issuer],
+      source: `the App Store Connect API key in ${NOTARY_KEY_VARS.join(', ')}`
+    }
+  if (missing.length < NOTARY_KEY_VARS.length)
     throw new Error(
-      `${NOTARY_PROFILE_VAR} is not set. Set it to the name of a notarytool keychain profile; create one with \`xcrun notarytool store-credentials <profile-name>\`.`
+      `${missing.join(', ')} not set. An App Store Connect API key needs all of ${NOTARY_KEY_VARS.join(', ')}.`
     )
-  return profile
+  throw new Error(
+    `${NOTARY_PROFILE_VAR} is not set. Set it to the name of a notarytool keychain profile; create one with \`xcrun notarytool store-credentials <profile-name>\`. Or set ${NOTARY_KEY_VARS.join(', ')} to an App Store Connect API key.`
+  )
 }
 
 /**

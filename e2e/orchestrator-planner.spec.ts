@@ -18,6 +18,7 @@ async function seedProject(dir: string): Promise<void> {
     name: 'notes-app',
     slug: 'notes-app',
     repoPath: realpathSync(join(dir, 'notes-app')),
+    secrets: [],
     overrides: {}
   })
   await mkdir(join(dir, 'user-data'), { recursive: true })

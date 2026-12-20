@@ -112,6 +112,7 @@ describe('PreviewManager', () => {
         name: id,
         slug: id,
         repoPath: '/repo',
+        secrets: [],
         overrides: {}
       }))
       s.tasks = [

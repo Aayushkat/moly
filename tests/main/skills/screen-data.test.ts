@@ -41,6 +41,7 @@ it('reads library metadata and fresh placement states, with All spaces, own, sha
   state.spaces.push(own)
   state.projects.push({
     slug: 'project',
+    secrets: [],
     overrides: {},
     id: 'project',
     name: 'Project',
@@ -251,6 +252,7 @@ it('shows a known copy as outdated while its project folder is missing', async (
     name: 'Missing',
     repoPath,
     spaceId: state.spaces[0].id,
+    secrets: [],
     overrides: {}
   })
   await recordSkillPlacement(library, 'alpha', join(repoPath, '.claude/skills'), true)

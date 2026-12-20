@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { resolveIdentity } from '../../../../shared/overrides'
-import type { SpaceLookValue } from '../../../../shared/space-look'
+import { SPACE_NAME_MAX_CHARS, type SpaceLookValue } from '../../../../shared/space-look'
 import type { AppState, Space } from '../../../../shared/types'
 import { settingsTitle } from '../../settings-scope'
 import { run } from '../../store'
@@ -33,7 +33,7 @@ function SpaceNameAndLook({ space }: { space: Space }): React.JSX.Element {
           className="input w-56"
           aria-label={t('space.name')}
           value={draft.name}
-          maxLength={40}
+          maxLength={SPACE_NAME_MAX_CHARS}
           onChange={(event) => setDraft({ ...draft, name: event.target.value })}
           onBlur={saveName}
           onKeyDown={(event) => {

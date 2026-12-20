@@ -226,7 +226,7 @@ export class OrchestratorTools {
           const projectId = this.caller(ctx)
           await change(projectId, task, this.authorTurns.has(ctx.callerSessionId))
           const state = this.d.orchestrators.get(projectId)
-          return taskSummary(findTask(state, task), this.now(), this.builds(projectId))
+          return taskSummary(state, findTask(state, task), this.now(), this.builds(projectId))
         },
         describe(key),
         writes
@@ -313,7 +313,7 @@ export class OrchestratorTools {
             })
           )
         const state = this.d.orchestrators.get(projectId)
-        return taskSummary(findTask(state, task), this.now(), this.builds(projectId))
+        return taskSummary(state, findTask(state, task), this.now(), this.builds(projectId))
       },
       describe('accept'),
       writes

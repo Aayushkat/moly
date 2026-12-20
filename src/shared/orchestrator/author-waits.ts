@@ -1,10 +1,14 @@
 import { tEnglish } from '../../renderer/src/strings/t'
 import { shorten } from '../latest-sentence'
 import { mergeStuckReason } from './merge-queue'
-import { acceptReason } from './merging'
+import { acceptReason, type AcceptReason } from './merging'
 import type { OrchestratorState, OrchestratorTask } from './state'
 
 const WAIT_TEXT_MAX = 300
+
+export function authorWaitText(reason: AcceptReason): string {
+  return tEnglish(`orchestrator.agent.authorWaits.${reason}`)
+}
 
 export type AuthorWait =
   | { task: string; question: string }
@@ -34,8 +38,7 @@ export function authorWaits(state: OrchestratorState): AuthorWait[] {
       })
     } else if (task.status === 'idle') {
       const reason = acceptReason(state, task)
-      if (reason)
-        waits.push({ task: task.id, accept: tEnglish(`orchestrator.agent.authorWaits.${reason}`) })
+      if (reason) waits.push({ task: task.id, accept: authorWaitText(reason) })
     }
   }
   return waits

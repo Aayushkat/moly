@@ -15,6 +15,11 @@ export function mergeable(task: OrchestratorTask): boolean {
   return task.step === 'ready' && task.status === 'idle' && task.molyTaskId !== null
 }
 
+// Took in its target at the head of the merge queue and has not passed or failed its tests since.
+export function retestsForMerge(task: OrchestratorTask): boolean {
+  return task.check?.mergeRetest !== undefined
+}
+
 // Ready and found with nothing to merge, so it waits for the author to close it as done or send it
 // back; a task put aside or at work again does not.
 export function awaitsNoChangeDecision(
@@ -62,21 +67,27 @@ export function mergesOnItsOwn(settings: OrchestratorSettings): boolean {
   return settings.autopilot === 'full' && settings.mergeOnItsOwn
 }
 
-// Accept and Undo this merge both need the project folder clean and on the branch the merge is in.
+export type FolderProblem = 'mainDirty' | 'detached' | 'notOnTarget'
+
+// A merge into the project folder and its Undo need it clean and on the branch the merge is in.
+export function folderProblem(
+  folder: { current: string | null; mainDirty: boolean },
+  target: string
+): FolderProblem | null {
+  if (folder.mainDirty) return 'mainDirty'
+  if (folder.current === null) return 'detached'
+  if (folder.current !== target) return 'notOnTarget'
+  return null
+}
+
 export function folderRefusal(
   folder: { current: string | null; mainDirty: boolean },
   target: string,
-  refused:
-    | 'orchestrator.acceptRefused'
-    | 'orchestrator.undo.refused'
-    | 'localMerge.refused'
-    | 'localMerge.undo.refused'
+  refused: 'orchestrator.acceptRefused' | 'orchestrator.undo.refused' | 'localMerge.undo.refused'
 ): string | null {
-  if (folder.mainDirty) return t(`${refused}.mainDirty`)
-  if (folder.current === null) return t(`${refused}.detached`, { target })
-  if (folder.current !== target)
-    return t(`${refused}.notOnTarget`, { current: folder.current, target })
-  return null
+  const problem = folderProblem(folder, target)
+  if (problem === null) return null
+  return t(`${refused}.${problem}`, { current: folder.current ?? '', target })
 }
 
 // What a ready task with nothing to merge does: finish as done, or wait for the author to decide.

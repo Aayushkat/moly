@@ -50,7 +50,8 @@ test('a finished session in a project without a remote merges into the local fol
 
     await writeFile(join(repo, 'README.md'), 'edited by hand\n')
     await bar.getByRole('button', { name: t('localMerge.bar.merge') }).click()
-    await expect(bar.getByText(t('localMerge.bar.unsaved'))).toBeVisible(TURN)
+    await expect(bar.getByText(plural('localMerge.bar.waits.unsaved', 1))).toBeVisible(TURN)
+    await bar.getByRole('button', { name: t('localMerge.bar.showFiles') }).click()
     await expect(bar.getByRole('list', { name: t('localMerge.bar.files') })).toHaveText('README.md')
     await expect(bar.getByRole('button', { name: t('localMerge.bar.tryAgain') })).toBeVisible()
     expect(await log()).toBe('Initial fixture')

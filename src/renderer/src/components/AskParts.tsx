@@ -1,12 +1,13 @@
 import { ArrowRight, CornerDownLeft } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import type { AgentKind } from '../../../shared/types'
-import type { SpaceTagData } from '../board-model'
+import { pickReason, type BulkRefusal, type SpaceTagData } from '../board-model'
 import { ageLabel } from '../format'
 import { setReplyDraft } from '../board-answers'
 import { select, useMoly } from '../store'
 import { t } from '../strings/t'
 import { AgentLogo } from './AgentLogo'
+import { PickBox } from './PickBox'
 import { SpaceTag } from './SpaceTag'
 import { StatusGlyph } from './StatusGlyph'
 
@@ -18,11 +19,19 @@ export interface AskWho {
   space: SpaceTagData | null
   since: string
   helper: string | null
+  refusal: BulkRefusal | null
 }
 
 export function AskHead({ who, now }: { who: AskWho; now: Date }): React.JSX.Element {
+  const place = [who.worktree, pickReason(who.refusal)].filter(Boolean).join(' · ')
   return (
     <div className="flex min-w-0 items-center gap-2">
+      <PickBox
+        sessionId={who.sessionId}
+        name={who.name}
+        worktree={who.worktree}
+        refusal={who.refusal}
+      />
       <StatusGlyph state="waiting" />
       <AgentLogo agent={who.agent} />
       <b className="max-w-[40%] shrink-0 truncate font-medium">{who.name}</b>
@@ -31,8 +40,8 @@ export function AskHead({ who, now }: { who: AskWho; now: Date }): React.JSX.Ele
       )}
       <span className="flex min-w-0 items-center gap-1.5 text-muted">
         {who.space && <SpaceTag always space={who.space} />}
-        <span className="truncate" title={who.worktree}>
-          {who.worktree}
+        <span className="truncate" title={place}>
+          {place}
         </span>
       </span>
       <span className="num ml-auto shrink-0 text-[11px] text-muted">
@@ -66,11 +75,11 @@ export function AskPlace({
 }
 
 export function AskBody({ children }: { children: ReactNode }): React.JSX.Element {
-  return <div className="mt-2 mb-2.5 ml-[22px] min-w-0">{children}</div>
+  return <div className="mt-2 mb-2.5 ml-(--ask-indent) min-w-0">{children}</div>
 }
 
 export function AskActions({ children }: { children: ReactNode }): React.JSX.Element {
-  return <div className="ml-[22px] flex flex-wrap items-center gap-1.5">{children}</div>
+  return <div className="ml-(--ask-indent) flex flex-wrap items-center gap-1.5">{children}</div>
 }
 
 export function OpenChat({ sessionId }: { sessionId: string }): React.JSX.Element {
@@ -94,7 +103,7 @@ export function AskError({
   const actionError = useMoly((store) => store.actionErrors[sessionId])
   if (!replyError && !actionError) return null
   return (
-    <p className="mt-2 ml-[22px] text-xs text-st-error">
+    <p className="mt-2 ml-(--ask-indent) text-xs text-st-error">
       {replyError ? `${t('needsYou.sendFailed')} ${replyError}` : actionError}
     </p>
   )

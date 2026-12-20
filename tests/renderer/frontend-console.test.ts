@@ -2,16 +2,17 @@
 import { act, createElement } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { defaultState } from '../../src/main/store'
-import type { FrontendTurn } from '../../src/shared/frontend-mode'
+import type { AgentTurn } from '../../src/shared/checkpoint'
 import { Replies } from '../../src/renderer/src/components/frontend/Replies'
 import { apply, useMoly } from '../../src/renderer/src/store'
 import { button, click, mockMoly, render } from '../fixtures/dom'
 import { sessionOf, taskOf } from '../fixtures/session'
 
-const turn: FrontendTurn = {
+const turn: AgentTurn = {
   id: 'turn',
   taskId: 'task',
   sessionId: 'front',
+  frontend: true,
   startedAt: '',
   endedAt: null,
   before: 'before',
@@ -20,10 +21,13 @@ const turn: FrontendTurn = {
   tooMany: null,
   notCovered: [],
   overlap: [],
+  alongside: [],
   reply: '',
   stopReason: null,
   error: null,
-  revertedAt: null
+  revertedAt: null,
+  revertedTo: null,
+  restore: null
 }
 
 const sessions = [sessionOf('front', { taskId: 'task' })]
@@ -34,7 +38,7 @@ afterEach(() => act(() => useMoly.setState({ state: null, frontendConsole: {} })
 it('keeps errors received before the reply attached to that reply and sends only on click', async () => {
   const sendConsoleErrors = vi.fn(async () => ({}))
   mockMoly({ sendConsoleErrors })
-  useMoly.setState({ state: { ...defaultState(), sessions, tasks, frontendTurns: [turn] } })
+  useMoly.setState({ state: { ...defaultState(), sessions, tasks, agentTurns: [turn] } })
   apply({
     type: 'frontend-console',
     window: { sessionId: 'front', operation: { kind: 'batch', turnId: 'turn' }, errors: ['during'] }
@@ -47,7 +51,7 @@ it('keeps errors received before the reply attached to that reply and sends only
       ...defaultState(),
       tasks,
       sessions,
-      frontendTurns: [{ ...turn, endedAt: 'done', reply: 'Edited.' }]
+      agentTurns: [{ ...turn, endedAt: 'done', reply: 'Edited.' }]
     }
   })
   const done = render(createElement(Replies, { sessionId: 'front' }))

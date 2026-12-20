@@ -348,17 +348,15 @@ export function nothingToMerge(
 }
 
 // Only a merge into main needs the project folder clean and on the target; the ready-to-send branch
-// and a pull request leave it alone. refused: the copy, the orchestrator's Accept or a session's bar.
-export function acceptRefusal(
-  f: AcceptFacts,
-  landing: Landing,
-  refused: 'orchestrator.acceptRefused' | 'localMerge.refused' = 'orchestrator.acceptRefused'
-): string | null {
-  const folder = landing === 'main' ? folderRefusal(f, f.target, refused) : null
+// and a pull request leave it alone.
+export function acceptRefusal(f: AcceptFacts, landing: Landing): string | null {
+  const folder =
+    landing === 'main' ? folderRefusal(f, f.target, 'orchestrator.acceptRefused') : null
   if (folder) return folder
   if (f.uncommitted.length > 0)
-    return t(`${refused}.worktreeDirty`, { paths: pathList(f.uncommitted) })
-  if (f.ahead === 0) return t(`${refused}.nothingToMerge`, { branch: f.branch, target: f.target })
+    return t('orchestrator.acceptRefused.worktreeDirty', { paths: pathList(f.uncommitted) })
+  if (f.ahead === 0)
+    return t('orchestrator.acceptRefused.nothingToMerge', { branch: f.branch, target: f.target })
   return null
 }
 

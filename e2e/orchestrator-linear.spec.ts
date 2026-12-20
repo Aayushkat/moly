@@ -116,6 +116,7 @@ function launchWithLinear(fake: FakeLinear): Promise<Launched> {
       name: 'notes-app',
       slug: 'notes-app',
       repoPath: realpathSync(join(dir, 'notes-app')),
+      secrets: [],
       overrides: {}
     })
     await mkdir(join(dir, 'user-data'), { recursive: true })

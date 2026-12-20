@@ -25,6 +25,7 @@ let events: MolyEvent[]
 const managers: SessionManager[] = []
 function makeManager(): SessionManager {
   const result = new SessionManager({
+    nodeRunner: process.execPath,
     agentLogs: { target: async () => null, remove: async () => {} },
     images: new PromptImageStash(join(root, 'prompt-images')),
     isOnline: () => true,
@@ -73,6 +74,7 @@ beforeEach(async () => {
       name: 'Repo',
       slug: 'repo',
       repoPath: root,
+      secrets: [],
       overrides: {}
     })
     d.tasks.push(taskOf('task', { worktreePath: root }))

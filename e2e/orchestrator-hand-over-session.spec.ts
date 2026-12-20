@@ -30,6 +30,7 @@ async function seedProject(dir: string): Promise<void> {
     repoPath: realpathSync(join(dir, 'notes-app')),
     // The default would merge the commit into the project folder at the turn end, leaving the
     // orchestrator nothing to merge.
+    secrets: [],
     overrides: { localMerge: 'ask' }
   })
   await mkdir(join(dir, 'user-data'), { recursive: true })

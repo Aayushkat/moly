@@ -90,6 +90,8 @@ export function builderIsAlive(
     session.status === 'running' ||
     session.status === 'queued' ||
     (session.status !== 'error' &&
-      state.pendingPrompts.some((prompt) => prompt.sessionId === session.id))
+      state.pendingPrompts.some(
+        (prompt) => prompt.sessionId === session.id && prompt.status !== 'failed'
+      ))
   )
 }

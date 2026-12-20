@@ -75,6 +75,11 @@ export function airMeta(meta: unknown): Record<string, unknown> | undefined {
   return asRecord(asRecord(asRecord(meta)?.jetbrains)?.air)
 }
 
+// Both adapters report a context compaction as a tool call carrying this key.
+export function isContextCompaction(meta: unknown): boolean {
+  return isRecord(airMeta(meta)?.contextCompaction)
+}
+
 export function parseAirEnvelope(value: unknown): AirEnvelope {
   const envelope = asRecord(value)
   const update = asRecord(envelope?.update)

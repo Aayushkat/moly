@@ -201,6 +201,7 @@ it('puts the pull requests that wait on the author in Needs you, without hidden 
     name: 'Shop',
     slug: 'shop',
     repoPath: '/repos/shop',
+    secrets: [],
     overrides: {}
   })
   state.tasks.push(
@@ -250,6 +251,7 @@ it('leaves the pull requests of tasks the orchestrator leads out of Needs you, a
     name: 'Shop',
     slug: 'shop',
     repoPath: '/repos/shop',
+    secrets: [],
     overrides: {}
   })
   state.tasks.push(taskOf('led', { projectId: 'shop', builderSessionId: 'builder' }))

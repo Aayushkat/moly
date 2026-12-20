@@ -1,8 +1,9 @@
-import type { ChatItem, Session, LiveSessionActivity } from '../../shared/types'
+import type { ChatItem, Session, LiveSessionActivity, ProviderRetry } from '../../shared/types'
 import { textOf } from '../../shared/content'
 import { agentName } from './format'
 import { toolTitle, type ToolNames } from './tool-title'
 import { toolResult } from './tool-result'
+import { thoughtHeadline } from './thought-headline'
 import { currentLanguage } from './strings/t'
 import { t } from './strings/t'
 
@@ -11,11 +12,35 @@ export interface Activity {
   itemId?: string
   thought?: string
   startedAt?: string
+  retry?: { count?: string; title: string }
 }
 
-const segmenter = new Intl.Segmenter('en', { granularity: 'sentence' })
+function retryLabel(kind: ProviderRetry['kind'], session: Session): string {
+  switch (kind) {
+    case 'rate_limited':
+      return t('chat.retryRateLimited')
+    case 'busy':
+      return t('chat.retryBusy')
+    case 'reconnecting':
+      return t('chat.retryReconnecting', { agent: agentName(session.agent) })
+  }
+}
+
+function retryActivity(retry: ProviderRetry, session: Session): Activity {
+  const label = retryLabel(retry.kind, session)
+  const count =
+    retry.attempt !== undefined && retry.maxAttempts !== undefined
+      ? t('chat.retryCount', { attempt: retry.attempt, max: retry.maxAttempts })
+      : undefined
+  return {
+    label,
+    startedAt: retry.since,
+    retry: { count, title: count ? t('chat.retryTitle', { label, count }) : label }
+  }
+}
+
 let previousThought = ''
-let latestSentence: string | undefined
+let latestLabel: string | undefined
 
 export function liveActivity(
   session: Session | undefined,
@@ -36,6 +61,7 @@ export function liveActivity(
       startedAt: activity.startingSince
     }
   if (session.status !== 'running') return null
+  if (activity.retry) return retryActivity(activity.retry, session)
   const last = items.findLast((item) => item.kind !== 'notice')
   if (last?.kind === 'turn-end')
     return { label: t('chat.liveThinking', { agent: agentName(session.agent) }) }
@@ -63,9 +89,9 @@ export function liveActivity(
     const thought = textOf(last.content).trim()
     if (thought !== previousThought) {
       previousThought = thought
-      latestSentence = [...segmenter.segment(thought)].at(-1)?.segment.trim().replace(/\s+/g, ' ')
+      latestLabel = thoughtHeadline(thought)
     }
-    const label = latestSentence
+    const label = latestLabel
     if (label) return { label, thought, itemId: last.id }
   }
   return {

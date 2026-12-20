@@ -13,6 +13,7 @@ import {
   type Run,
   type WhoBuilds
 } from '../../shared/orchestrator/builders'
+import { settleMergeBatch } from '../../shared/orchestrator/merge-batch'
 import { withoutBacklog, type BacklogFile } from '../../shared/orchestrator/backlog-migration'
 import { DAY_PATTERN } from '../../shared/orchestrator/archive'
 import { CLOCK_TIME } from '../../shared/orchestrator/questions'
@@ -328,6 +329,7 @@ const task = plannedTask.extend({
   pull: taskPull.optional(),
   onGithub: z.literal(true).optional(),
   readyAt: time.optional(),
+  retestPassed: z.literal(true).optional(),
   mergeAttempts: z
     .object({
       count: z.int().positive(),
@@ -695,6 +697,16 @@ const currentEvent = z.discriminatedUnion('type', [
     taskId: z.string(),
     target: z.string()
   }),
+  z.object({
+    ...stamped,
+    type: z.literal('merge-batch-started'),
+    taskIds: z.array(z.string()).min(1),
+    target: z.string(),
+    base: z.string()
+  }),
+  z.object({ ...stamped, type: z.literal('merge-batch-split') }),
+  z.object({ ...stamped, type: z.literal('merge-batch-landed'), base: z.string() }),
+  z.object({ ...stamped, type: z.literal('merge-batch-dropped') }),
   z.object({ ...stamped, type: z.literal('task-pull-opened'), taskId: z.string(), pull: taskPull }),
   z.object({
     ...stamped,
@@ -990,6 +1002,13 @@ const archive: z.ZodType<EventArchive, unknown> = z.object({
   )
 })
 
+const mergeBatch = z.object({
+  taskIds: z.array(z.string()).min(1),
+  target: z.string(),
+  base: z.string(),
+  pending: z.array(z.array(z.string()).min(1))
+})
+
 const orchestrator: z.ZodType<BacklogFile> = z.object({
   version: z.literal(ORCHESTRATOR_VERSION),
   projectId: z.string(),
@@ -1037,6 +1056,7 @@ const orchestrator: z.ZodType<BacklogFile> = z.object({
   fullRun: fullRun.default(emptyFullRun),
   testHistory: z.array(measuredStep).default([]),
   sent: z.array(sentGroup).default([]),
+  mergeBatch: mergeBatch.optional(),
   log: z.preprocess(withoutRetiredEvents, z.array(event)),
   archive: archive.default(emptyArchive),
   settings: settingsObject.extend({
@@ -1082,6 +1102,7 @@ export function parseOrchestrator(text: string, projectId: string): ParsedOrches
   const raw = typeof data === 'object' && data !== null ? data : {}
   try {
     const { state: current, dropped } = withoutBacklog(parsed.data, new Date().toISOString())
+    settleMergeBatch(current)
     const needsStamp = current.tasksAtOnceMigrated === undefined
     if (needsStamp) {
       current.tasksAtOnceMigrated = current.settings.tasksAtOnce === 3 ? 'pending' : 'done'

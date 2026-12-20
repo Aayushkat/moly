@@ -15,8 +15,8 @@ import type { GlyphState } from './glyphs'
 import { checkingLine, lastAutoTryLine } from './orchestrator-checks'
 import { landingOf, whereWords } from '../../shared/orchestrator/landing'
 import { awaitsNoChangeDecision, waitsForAccept } from '../../shared/orchestrator/merging'
-import { mergeQueue, mergeRetesting } from '../../shared/orchestrator/merge-queue'
-import { byGoal, freesDependents } from '../../shared/orchestrator/queue'
+import { mergeQueuePlace, testedTogetherWith } from '../../shared/orchestrator/merge-queue'
+import { byGoal, unfinishedDependencies } from '../../shared/orchestrator/queue'
 import { goalHeadline, taskWord } from './orchestrator-rows'
 import { goalName } from '../../shared/orchestrator/goal-identity'
 import { plural, t } from './strings/t'
@@ -220,29 +220,32 @@ export function taskKey(state: OrchestratorState, task: OrchestratorTask): strin
   return goal ? goalName(goal).key : null
 }
 
-// The merge queue as the board shows it: a task testing again before it merges heads it.
-function boardQueue(state: OrchestratorState): OrchestratorTask[] {
-  const retesting = mergeRetesting(state)
-  return retesting ? [retesting, ...mergeQueue(state)] : mergeQueue(state)
+// The retesting head says what it tests itself, so only a task that finished building has a place.
+function readyPlace(task: OrchestratorTask, state: OrchestratorState): number | null {
+  return task.step === 'ready' ? mergeQueuePlace(state, task) : null
 }
 
-// The head of the merge queue a task waits behind; null for the head and for a task not in the
-// queue, such as one waiting for Accept.
-function waitsInQueueFor(
+// A ready task under test in a merge batch says how many others it is tested with, not its place.
+function batchMates(task: OrchestratorTask, state: OrchestratorState): number | null {
+  return task.step === 'ready' ? testedTogetherWith(state, task) : null
+}
+
+// What a ready task in the merge queue says: how many others its batch is tested with, or its place.
+function queueLine(
   task: OrchestratorTask,
-  [head, ...behind]: OrchestratorTask[]
-): OrchestratorTask | null {
-  return head && behind.some(({ id }) => id === task.id) ? head : null
+  state: OrchestratorState,
+  scope: 'now' | 'task'
+): string | null {
+  const mates = batchMates(task, state)
+  if (mates !== null) return plural(`orchestrator.${scope}.testedTogether`, mates)
+  const place = readyPlace(task, state)
+  return place === null ? null : t(`orchestrator.${scope}.inMergeQueue`, { place })
 }
 
-// What a task in Working is doing now; the head of the merge queue says so only while others wait.
 export function workLine(task: OrchestratorTask, state: OrchestratorState): string {
   if (waitsForSlot(task, heldGoalIds(state))) return t('orchestrator.now.waitsForSlot')
-  const queue = boardQueue(state)
-  if (queue[0]?.id === task.id && queue.length > 1 && task.step === 'ready')
-    return t('orchestrator.now.mergesNext')
-  const head = waitsInQueueFor(task, queue)
-  if (head) return t('orchestrator.now.waitsForMerge', { title: head.title })
+  const queued = queueLine(task, state, 'now')
+  if (queued) return queued
   const line = doingLine(task, state)
   const tried = task.step === 'checking' && task.status === 'running' ? lastAutoTryLine(task) : null
   return tried ? `${line} · ${tried}` : line
@@ -258,9 +261,18 @@ function doingLine(task: OrchestratorTask, state: OrchestratorState): string {
       return t('orchestrator.now.waitsConnection')
     default:
       return task.step === 'ready'
-        ? t('orchestrator.now.mergesOnItsOwn')
+        ? readyLine(task, state)
         : (checkingLine(task) ?? t(`orchestrator.word.${taskWord(task, state)[0]}`))
   }
+}
+
+function readyLine(task: OrchestratorTask, state: OrchestratorState): string {
+  const before = unfinishedDependencies(state, task)
+  return before.length > 0
+    ? t('orchestrator.now.readyAfter', {
+        titles: listFormat.format(before.map(({ title }) => title))
+      })
+    : t('orchestrator.now.mergesOnItsOwn')
 }
 
 // What a task in Needs you asks of the author; a stuck task says it on its own card.
@@ -314,7 +326,8 @@ export function asideLine(task: OrchestratorTask, now: Date): string {
 export function taskSteps(task: OrchestratorTask, state: OrchestratorState): StepLine[] {
   const now = stepIndex(task)
   const [word, glyph] = taskWord(task, state)
-  const doing = checkingLine(task) ?? t(`orchestrator.word.${word}`)
+  const doing =
+    queueLine(task, state, 'task') ?? checkingLine(task) ?? t(`orchestrator.word.${word}`)
   return TRACK_STEPS.map((step, index) => {
     const name = t(`orchestrator.word.${step}`)
     return {
@@ -352,9 +365,7 @@ export function waitsFor(
         ? t('orchestrator.task.waits.until', { time: clockTime(task.waitsUntil) })
         : t('orchestrator.task.waits.nothing')
     case 'queued': {
-      const before = state.tasks.filter(
-        (one) => task.dependsOn.includes(one.id) && !freesDependents(one)
-      )
+      const before = unfinishedDependencies(state, task)
       if (before.length > 0)
         return waitsAfter(listFormat.format(before.map(({ title }) => title)), state, github)
       return slotWait(state)
@@ -362,9 +373,11 @@ export function waitsFor(
     default: {
       if (awaitsNoChangeDecision(task)) return t('orchestrator.task.waits.noChange')
       if (waitsForAccept(state, task)) return t('orchestrator.task.waits.accept')
-      const head = waitsInQueueFor(task, boardQueue(state))
-      return head
-        ? t('orchestrator.task.waits.merge', { title: head.title })
+      const queued = queueLine(task, state, 'task')
+      if (queued) return queued
+      const before = task.step === 'ready' ? unfinishedDependencies(state, task) : []
+      return before.length > 0
+        ? waitsAfter(listFormat.format(before.map(({ title }) => title)), state, github)
         : t('orchestrator.task.waits.nothing')
     }
   }

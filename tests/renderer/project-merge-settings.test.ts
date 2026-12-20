@@ -13,6 +13,7 @@ const project: Project = {
   name: 'Site',
   slug: 'site',
   repoPath: '/code/site',
+  secrets: [],
   overrides: {}
 }
 

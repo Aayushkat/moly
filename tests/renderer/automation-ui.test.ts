@@ -20,6 +20,7 @@ function boardState(policy: MergePolicy, overrides: Project['overrides'] = {}): 
       spaceId: state.spaces[0].id,
       name: 'Repo',
       slug: 'repo',
+      secrets: [],
       repoPath: '/repo',
       overrides
     }

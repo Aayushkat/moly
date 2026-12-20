@@ -36,6 +36,14 @@ it.each([undefined, null, { arguments: { count: 2 } }])(
   }
 )
 
+it('treats the agent message id as identity, so a saved reply matches its replayed copy', () => {
+  const withId = (items: ChatItem[], messageId: string): ChatItem[] =>
+    items.map((item) => (item.kind === 'agent' ? { ...item, messageId } : item))
+  const saved = withId(turn(0, 'done', false), 'live-id')
+  const replayed = withId(turn(0, 'done', true, 'replay'), 'log-id')
+  expect(mergeReplay(saved, replayed)).toEqual(saved)
+})
+
 function turn(n: number, reply: string, finished: boolean, run = 'saved'): ChatItem[] {
   const turnId = `${run}-turn-${n}`
   return [

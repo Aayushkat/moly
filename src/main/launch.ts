@@ -34,6 +34,7 @@ import { isIsolatedSpace, spaceAccountIds, spacesHoldingAccount } from './accoun
 import { accountFollowsSet, linkAccountToSet, linksIntoSet, setRootsFor } from './config/own-set'
 import { cleanAmbientEnv } from './env-hygiene'
 import { homeEnv, homeFolders } from './env/home-env'
+import { LAUNCH_ENV, SHELL_STARTUP_OVERRIDES, XDG_HOMES } from './env/launch-env-names'
 import { platform } from './platform'
 import type { Platform } from '../shared/platform'
 import { platformSupport } from '../shared/platform-support'
@@ -59,6 +60,12 @@ import {
 } from './finish/merge-policy'
 import { byId } from '../shared/by-id'
 import { unlessCode } from './errno'
+import { claudePrecomputeAllowed } from './claude/precompute-compaction'
+import {
+  asyncCompactionEntry,
+  codexCompaction,
+  type CodexCompaction
+} from './codex/async-compaction'
 import { hasRemote, prepareWorktreeGitDirs, repoBaseRef, type WorktreeGitDirs } from './git'
 import { realGitConfigGlobal } from './git-global'
 import {
@@ -72,6 +79,8 @@ import {
 import { envSecretAccount, HEADER_SECRET_ACCOUNT, pickAccountId } from './identity'
 import { givenToAgents, resolveMcpServers } from '../shared/mcp-assignment'
 import { readSecret } from './secrets/owned'
+import { projectSecretService } from './secrets/project-secrets'
+import { secretNameRefusal } from './secrets/project-secret-rules'
 import { isRecord } from '../shared/record'
 import { MOLYLAB_MCP_NAME } from './space-settings'
 import { linearAccountFor } from './tickets/tickets'
@@ -85,12 +94,19 @@ import { OUTSIDE_APPS_TOKEN_ENV } from '../shared/outside-apps'
 export type LaunchPhase = 'account' | 'history' | 'home' | 'git' | 'secrets' | 'mcp'
 
 export interface LaunchDeps extends GitDeps {
-  preview?: { tokens: PreviewTokens; port: number; launcherPath: string; binPath: string }
+  preview?: {
+    tokens: PreviewTokens
+    port: number
+    launcherPath: string
+    binPath: string
+    nodePath: string
+  }
   hasRemote: typeof hasRemote
   repoBaseRef: (repoPath: string, env: NodeJS.ProcessEnv) => Promise<string>
   molylabMcp?: Pick<MolylabMcp, 'issueToken' | 'revoke'>
   readSecret: (service: string, account: string) => Promise<string | null>
-  configuredMcpNames: (vendor: Vendor, configDir: string | null) => Promise<ConfiguredMcp>
+  readAccountConfig: (vendor: Vendor, configDir: string | null) => Promise<AccountConfig>
+  claudePrecomputeAllowed: typeof claudePrecomputeAllowed
   provision: (account: AiAccount) => Promise<void>
   accountInUse: (key: string) => boolean
   // The lessons the author kept for the project.
@@ -107,10 +123,11 @@ export interface LaunchDeps extends GitDeps {
   isolation: () => IsolationPlaces
 }
 
-interface ConfiguredMcp {
+interface AccountConfig {
   file: string
   names: string[]
   outsideAppNames?: string[]
+  codexCompaction?: CodexCompaction
 }
 
 type ConfigDirEnv = 'CLAUDE_CONFIG_DIR' | 'CODEX_HOME' | 'GROK_HOME'
@@ -131,7 +148,10 @@ export interface LaunchInputs {
   baseEnv: NodeJS.ProcessEnv
   git: GitInputs
   secrets: Record<string, string | null> // keyed `${service}|${account}`
-  configuredMcp: ConfiguredMcp
+  // Keyed by name: its value, or why the session starts without it.
+  projectSecrets: Record<string, { value: string } | { reason: string }>
+  accountConfig: AccountConfig
+  claudePrecompute: boolean
   strict: { home: string; realHome: string; linked: string[] } | null
   home?: string // the space home: Grok's in every space, any session's in strict mode
   platform: Platform
@@ -147,6 +167,7 @@ export interface LaunchInputs {
 export interface ClaudeLaunchOptions {
   settings: {
     autoContinueAtUsageLimit: false
+    precomputeCompactionEnabled: boolean
     crossSessionInbound: 'refuse'
     permissions: { blockWritesOutsideWorkingDirectories: boolean; deny?: string[] }
     enabledPlugins?: Record<string, boolean>
@@ -160,6 +181,7 @@ export interface SessionLaunch {
   claudeOptions: ClaudeLaunchOptions
   mcpServers: McpServer[]
   skippedMcp: { name: string; reason: string }[]
+  missingSecrets: { name: string; reason: string }[]
   identity: SessionIdentityView
   refused: IsolationTarget[]
 }
@@ -276,25 +298,22 @@ function agentMcpServers(state: AppState, space: Space, project: Project): McpSe
   return resolveMcpServers(state.mcpServers, space, project).filter(givenToAgents)
 }
 
-async function readConfiguredMcpNames(
+async function readAccountConfigFile(
   vendor: Vendor,
   configDir: string | null
-): Promise<ConfiguredMcp> {
+): Promise<AccountConfig> {
   const file = VENDOR_LAUNCH[vendor].mcpConfigFile(configDir)
   const text = await unlessCode('ENOENT', null, readFile(file, 'utf8')).catch((cause: unknown) => {
     throw new Error(t('errors.mcp.configUnreadable', { path: file }), { cause })
   })
   if (text === null) return { file, names: [] }
-  const servers = mcpConfigServers(vendor, text)
+  const servers = parseAccountConfig(vendor, text)
   if (servers === null) throw new Error(t('errors.mcp.configUnreadable', { path: file }))
   return { file, ...servers }
 }
 
-// Only names leave this parser; the file also holds credentials and is never logged.
-function mcpConfigServers(
-  vendor: Vendor,
-  text: string
-): Pick<ConfiguredMcp, 'names' | 'outsideAppNames'> | null {
+// Only names and settings leave this parser; the file also holds credentials and is never logged.
+function parseAccountConfig(vendor: Vendor, text: string): Omit<AccountConfig, 'file'> | null {
   const { parseConfig, mcpServersKey } = VENDOR_LAUNCH[vendor]
   let document: unknown
   try {
@@ -303,19 +322,21 @@ function mcpConfigServers(
     // The parse error quotes the file, so the caller reports only its path.
     return null
   }
-  const servers = isRecord(document) ? (document[mcpServersKey] ?? {}) : null
+  if (!isRecord(document)) return null
+  const servers = document[mcpServersKey] ?? {}
   if (!isRecord(servers)) return null
+  if (vendor !== 'codex') return { names: Object.keys(servers) }
   return {
     names: Object.keys(servers),
     outsideAppNames: Object.entries(servers)
       .filter(
         ([, server]) =>
-          vendor === 'codex' &&
           isRecord(server) &&
           isRecord(server.env) &&
           Object.hasOwn(server.env, OUTSIDE_APPS_TOKEN_ENV)
       )
-      .map(([name]) => name)
+      .map(([name]) => name),
+    codexCompaction: codexCompaction(document)
   }
 }
 
@@ -454,10 +475,6 @@ async function windowsGrokHome(spaceId: string): Promise<string> {
   return home
 }
 
-const XDG_HOMES = ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME']
-// Each makes a shell read startup files from elsewhere instead of the managed ones in HOME.
-const SHELL_STARTUP_OVERRIDES = ['ZDOTDIR', 'BASH_ENV', 'ENV']
-
 // The XDG folders and the shell startup follow HOME, so nothing of the user's own agent setup is
 // found through them.
 function withSpaceHome(
@@ -469,7 +486,7 @@ function withSpaceHome(
   if (home === undefined) return env
   const moved: NodeJS.ProcessEnv = { ...env, ...homeEnv(home, on) }
   for (const name of [...XDG_HOMES, ...SHELL_STARTUP_OVERRIDES]) delete moved[name]
-  if (gitConfigGlobal !== undefined) moved.GIT_CONFIG_GLOBAL = gitConfigGlobal
+  if (gitConfigGlobal !== undefined) moved[LAUNCH_ENV.gitConfigGlobal] = gitConfigGlobal
   return moved
 }
 
@@ -500,7 +517,8 @@ function launchDeps(deps: Partial<LaunchDeps>): LaunchDeps {
     molylabMcp: deps.molylabMcp,
     preview: deps.preview,
     readSecret: deps.readSecret ?? readSecret,
-    configuredMcpNames: deps.configuredMcpNames ?? readConfiguredMcpNames,
+    readAccountConfig: deps.readAccountConfig ?? readAccountConfigFile,
+    claudePrecomputeAllowed: deps.claudePrecomputeAllowed ?? claudePrecomputeAllowed,
     provision: deps.provision ?? provisionAccount,
     accountInUse: deps.accountInUse ?? (() => false),
     lessons: deps.lessons ?? (() => []),
@@ -513,6 +531,22 @@ function launchDeps(deps: Partial<LaunchDeps>): LaunchDeps {
     time: deps.time ?? ((_phase, work) => work()),
     platform: on,
     isolation: deps.isolation ?? (() => isolationPlaces(on, git.baseEnv.XDG_CONFIG_HOME))
+  }
+}
+
+async function readProjectSecret(
+  deps: LaunchDeps,
+  projectId: string,
+  name: string
+): Promise<LaunchInputs['projectSecrets'][string]> {
+  const refusal = secretNameRefusal(name)
+  if (refusal !== null) return { reason: t(refusal, { name }) }
+  try {
+    const value = await deps.readSecret(projectSecretService(projectId), name)
+    return value ? { value } : { reason: t('chat.secretNoValue') }
+  } catch (error) {
+    // The store's own timeout ends a read stuck on a locked keychain.
+    return { reason: messageOf(error) }
   }
 }
 
@@ -607,6 +641,7 @@ export async function prepareSessionLaunch(
   const resolved = projectIdentity(state, project.id)
   const git = await time('git', () => resolveGitInputs(resolved, deps))
   const secrets: LaunchInputs['secrets'] = {}
+  const projectSecrets: LaunchInputs['projectSecrets'] = {}
   const servers = agentMcpServers(state, space, project)
   await time('secrets', async () => {
     for (const server of servers) {
@@ -614,11 +649,22 @@ export async function prepareSessionLaunch(
         secrets[secretKey(ref)] = await deps.readSecret(ref.service, ref.account)
       }
     }
+    // In parallel, so a locked store delays the start by one of its timeouts, not one per secret.
+    await Promise.all(
+      project.secrets.map(async ({ name }) => {
+        projectSecrets[name] = await readProjectSecret(deps, project.id, name)
+      })
+    )
   })
-  const configuredMcp =
+  const accountConfig =
     session.agent === 'codex' || servers.length || deps.molylabMcp || deps.preview
-      ? await time('mcp', () => deps.configuredMcpNames(session.agent, account?.configDir ?? null))
+      ? await time('mcp', () => deps.readAccountConfig(session.agent, account?.configDir ?? null))
       : { file: '', names: [] }
+  const claudePrecompute =
+    session.agent === 'claude' &&
+    (await time('account', () =>
+      deps.claudePrecomputeAllowed(account?.configDir ?? paths.claudeBase(), task.worktreePath)
+    ))
 
   const gitEnv = gitIdentityEnv(deps.baseEnv, resolved.identity, git, deps.platform)
   const { codexGitDirs, remote, baseRef } = await time('git', async () => ({
@@ -648,7 +694,7 @@ export async function prepareSessionLaunch(
         ? {
             endpoint: previewWsEndpoint(deps.preview.port, session.id),
             token: deps.preview.tokens.issue(sessionId),
-            nodePath: process.execPath,
+            nodePath: deps.preview.nodePath,
             launcherPath: deps.preview.launcherPath,
             binPath: deps.preview.binPath
           }
@@ -659,7 +705,9 @@ export async function prepareSessionLaunch(
     baseEnv: deps.baseEnv,
     git,
     secrets,
-    configuredMcp,
+    projectSecrets,
+    accountConfig,
+    claudePrecompute,
     strict,
     home,
     platform: deps.platform,
@@ -672,9 +720,13 @@ export async function prepareSessionLaunch(
 
 // Other Claude sessions on this Mac (other apps, terminals, other spaces) can neither message a
 // Moly Lab session nor be listed by it, and file writes stay inside the task's worktree.
-export function claudeOptions(overlay: PluginOverlay): ClaudeLaunchOptions {
+export function claudeOptions(
+  overlay: PluginOverlay,
+  { precompute }: { precompute: boolean }
+): ClaudeLaunchOptions {
   const settings: ClaudeLaunchOptions['settings'] = {
     autoContinueAtUsageLimit: false,
+    precomputeCompactionEnabled: precompute,
     crossSessionInbound: 'refuse',
     permissions: { blockWritesOutsideWorkingDirectories: true }
   }
@@ -721,7 +773,12 @@ function acpServer(
 // Its mcp_servers table merges over the account's config.toml but replaces an app-server -c table,
 // and ACP-sent servers would replace it in turn; so Codex gets every Moly server here and none over
 // ACP. Without the approval mode Codex refuses each call under approval_policy never.
-function codexSessionConfig(servers: McpServer[], outsideAppNames: string[]): string {
+// The features table merges over the account's [features] too.
+function codexSessionConfig(
+  servers: McpServer[],
+  outsideAppNames: string[],
+  compaction: CodexCompaction | undefined
+): string {
   const pairs = (list: { name: string; value: string }[]): Record<string, string> =>
     Object.fromEntries(list.map(({ name, value }) => [name, value]))
   const table = servers.map((server) => [
@@ -733,11 +790,10 @@ function codexSessionConfig(servers: McpServer[], outsideAppNames: string[]): st
       default_tools_approval_mode: 'approve'
     }
   ])
+  const mcpServers = [...table, ...outsideAppNames.map((name) => [name, { enabled: false }])]
   return JSON.stringify({
-    mcp_servers: Object.fromEntries([
-      ...table,
-      ...outsideAppNames.map((name) => [name, { enabled: false }])
-    ])
+    ...(mcpServers.length > 0 ? { mcp_servers: Object.fromEntries(mcpServers) } : {}),
+    ...asyncCompactionEntry(compaction)
   })
 }
 
@@ -833,6 +889,13 @@ export function buildSessionLaunch(
     inputs.gitConfigGlobal,
     inputs.platform
   )
+  // A reserved name arrives only with a reason; the variables Moly writes below still win.
+  const missingSecrets: SessionLaunch['missingSecrets'] = []
+  for (const { name } of project.secrets) {
+    const read = inputs.projectSecrets[name] ?? { reason: t('chat.secretNoValue') }
+    if ('value' in read) ambient[name] = read.value
+    else missingSecrets.push({ name, reason: read.reason })
+  }
   const env = gitIdentityEnv(ambient, identity, inputs.git, inputs.platform)
   const policy = effectiveMergePolicy(state, task.id)
   const builder = task.builderSessionId !== undefined
@@ -868,8 +931,8 @@ export function buildSessionLaunch(
   const skippedMcp: SessionLaunch['skippedMcp'] = []
   // The account's server of that name could belong to another space.
   const claim = (name: string): void => {
-    if (inputs.configuredMcp.names.includes(name)) {
-      throw new Error(t('errors.mcp.nameCollision', { name, file: inputs.configuredMcp.file }))
+    if (inputs.accountConfig.names.includes(name)) {
+      throw new Error(t('errors.mcp.nameCollision', { name, file: inputs.accountConfig.file }))
     }
   }
   for (const server of agentMcpServers(state, space, project)) {
@@ -886,8 +949,8 @@ export function buildSessionLaunch(
     if (session.agent === 'claude') {
       // The adapter rebuilds server entries without per-server timeouts, so use the session env.
       const minimum = (MAX_TOOL_WAIT_SEC.claude + 60) * 1000
-      const configured = Number(env.MCP_TOOL_TIMEOUT)
-      env.MCP_TOOL_TIMEOUT = String(
+      const configured = Number(env[LAUNCH_ENV.mcpToolTimeout])
+      env[LAUNCH_ENV.mcpToolTimeout] = String(
         Number.isFinite(configured) && configured > minimum ? configured : minimum
       )
     }
@@ -907,15 +970,15 @@ export function buildSessionLaunch(
     )
   }
   const codex = session.agent === 'codex'
-  const outsideAppNames = inputs.configuredMcp.outsideAppNames ?? []
-  if (codex && (mcpServers.length > 0 || outsideAppNames.length > 0)) {
-    env.CODEX_CONFIG = codexSessionConfig(mcpServers, outsideAppNames)
+  if (codex) {
+    const { outsideAppNames = [], codexCompaction } = inputs.accountConfig
+    env.CODEX_CONFIG = codexSessionConfig(mcpServers, outsideAppNames, codexCompaction)
   }
-  if (inputs.grokSandbox) env.GROK_SANDBOX = inputs.grokSandbox.profile
+  if (inputs.grokSandbox) env[LAUNCH_ENV.grokSandbox] = inputs.grokSandbox.profile
   if (inputs.codexGitDirs)
     env.MOLY_CODEX_GIT_WRITES = codexGitWrites(inputs.codexGitDirs, task.branch)
 
-  const options = claudeOptions(space.plugins)
+  const options = claudeOptions(space.plugins, { precompute: inputs.claudePrecompute })
   options.settings.permissions.deny = [
     ...claudeDenyRules(policy, inputs.defaultBranch),
     ...isolationFor(state, session, identity, inputs.isolation),
@@ -942,6 +1005,7 @@ export function buildSessionLaunch(
     claudeOptions: options,
     mcpServers: codex ? [] : mcpServers,
     skippedMcp,
+    missingSecrets,
     refused: inputs.grokSandbox?.refused ?? [],
     identity: {
       ai: {
@@ -989,6 +1053,7 @@ export function launchKey(
             Object.entries(server.envSecretRefs ?? {}).sort(([a], [b]) => a.localeCompare(b))
           ])
     ]),
+    projectSecrets: project.secrets.map(({ name, revision }) => [name, revision]),
     plugins: [space.plugins.disabled, space.plugins.enabled],
     isolation: [space.strictMode, space.configMode, space.ownConfigDir]
   })

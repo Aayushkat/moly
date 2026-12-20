@@ -35,6 +35,7 @@ beforeEach(async () => {
       name: 'Repo',
       slug: 'repo',
       repoPath: root,
+      secrets: [],
       overrides: {}
     })
     s.tasks.push(taskOf('task', { projectId: 'p', worktreePath: root }))
@@ -54,9 +55,10 @@ beforeEach(async () => {
     hasRemote: async () => true,
     worktreeGitDirs: async () => null,
     repoBaseRef: async () => 'refs/heads/main',
-    configuredMcpNames: async () => ({ file: '', names: [] })
+    readAccountConfig: async () => ({ file: '', names: [] })
   }
   sessions = new SessionManager({
+    nodeRunner: process.execPath,
     agentLogs: { target: async () => null, remove: async () => {} },
     images: new PromptImageStash(join(root, 'prompt-images')),
     store,

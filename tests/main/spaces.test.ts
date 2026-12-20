@@ -43,6 +43,7 @@ it('moveProject moves only projects without tasks', () => {
     slug: 'repo',
     repoPath: '/repo',
     spaceId: state.spaces[0].id,
+    secrets: [],
     overrides: {}
   })
   moveProject(state, 'project', pet.id)
@@ -82,9 +83,18 @@ it('refuses invalid renames and destinations without changing state; moves avoid
       slug: 'repo',
       repoPath: '/repo',
       spaceId: state.spaces[0].id,
+      secrets: [],
       overrides: {}
     },
-    { id: 'other', name: 'Repo', slug: 'repo', repoPath: '/other', spaceId: pet.id, overrides: {} }
+    {
+      id: 'other',
+      name: 'Repo',
+      slug: 'repo',
+      repoPath: '/other',
+      spaceId: pet.id,
+      secrets: [],
+      overrides: {}
+    }
   )
   expect(() => moveProject(state, 'p', 'gone')).toThrow()
   expect(state.projects[0].spaceId).toBe(state.spaces[0].id)

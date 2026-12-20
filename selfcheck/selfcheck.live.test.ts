@@ -30,6 +30,7 @@ describe.skipIf(!process.env['MOLY_SELFCHECK'])('self-check', () => {
     async () => {
       const { results } = await runSelfCheck({
         pathValue: await resolveShellPath(),
+        nodeRunner: process.execPath,
         state: readState,
         // The moly command answers only through a running app's tool server.
         checks: SELF_CHECKS.filter(({ id }) => !id.startsWith('moly-answers-'))

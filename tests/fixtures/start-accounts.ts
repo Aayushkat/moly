@@ -5,7 +5,15 @@ export function startState(): AppState {
   const state = defaultState()
   const space = state.spaces[0]
   state.projects = [
-    { id: 'p', name: 'Project', slug: 'p', repoPath: '/repo', spaceId: space.id, overrides: {} }
+    {
+      id: 'p',
+      name: 'Project',
+      slug: 'p',
+      repoPath: '/repo',
+      spaceId: space.id,
+      secrets: [],
+      overrides: {}
+    }
   ]
   space.identity.claudeAccountIds = ['a', 'b']
   state.aiAccounts = ['a', 'b'].map((id) => ({

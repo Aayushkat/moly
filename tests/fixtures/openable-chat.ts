@@ -19,6 +19,7 @@ export function showStateWithChat(patch: (state: AppState) => void = () => {}): 
       name: 'Repo',
       slug: 'repo',
       repoPath: '/repo',
+      secrets: [],
       overrides: {}
     }
   ]

@@ -109,21 +109,21 @@ it('adapterCommand without baseEnv drops login-shell GitHub tokens and keeps PAT
   })
   vi.stubEnv('MOLY_AGENT_COMMAND', JSON.stringify(['fake-agent']))
 
-  const { env } = await adapterCommand('claude', binDir)
+  const { env } = await adapterCommand('claude', binDir, process.execPath)
 
   for (const name of names) expect(env).not.toHaveProperty(name)
   expect(env['PATH']).toBe(binDir)
 })
 
 it('adapterCommand("claude", "/nonexistent") rejects naming the folders it looked in', async () => {
-  await expect(adapterCommand('claude', '/nonexistent', {})).rejects.toThrow(
+  await expect(adapterCommand('claude', '/nonexistent', process.execPath, {})).rejects.toThrow(
     t('errors.notFoundInFolders', { bin: 'claude', folders: '/nonexistent' })
   )
 })
 
 it('adapterCommand("codex", <PATH with a stub codex>) runs the stub through the Moly wrapper and keeps PATH', async () => {
   const codex = stubCli('codex', 'codex-cli 0.165.0')
-  const launch = await adapterCommand('codex', binDir, { PATH: systemPath() })
+  const launch = await adapterCommand('codex', binDir, process.execPath, { PATH: systemPath() })
   expect(launch.command).toBe(process.execPath)
   expect(launch.args.at(-1)).toBe(
     createRequire(import.meta.url).resolve('@agentclientprotocol/codex-acp/dist/index.js')
@@ -140,7 +140,7 @@ it('an npm codex on Windows: the version probe runs node.exe with codex.js, and 
   vi.stubEnv('LOCALAPPDATA', 'C:\\AppData\\Local')
   vi.stubEnv('MOLY_USER_DATA', '/moly-data')
   const cli = npmCli('@openai\\codex\\bin\\codex.js', 'codex-cli 0.165.0')
-  const launch = await adapterCommand('codex', NPM, {})
+  const launch = await adapterCommand('codex', NPM, process.execPath, {})
   expect(launch.env['CODEX_PATH']).toMatch(/[\\/]guards[\\/]codex\.cmd$/)
   expect(launch.env['MOLY_CODEX_EXECUTABLE']).toBe(cli.command)
   expect(launch.env['MOLY_CODEX_EXECUTABLE_ARGS']).toBe(JSON.stringify(cli.args))
@@ -152,7 +152,7 @@ it("on Windows Codex's Full access profile denies the credential stores named by
   for (const [name, value] of Object.entries(appData)) vi.stubEnv(name, value)
   vi.stubEnv('MOLY_USER_DATA', '/moly-data')
   npmCli('@openai\\codex\\bin\\codex.js', 'codex-cli 0.165.0')
-  const launch = await adapterCommand('codex', NPM, { APPDATA: 'C:\\elsewhere' })
+  const launch = await adapterCommand('codex', NPM, process.execPath, { APPDATA: 'C:\\elsewhere' })
   expect(launch.env['MOLY_CODEX_CREDENTIAL_DENY']).toBe(
     codexCredentialDeny({
       platform: 'windows',
@@ -168,25 +168,27 @@ it('on Windows a Codex launch without AppData stops with a clear message', async
   vi.stubEnv('APPDATA', '')
   vi.stubEnv('MOLY_USER_DATA', '/moly-data')
   npmCli('@openai\\codex\\bin\\codex.js', 'codex-cli 0.165.0')
-  await expect(adapterCommand('codex', NPM, {})).rejects.toThrow(t('errors.isolation.noAppData'))
+  await expect(adapterCommand('codex', NPM, process.execPath, {})).rejects.toThrow(
+    t('errors.isolation.noAppData')
+  )
 })
 
 it('an npm claude on Windows hands the adapter its script, which the adapter runs with its own Node', async () => {
   const cli = npmCli('@anthropic-ai\\claude-code\\cli.js', '2.1.319 (Claude Code)')
-  const launch = await adapterCommand('claude', NPM, {})
+  const launch = await adapterCommand('claude', NPM, process.execPath, {})
   expect(launch.env['CLAUDE_CODE_EXECUTABLE']).toBe(cli.args[0])
 })
 
 it('an npm grok on Windows starts as node.exe with grok.js, then agent stdio', async () => {
   const cli = npmCli('grok\\dist\\grok.js', 'grok 1.0.77')
-  const launch = await adapterCommand('grok', NPM, {})
+  const launch = await adapterCommand('grok', NPM, process.execPath, {})
   expect([launch.command, launch.args]).toEqual([cli.command, [...cli.args, 'agent', 'stdio']])
 })
 
 it("Codex's Full access profile denies reads of the real home's keychain files, even when HOME is moved", async () => {
   stubCli('codex', 'codex-cli 0.165.0')
   vi.stubEnv('MOLY_REAL_HOME', '/Users/some one')
-  const launch = await adapterCommand('codex', binDir, {
+  const launch = await adapterCommand('codex', binDir, process.execPath, {
     PATH: systemPath(),
     HOME: '/strict/home'
   })
@@ -245,24 +247,24 @@ it('env on Windows drops ANTHROPIC_* in any letter case and carries one PATH', (
 
 it('a stub claude printing "2.1.100 (Claude Code)" rejects with "claude 2.1.319 or newer is required"', async () => {
   stubCli('claude', '2.1.100 (Claude Code)')
-  await expect(adapterCommand('claude', binDir, {})).rejects.toThrow(
+  await expect(adapterCommand('claude', binDir, process.execPath, {})).rejects.toThrow(
     'claude 2.1.319 or newer is required'
   )
 })
 
 it('a stub codex printing "codex-cli 0.164.0" rejects with "codex 0.165.0 or newer is required"', async () => {
   stubCli('codex', 'codex-cli 0.164.0')
-  await expect(adapterCommand('codex', binDir, {})).rejects.toThrow(
+  await expect(adapterCommand('codex', binDir, process.execPath, {})).rejects.toThrow(
     'codex 0.165.0 or newer is required'
   )
 })
 
 it('the adapter runs as Node, but the CLI it starts never sees ELECTRON_RUN_AS_NODE', async () => {
   stubCli('codex', 'codex-cli 0.165.0')
-  const { command, args, env } = await adapterCommand('codex', binDir, {})
+  const { command, args, env } = await adapterCommand('codex', binDir, '/runner', {})
   expect(env['ELECTRON_RUN_AS_NODE']).toBe('1')
   const adapterFlags = args.slice(0, -1)
-  expect(command).toBe(process.execPath)
+  expect(command).toBe('/runner')
   expect(adapterFlags).toHaveLength(1)
   const moduleUrl = adapterFlags[0].replace(/^--import=/, '')
   vi.stubEnv('ELECTRON_RUN_AS_NODE', '1')
@@ -335,7 +337,7 @@ it.each(['claude', 'codex'] as const)(
     vi.stubEnv('MOLY_HOME', binDir)
     const real = stubCli(kind, kind === 'claude' ? '2.1.319' : '0.165.0')
     const path = `${shims}:${binDir}`
-    const result = await adapterCommand(kind, path, {})
+    const result = await adapterCommand(kind, path, process.execPath, {})
     expect(result.env[kind === 'claude' ? 'CLAUDE_CODE_EXECUTABLE' : 'MOLY_CODEX_EXECUTABLE']).toBe(
       real
     )
@@ -350,7 +352,9 @@ it('grok spawns the CLI itself with agent stdio; a 1.0.76 grok is refused as too
   vi.stubEnv('MOLY_HOME', binDir)
   const real = stubCli('grok', 'grok 1.0.77')
   const path = `${shims}:${binDir}`
-  const launch = await adapterCommand('grok', path, { GROK_HOME: '/accounts/grok/g1' })
+  const launch = await adapterCommand('grok', path, process.execPath, {
+    GROK_HOME: '/accounts/grok/g1'
+  })
   expect(launch).toEqual({
     command: real,
     args: ['agent', 'stdio'],
@@ -358,7 +362,9 @@ it('grok spawns the CLI itself with agent stdio; a 1.0.76 grok is refused as too
   })
 
   stubCli('grok', 'grok 1.0.76')
-  await expect(adapterCommand('grok', path, {})).rejects.toThrow('grok 1.0.77 or newer is required')
+  await expect(adapterCommand('grok', path, process.execPath, {})).rejects.toThrow(
+    'grok 1.0.77 or newer is required'
+  )
 })
 
 it.each([undefined, '', '   '])('agentCommandOverride(%j) is null', (raw) => {

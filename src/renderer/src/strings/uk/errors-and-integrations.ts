@@ -105,6 +105,65 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
       one: 'Бракує {count} секрету',
       few: 'Бракує {count} секретів',
       many: 'Бракує {count} секретів'
+    },
+    authorizationHint:
+      'Для Authorization введіть значення заголовка повністю: Bearer, пробіл, потім токен.',
+    import: {
+      open: 'Імпорт із Claude Code і Codex',
+      title: 'Імпорт серверів MCP',
+      subtitle: 'Сервери, знайдені у ваших файлах Claude Code і Codex',
+      target: 'Увімкнути в',
+      targetHint: 'Імпортовані сервери зберігаються один раз і вмикаються лише тут.',
+      keychain: 'Значення копіюються до Keychain. Нічого не зберігається відкритим текстом.',
+      untouched: 'Ваші файли Claude Code і Codex не змінюються. Moly Lab лише читає їх.',
+      scanning: 'Читаємо ваші файли Claude Code і Codex…',
+      summary:
+        'знайдено: {found} · нових: {fresh} · уже додано: {added} · не можна імпортувати: {refused}',
+      selectAll: 'Вибрати всі нові',
+      clearAll: 'Зняти всі',
+      serverCount: { one: '{count} сервер', few: '{count} сервери', many: '{count} серверів' },
+      user: 'користувач',
+      project: 'проєкт',
+      inProject: 'проєкт {name}',
+      new: 'Новий',
+      added: 'Уже додано',
+      refused: 'Не можна імпортувати',
+      pick: 'Імпортувати {name}',
+      needsValue: 'Потрібне значення',
+      copied: '{names}: значення копіюється до Keychain.',
+      missing: 'У файлі немає значення для {names}. Ви додасте його після імпорту.',
+      after:
+        'Поки без значення: {names}. Moly Lab однаково додасть їх і позначить секрет як відсутній, доки ви не введете його в приховане поле, яке відкриється після імпорту.',
+      confirm: {
+        one: 'Імпортувати {count} сервер',
+        few: 'Імпортувати {count} сервери',
+        many: 'Імпортувати {count} серверів'
+      },
+      importing: 'Імпортуємо…',
+      empty: 'Сервери не знайдено',
+      emptyHint: 'Moly Lab переглянула ваші файли Claude Code і Codex та .mcp.json ваших проєктів.',
+      rescan: 'Шукати знову',
+      unreadable: 'Не вдалося прочитати {file}: {reason}',
+      done: {
+        one: 'Імпортовано {count} сервер у {space}.',
+        few: 'Імпортовано {count} сервери у {space}.',
+        many: 'Імпортовано {count} серверів у {space}.'
+      },
+      skipped: 'Пропущено {name}: {reason}',
+      claudeUser: 'Claude Code · записи користувача й проєктів',
+      mcpJson: 'Claude Code · файл проєкту',
+      codexFile: 'Codex',
+      nothingSelected: 'Нічого не вибрано · під час імпорту Moly Lab читає файли знову',
+      selected: 'вибрано: {count} · під час імпорту Moly Lab читає файли знову',
+      variable:
+        'У файлі вказано змінну {names}, а не її значення. Ви додасте значення після імпорту.',
+      sameName: 'Є ще один запис з іменем {name}. Moly Lab імпортує лише один із них.',
+      needsSecret: 'Серверу {name} потрібен секрет, перш ніж агенти зможуть ним користуватися.',
+      addSecret: 'Додати секрет',
+      addSecretFor: 'Додати секрет для {name}',
+      ready: 'Усе імпортоване готове до роботи.',
+      tag: 'Імпортовано',
+      nothing: 'Нічого не імпортовано.'
     }
   },
   comms: {
@@ -329,6 +388,17 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
     noOutput: 'Інсталятор нічого не вивів.',
     folders: 'Теки, де шукала Moly Lab'
   },
+  cliUpdate: {
+    npmPermission: 'npm не зміг записати в {folder}: доступ заборонено',
+    exitCode: 'Оновлення зупинилося з кодом виходу {code}',
+    lookupExitCode: 'Запит останньої версії зупинився з кодом виходу {code}',
+    unreadableLatest: 'Канал встановлення не повідомив версію, яку Moly Lab може прочитати',
+    belowMinimum: 'Після оновлення стоїть версія {version}; Moly Lab потрібна {minimum} або новіша',
+    toolMissing: '{tool} не знайдено',
+    timedOut: 'Оновлення не встигло завершитися',
+    stopped: 'Оновлення зупинили до завершення',
+    switchedOff: 'Автооновлення Claude Code і Codex вимкнено'
+  },
   cliCheck: {
     grokUnchecked: 'Grok {version} ще не перевірено з Moly Lab (перевірено: {checked}).'
   },
@@ -544,6 +614,7 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
     conversationLimitInvalid: 'Кількість результатів пошуку має бути цілим числом, не меншим за 1.',
     startLogFailed: 'Не вдалося записати журнал запуску.',
     workInterrupted: 'Сесію перервано.',
+    failedTurnGone: 'Цей невдалий хід уже оброблено. Надішліть нове повідомлення.',
     grok: {
       noAccount: 'Спершу додайте акаунт Grok у цей простір',
       sandboxFileUnreadable:
@@ -555,6 +626,16 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
       keyEmpty: 'Вставте API-ключ Linear.',
       keyMalformed:
         'Вставте API-ключ Linear без пробілів, керівних символів і повторного префікса Bearer.'
+    },
+    fork: {
+      unsupported: '{agent} не вміє відгалужувати чат.',
+      turnRunning: 'Ця відповідь ще пишеться. Відгалузьте чат, коли її хід закінчиться.',
+      replyGone: 'Цієї відповіді в чаті вже немає.',
+      noReply: 'У цьому ході немає відповіді агента, від якої можна відгалузити чат.',
+      noMessageId:
+        'Цю відповідь зберегла старіша версія Moly Lab, тож від неї не можна відгалузити чат.',
+      notStarted: 'Агент цього чату ще не запускався, відгалужувати нічого.',
+      failed: 'Не вдалося відгалузити чат: {message}'
     },
     archive: {
       busy: 'Перш ніж архівувати цю сесію, дочекайтеся завершення ходу, фонової роботи, стиснення контексту чи перемикання.',
@@ -612,10 +693,15 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
       folderFailed:
         'Не вдалося видалити папку цього простору {path}: {message}. Його проєктів уже немає; видаліть простір ще раз, щоб завершити.',
       repoMissing: 'Папки репозиторію {path} немає',
-      another: 'Триває інше видалення. Дочекайтеся його завершення, а потім видаліть це ще раз.'
+      another: 'Триває інше видалення. Дочекайтеся його завершення, а потім видаліть це ще раз.',
+      secretFailed:
+        'Не вдалося видалити секрет {name} проєкту {project}: {reason}. Проєкт лишається; видаліть його ще раз, щоб завершити.',
+      secretsDeleted:
+        'Секрети {names} проєкту {project} уже видалено; якщо проєкт лишається, збережіть їх знову.'
     },
     permissions: {
       optionNotOffered: 'Для цього запиту такий вибір недоступний.',
+      otherSession: 'Цей запит належить іншій сесії.',
       unavailable:
         '{agent} не пропонує {mode} у цій сесії. Виберіть інший режим для цього простору в налаштуваннях.',
       failed: '{agent} не зміг перейти в {mode}: {reason}',
@@ -706,6 +792,24 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
       commandRequired: 'MCP-серверу stdio потрібна команда',
       envNameInvalid:
         'Назви змінних середовища MCP можуть містити літери, цифри та _ і не можуть починатися з цифри',
+      importUnreadable: 'Не вдалося прочитати MCP-сервери з цього файлу',
+      importSse:
+        'Він використовує SSE, який Moly Lab не підтримує. Якщо в сервісу є звичайний HTTP, додайте цей сервер вручну.',
+      importTypeUnknown:
+        'Moly Lab не знає цього типу сервера й не може зрозуміти, як до нього підключатися.',
+      importSubstitution:
+        'Він використовує змінні ${…}, які Moly Lab не підставляє. Додайте його вручну, записавши значення явно.',
+      importCredential:
+        'Схоже, секрет записано прямо в адресу або аргументи. Додайте сервер вручну й зберігайте секрет у заголовку чи змінній середовища.',
+      importHeaders: 'Він задає більше одного заголовка, а Moly Lab зберігає один на сервер.',
+      importHeaderHelper: 'Його заголовки надходять від команди, а Moly Lab команд не запускає.',
+      importWorkingDirectory: 'Він задає робочу теку, а Moly Lab не вміє її задавати.',
+      importFieldInvalid: 'Одне з його полів записано у вигляді, який Moly Lab не може прочитати.',
+      importAdded: 'Його вже додано до Moly Lab.',
+      importNameTaken: 'У Moly Lab уже є інший сервер з назвою {name}.',
+      importChanged: 'Він змінився або зник зі свого файлу після того, як список було прочитано.',
+      importFieldsUnused:
+        'Він задає поля, які його тип підключення не використовує, тож Moly Lab втратила б частину налаштувань.',
       nameCollision:
         'MCP-сервер «{name}» також визначено в {file}. Перейменуйте його в «Налаштування → MCP-сервери».',
       migrationSaveFailed:
@@ -955,6 +1059,14 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
       noStopToNote: '{title} не застрягло на записаній зупинці, тож main до нього не прив’язати',
       noChangeNotReady: '{title} не готове, тож не може чекати без змін у коді',
       noChangeNotWaiting: '{title} не чекає на ваше рішення щодо роботи без змін у коді',
+      mergeBatch: {
+        running: 'Завдання вже перевіряються разом перед злиттям',
+        none: 'Зараз жодні завдання не перевіряються разом перед злиттям',
+        members:
+          'Разом перевіряти можна лише готові завдання та завдання, що знову проганяють тести перед злиттям',
+        tooSmall: 'Одне завдання не розділити: лишається те, що провалилося',
+        notLanded: 'Не всі завдання, що перевіряються разом, уже в main'
+      },
       notMerged: '{title} не злито, тож немає злиття, яке можна скасувати',
       fullRunGoing: 'Повний прогін тестів уже триває',
       noFullRun: 'Повний прогін тестів зараз не триває',

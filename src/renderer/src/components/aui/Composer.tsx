@@ -7,6 +7,7 @@ import { toDataUrl } from '../../../../shared/prompt-images'
 import type { DraftImage } from '../../prompt-images'
 import type { ClipboardOffer } from '../../clipboard-offer'
 import { t } from '../../strings/t'
+import { useTextDrop } from '../../text-drop'
 import { dialogOpen, isTextEntry } from '../../dom'
 import {
   filterSkills,
@@ -19,6 +20,8 @@ import {
 } from '../../skill-menu'
 import { SkillMenu } from './SkillMenu'
 import { ClipboardOfferRow } from './ClipboardOfferRow'
+import { HiddenCharactersNotice } from './HiddenCharactersNotice'
+import type { Removed } from '../../../../shared/hidden-characters'
 
 export interface ChipActions {
   attach: (files: File[], selection: TextRange) => number | null
@@ -31,12 +34,15 @@ export interface ChipActions {
   prune: (text: string) => string
   hold: (selected: string) => void
   pasteHeld: (pasted: string, selection: TextRange) => number | null
+  pasteText: (pasted: string, selection: TextRange) => number | null
+  dismissRemoved: () => void
 }
 
 interface ComposerProps {
   images: readonly DraftImage[]
   chips: ChipActions
   offer: ClipboardOffer | null
+  removed: Removed | null
   placeholder: string
   autoFocus: boolean
   onAutoFocusHandled: () => void
@@ -53,6 +59,7 @@ export function Composer({
   images,
   chips,
   offer,
+  removed,
   placeholder,
   autoFocus,
   onAutoFocusHandled,
@@ -126,8 +133,28 @@ export function Composer({
   const placeCaret = (caret: number | null): void => {
     if (caret !== null) caretAfter.current = caret
   }
+  // Text that adds nothing to the box does not render again, so a held caret would wait for the next keystroke.
+  const placeInserted = (caret: number | null, range: TextRange): void => {
+    if (caret !== range.start || range.start !== range.end) placeCaret(caret)
+  }
   const attach = (files: File[]): void => placeCaret(chips.attach(files, selection()))
   const backToText = (): void => input.current?.focus({ preventScroll: true })
+  const { dragProps, dropOffset } = useTextDrop()
+  const dropText = (event: React.DragEvent): void => {
+    const textarea = input.current
+    const at = dropOffset(event, textarea)
+    if (at === null || !textarea) return
+    const range = snapSelection(
+      chipSpans(textarea.value, images.length),
+      { start: at, end: at },
+      at
+    )
+    const caret = chips.pasteText(event.dataTransfer.getData('text/plain'), range)
+    if (caret === null) return
+    event.preventDefault()
+    placeInserted(caret, range)
+    backToText()
+  }
   const holdSelected = (event: React.ClipboardEvent<HTMLTextAreaElement>): void => {
     const { selectionStart: start, selectionEnd: end, value } = event.currentTarget
     if (start !== end) chips.hold(value.slice(start, end))
@@ -165,7 +192,10 @@ export function Composer({
           setDragging(false)
       }}
       onDrop={(event) => {
-        if (!event.dataTransfer.types.includes('Files')) return
+        if (!event.dataTransfer.types.includes('Files')) {
+          dropText(event)
+          return
+        }
         event.preventDefault()
         setDragging(false)
         attach(Array.from(event.dataTransfer.files))
@@ -180,6 +210,15 @@ export function Composer({
           }}
           onDismiss={() => {
             chips.dismissOffer()
+            backToText()
+          }}
+        />
+      )}
+      {removed && (
+        <HiddenCharactersNotice
+          removed={removed}
+          onDismiss={() => {
+            chips.dismissRemoved()
             backToText()
           }}
         />
@@ -266,11 +305,14 @@ export function Composer({
               (caret) => placeCaret(caret)
             )
           } else {
-            const caret = chips.pasteHeld(event.clipboardData.getData('text/plain'), selection())
+            const pasted = event.clipboardData.getData('text/plain')
+            const range = selection()
+            const caret = chips.pasteHeld(pasted, range) ?? chips.pasteText(pasted, range)
             if (caret !== null) event.preventDefault()
-            placeCaret(caret)
+            placeInserted(caret, range)
           }
         }}
+        {...dragProps}
         onCopy={holdSelected}
         onCut={holdSelected}
         onKeyDown={(event) => {

@@ -187,6 +187,8 @@ function validItem(value: unknown): value is ChatItem {
       (typeof value.durationMs === 'number' &&
         Number.isFinite(value.durationMs) &&
         value.durationMs >= 0)) &&
+    (value.messageId === undefined ||
+      (value.kind !== 'user' && typeof value.messageId === 'string' && value.messageId !== '')) &&
     Array.isArray(value.content) &&
     value.content.every(validBlock)
   )

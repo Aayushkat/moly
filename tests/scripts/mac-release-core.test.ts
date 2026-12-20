@@ -14,7 +14,7 @@ import {
   developerIdSecrets,
   gatekeeperAccepts,
   identityFor,
-  notaryProfile,
+  notaryAuth,
   parseIdentities,
   parseSignature,
   parseSubmission,
@@ -213,15 +213,44 @@ describe('sameSigner', () => {
   })
 })
 
-describe('notaryProfile', () => {
-  it.each([[undefined], [''], ['   ']])('stops when the profile is %j', (value) => {
-    expect(() => notaryProfile({ [NOTARY_PROFILE_VAR]: value })).toThrow(
-      /^MOLY_NOTARY_PROFILE is not set\. .*xcrun notarytool store-credentials/
-    )
+describe('notaryAuth', () => {
+  const apiKey = {
+    MOLY_NOTARY_KEY: '/tmp/key.p8',
+    MOLY_NOTARY_KEY_ID: 'KEY123',
+    MOLY_NOTARY_ISSUER: 'issuer-uuid'
+  }
+
+  it.each([[undefined], [''], ['   ']])(
+    'stops when neither is set and the profile is %j',
+    (value) => {
+      expect(() => notaryAuth({ [NOTARY_PROFILE_VAR]: value })).toThrow(
+        /^MOLY_NOTARY_PROFILE is not set\. .*xcrun notarytool store-credentials.*App Store Connect API key/
+      )
+    }
+  )
+
+  it('signs in with the keychain profile, which wins over an API key', () => {
+    expect(notaryAuth({ ...apiKey, [NOTARY_PROFILE_VAR]: ' moly-notary ' }).args).toEqual([
+      '--keychain-profile',
+      'moly-notary'
+    ])
   })
 
-  it('reads the profile name', () => {
-    expect(notaryProfile({ [NOTARY_PROFILE_VAR]: ' moly-notary ' })).toBe('moly-notary')
+  it('signs in with an App Store Connect API key', () => {
+    expect(notaryAuth(apiKey).args).toEqual([
+      '--key',
+      '/tmp/key.p8',
+      '--key-id',
+      'KEY123',
+      '--issuer',
+      'issuer-uuid'
+    ])
+  })
+
+  it('names what an incomplete API key lacks', () => {
+    expect(() =>
+      notaryAuth({ ...apiKey, MOLY_NOTARY_KEY_ID: ' ', MOLY_NOTARY_ISSUER: undefined })
+    ).toThrow(/^MOLY_NOTARY_KEY_ID, MOLY_NOTARY_ISSUER not set\./)
   })
 })
 
@@ -354,7 +383,7 @@ describe('gatekeeperAccepts', () => {
 describe('package-mac-release', () => {
   const SCRIPT = fileURLToPath(new URL('../../scripts/package-mac-release.mjs', import.meta.url))
 
-  it.runIf(onMac)('stops before building when the notary profile is not set', async () => {
+  it.runIf(onMac)('stops before building when no notary sign-in is set', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'moly-release-test-'))
     try {
       mkdirSync(join(dir, 'node_modules'))
@@ -377,7 +406,7 @@ describe('package-mac-release', () => {
       })
       expect(result.status).toBe(1)
       expect(result.stderr).toContain(
-        'package:release failed to check the notary profile: MOLY_NOTARY_PROFILE is not set.'
+        'package:release failed to check the notary sign-in: MOLY_NOTARY_PROFILE is not set.'
       )
       expect(existsSync(built)).toBe(false)
       expect(`${result.stdout}${result.stderr}`).not.toMatch(/Jane Roe|ABCDE12345|AAAAAAAA/)

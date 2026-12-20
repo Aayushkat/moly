@@ -38,7 +38,7 @@ export function BoardMenu({ state }: { state: AppState }): React.JSX.Element {
     />
   )
   return (
-    <div className="min-h-0 flex-1 overflow-auto pt-1 pb-2">
+    <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pt-1 pb-2">
       {pageRow(
         'now',
         Inbox,

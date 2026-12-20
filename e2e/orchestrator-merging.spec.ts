@@ -31,6 +31,7 @@ async function seedProject(dir: string, previewUrl?: string): Promise<void> {
     name: 'notes-app',
     slug: 'notes-app',
     repoPath: realpathSync(join(dir, 'notes-app')),
+    secrets: [],
     overrides: {}
   })
   if (previewUrl) {

@@ -14,6 +14,9 @@ export const work: Pick<Translation<'es'>, KeysOf<'work'>> = {
       'Hay archivos que cambiaron después de este punto de control: {paths}. Resuelve los conflictos antes de revertir',
     unsafePath: 'Esta ruta no es un archivo seguro dentro del worktree',
     changed: 'Un archivo cambió mientras se guardaba el punto de control; inténtalo de nuevo',
+    timedOut: 'Guardar el punto de control tardó más de {seconds} s y se detuvo',
+    paused:
+      'Los puntos de control están en pausa en este worktree durante {minutes} min tras {count} guardados lentos seguidos',
     rollback:
       'La reversión falló y algunos archivos no se pudieron restaurar; sus copias se guardan como archivos .moly-* junto a ellos'
   },
@@ -207,7 +210,8 @@ export const work: Pick<Translation<'es'>, KeysOf<'work'>> = {
         'ningún agente de aquí ({agents}) ve la habilidad {skill}; hazla visible para uno de ellos en Skill Manager'
     },
     flow: {
-      invalid: 'Un preajuste de verificación necesita al menos una habilidad, cada una una sola vez.',
+      invalid:
+        'Un preajuste de verificación necesita al menos una habilidad, cada una una sola vez.',
       placeFailed:
         'No se pudieron colocar todas las habilidades añadidas en el espacio de esta sesión, así que el preajuste de verificación no cambió. Las copias ya colocadas se quedan en el espacio.\n{reasons}',
       noSpace:
@@ -305,6 +309,8 @@ export const work: Pick<Translation<'es'>, KeysOf<'work'>> = {
       save: 'Guardar',
       saved: 'Guardado como “{name}” en Skill Manager.',
       turnOff: 'Desactivar el preajuste de verificación en esta sesión',
+      turnOffChecks: 'Desactivar verificaciones',
+      offHint: 'No se ejecutará ninguna verificación para el trabajo nuevo en esta sesión.',
       done: 'Listos: {count}',
       empty: 'Aún no hay elementos de trabajo. El agente abre uno por cada parte del trabajo.'
     },

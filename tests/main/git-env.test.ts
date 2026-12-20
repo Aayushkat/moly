@@ -36,6 +36,7 @@ function stateWithGithub(ghConfigDir: string): AppState {
     name: 'Repo',
     slug: 'repo',
     repoPath: '/repo',
+    secrets: [],
     overrides: {}
   })
   return state

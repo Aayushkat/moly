@@ -479,6 +479,47 @@
     align-items: center;
   }
 
+  .pick-box {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    color: var(--fg-2);
+  }
+  .pick-box svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .pick-box[aria-checked='true'] {
+    color: var(--accent);
+  }
+  .pick-box[aria-checked='true'] .pick-frame {
+    fill: var(--accent);
+  }
+  .pick-tick {
+    stroke: var(--on-accent);
+    stroke-width: 2.4;
+  }
+  .pick-box[aria-disabled='true'] {
+    color: var(--faint);
+  }
+  .pick-box[aria-disabled='true'] .pick-frame {
+    stroke-dasharray: 2.2 2.2;
+  }
+  .row:has(.pick-box[aria-checked='true']),
+  .ask:has(.pick-box[aria-checked='true']) {
+    background: var(--sel);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+
   .side-row {
     display: flex;
     align-items: center;
@@ -818,7 +859,9 @@
 
   /* A question or permission on the Board. */
   /* With the border, content sits 12px in, where the result rows below start. */
+  /* Body and actions line up with the name; a pick box in the head pushes it right. */
   .ask {
+    --ask-indent: 22px;
     padding: 11px;
     border: 1px solid var(--line-strong);
     border-radius: 6px;
@@ -826,6 +869,9 @@
   .ask:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 1px;
+  }
+  .ask:has(.pick-box) {
+    --ask-indent: 46px;
   }
   .reply-field {
     display: flex;
@@ -1410,12 +1456,53 @@
     color: var(--fg);
     font-weight: 700;
   }
+  .history-chart > svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+  .history-chart .grid {
+    stroke: var(--line);
+  }
+  .history-chart .base {
+    stroke: var(--line-strong);
+  }
+  .history-chart .axis {
+    fill: var(--muted);
+    font: 10px var(--font-mono);
+  }
+  .history-chart .line {
+    fill: none;
+    stroke-linejoin: round;
+  }
+  .history-chart .ink {
+    color: var(--fg-2);
+    stroke: var(--fg-2);
+    stroke-width: 1.5;
+  }
+  .history-chart .ink.faint {
+    color: var(--faint);
+    stroke: var(--faint);
+  }
+  .history-chart .cross {
+    stroke: var(--muted);
+    stroke-dasharray: 2 2;
+  }
+  .history-swatch {
+    width: 26px;
+    height: 10px;
+    overflow: visible;
+    flex: none;
+  }
   /* Near and at the limit differ by pattern, not only colour: stripes from 80%, cross-hatch at 100%. */
-  .limits-popover .bar {
+  .limits-popover .bar,
+  .bar.patterned {
     height: 6px;
     border-radius: 3px;
   }
-  .limits-popover .bar.warn > span {
+  .limits-popover .bar.warn > span,
+  .bar.patterned.warn > span {
     background: repeating-linear-gradient(
       135deg,
       var(--st-paused) 0 3px,
@@ -1427,6 +1514,12 @@
       repeating-linear-gradient(45deg, var(--st-error) 0 1px, transparent 1px 3px),
       repeating-linear-gradient(135deg, var(--st-error) 0 1px, transparent 1px 3px),
       color-mix(in srgb, var(--st-error) 40%, transparent);
+  }
+  .bar.patterned.full > span {
+    background:
+      repeating-linear-gradient(45deg, var(--st-paused) 0 1px, transparent 1px 3px),
+      repeating-linear-gradient(135deg, var(--st-paused) 0 1px, transparent 1px 3px),
+      color-mix(in srgb, var(--st-paused) 40%, transparent);
   }
   .test-bar-failed {
     background: repeating-linear-gradient(
@@ -1556,7 +1649,8 @@
 }
 
 @layer components {
-  .space-tab:has(> .refused-move-fixed) {
+  .space-tab:has(> .refused-move-fixed),
+  .rail-item:has(> .refused-move-fixed) {
     anchor-name: --refused-move;
     anchor-scope: --refused-move;
   }
@@ -1564,6 +1658,10 @@
     position-anchor: --refused-move;
     left: anchor(left);
     top: anchor(bottom);
+  }
+  .rail-item > .refused-move-fixed {
+    left: anchor(right);
+    top: anchor(top);
   }
 }
 

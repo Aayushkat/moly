@@ -20,6 +20,7 @@ export interface SelfCheckDeps {
   onStopped?: StartOptions['onStopped']
   signal?: AbortSignal
   pathValue: string
+  nodeRunner: string
   state: () => AppState
   record?: (versions: CliVersions) => void
   emit?: (event: MolyEvent) => void
@@ -48,6 +49,7 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<CliCheck> {
       results.push(
         await runOne(selfCheck, {
           pathValue,
+          nodeRunner: deps.nodeRunner,
           state,
           tmpRoot,
           signal: deps.signal,

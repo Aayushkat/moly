@@ -80,6 +80,7 @@ describe('preview devices', () => {
         name: id,
         slug: id,
         repoPath: '/repo',
+        secrets: [],
         overrides: {}
       }))
       s.tasks = [taskOf('one', { projectId: 'a' })]

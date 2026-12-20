@@ -100,6 +100,7 @@ function setup(): {
       slug: 'project',
       repoPath: dir,
       spaceId,
+      secrets: [],
       overrides: {}
     })
   })

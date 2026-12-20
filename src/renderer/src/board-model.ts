@@ -1,11 +1,12 @@
 import { sessionBackgroundRunning } from './background-count'
-import { sessionGlyph } from './glyphs'
+import { sessionGlyph, type GlyphState } from './glyphs'
 import { isLiveSession } from '../../shared/sessions'
 import { sidebarItems } from '../../shared/sidebar-order'
 import { removalUnfinished } from '../../shared/sessions'
 import type {
   AgentKind,
   ConversationResult,
+  ConversationSnippetSegment,
   BackgroundItem,
   AppState,
   PermissionRequest,
@@ -13,7 +14,8 @@ import type {
   QuickReplyState,
   Session,
   SessionStatus,
-  Space
+  Space,
+  Task
 } from '../../shared/types'
 
 import type { OrchestratorState } from '../../shared/orchestrator/state'
@@ -21,6 +23,7 @@ import { t } from './strings/t'
 import { agentName } from './format'
 import { ledWork, type LedWork } from './board-orchestrators'
 import { orderNeedsYou, type NeedsYou } from './needs-you'
+import { markWordStarts, searchWords, startsEveryWord } from './word-start-match'
 
 export type SpaceTagData = Pick<Space, 'id' | 'name' | 'color' | 'icon'>
 
@@ -82,6 +85,11 @@ function laneUrgency(lane: BoardLane): number {
 
 type QuickReplies = Record<string, QuickReplyState>
 
+// Run by an orchestrator: its conversation, its planner, or the session building a task.
+function isLed(session: Session, task: Task | undefined): boolean {
+  return Boolean(session.planner || task?.orchestratorHome || session.id === task?.builderSessionId)
+}
+
 // A question that waits for an answer: one the agent asked with its question tool, or one it ended
 // its turn on that Moly offers replies for.
 export function pendingQuestion(
@@ -103,6 +111,74 @@ export function sessionNeedsYou(
     Boolean(quickReplies[session.id]?.restored) ||
     pendingQuestion(session.id, quickReplies) !== undefined
   )
+}
+
+export type BulkRefusal = 'gone' | 'removing' | 'checker' | 'led'
+
+export interface BulkRecipient {
+  sessionId: string
+  name: string
+  worktree: string
+  // The text answers a question the session asked, or the operator wait it stopped on.
+  answers: boolean
+}
+
+export interface BulkRefused {
+  sessionId: string
+  // Empty when the session no longer exists.
+  name: string
+  reason: BulkRefusal
+}
+
+export interface BulkTargets {
+  eligible: BulkRecipient[]
+  ineligible: BulkRefused[]
+}
+
+export function bulkRefusal(
+  session: Session | undefined,
+  task: Task | undefined
+): BulkRefusal | null {
+  if (!session || !isLiveSession(session, { includeRemoving: true })) return 'gone'
+  if (session.removing) return 'removing'
+  if (session.checker) return 'checker'
+  return isLed(session, task) ? 'led' : null
+}
+
+export function refusalText(refusal: BulkRefusal): string {
+  return t(`board.bulk.reason.${refusal}`)
+}
+
+// The reason a row cannot be picked, for its line. A session being removed already says so there.
+export function pickReason(refusal: BulkRefusal | null): string | null {
+  return refusal === null || refusal === 'removing' ? null : refusalText(refusal)
+}
+
+// Who a reply sent to several sessions can reach. The main process decides again when the text is
+// sent; this only says what the picker may offer.
+export function bulkTargets(
+  state: AppState,
+  live: { quickReplies: QuickReplies },
+  selectedIds: readonly string[]
+): BulkTargets {
+  const targets: BulkTargets = { eligible: [], ineligible: [] }
+  const sessionsById = new Map(state.sessions.map((session) => [session.id, session]))
+  const tasksById = new Map(state.tasks.map((task) => [task.id, task]))
+  for (const sessionId of new Set(selectedIds)) {
+    const session = sessionsById.get(sessionId)
+    const reason = bulkRefusal(session, session && tasksById.get(session.taskId))
+    if (reason) targets.ineligible.push({ sessionId, name: session?.name ?? '', reason })
+    else if (session)
+      targets.eligible.push({
+        sessionId,
+        name: session.name,
+        worktree: tasksById.get(session.taskId)?.title ?? '',
+        answers:
+          pendingQuestion(sessionId, live.quickReplies)?.kind === 'native' ||
+          Boolean(session.operatorWait?.reason)
+      })
+  }
+  return targets
 }
 
 export interface SessionMark {
@@ -134,6 +210,16 @@ export function sessionMark(
       live.requests
     )
   }
+}
+
+export function recipientGlyph(
+  session: Session | undefined,
+  sessions: Session[],
+  live: Parameters<typeof sessionMark>[2],
+  failed: boolean
+): GlyphState {
+  if (failed) return 'error'
+  return session ? sessionGlyph(sessionMark(session, sessions, live)) : 'idle'
 }
 
 function cardOf(
@@ -195,7 +281,7 @@ export function boardModel(
     const cards = (sessionsByTaskId.get(task.id) ?? []).map((session) => {
       // The orchestrator's own cards say when a builder stops, and ask its questions.
       const builder = session.id === task.builderSessionId
-      const led = builder || task.orchestratorHome === true
+      const led = isLed(session, task)
       const silent = session.removing || board.led.asking.has(session.id)
       const pending = session.removing ? [] : (requestsBySessionId.get(session.id) ?? [])
       const ask = (kind: NeedsYou['kind'], title: string): void => {
@@ -302,24 +388,54 @@ function isWorking(card: BoardCard): boolean {
   return card.status === 'running' && !card.needsYou
 }
 
-export interface PaletteRow {
-  kind: 'needs-you' | 'session' | 'space' | 'project' | 'task' | 'action'
+interface SessionRowText {
+  title: ConversationSnippetSegment[]
+  untitled: boolean
+  detail: ConversationSnippetSegment[]
+}
+
+interface ActionRow {
+  kind: 'needs-you' | 'space' | 'project' | 'task' | 'action'
   id: string
   label: string
 }
+
+interface SessionPaletteRow {
+  kind: 'session'
+  id: string
+  label: string
+  text: SessionRowText
+}
+
+export type PaletteRow = ActionRow | SessionPaletteRow
 
 export interface ConversationRow extends ConversationResult {
   kind: 'conversation'
   id: string
   label: string
+  heading: string
   session: Session
 }
 
-export function paletteSessionLabel(state: AppState, session: Session): string {
-  return t(session.archivedAt ? 'palette.archivedSession' : 'palette.session', {
+function chatTitle(session: Session): string {
+  return session.nameSetByHand || !isDefaultName(session.name) ? session.name : ''
+}
+
+function chatDetail(state: AppState, session: Session): string {
+  return t('palette.session', {
     agent: agentName(session.agent),
     task: state.tasks.find((task) => task.id === session.taskId)?.title ?? ''
   })
+}
+
+function sessionLabel(title: string, detail: string, archived: boolean): string {
+  return [title || t('palette.untitled'), detail, archived ? t('palette.archived') : '']
+    .filter(Boolean)
+    .join(' · ')
+}
+
+export function paletteSessionLabel(state: AppState, session: Session): string {
+  return sessionLabel(chatTitle(session), chatDetail(state, session), Boolean(session.archivedAt))
 }
 
 export function conversationRows(
@@ -330,17 +446,19 @@ export function conversationRows(
     const session = state.sessions.find(
       (session) => session.id === match.sessionId && !session.supersededBy
     )
-    return session
-      ? [
-          {
-            ...match,
-            kind: 'conversation',
-            id: `${match.sessionId}:${match.itemId}`,
-            label: [session.name, paletteSessionLabel(state, session)].filter(Boolean).join(' · '),
-            session
-          }
-        ]
-      : []
+    if (!session) return []
+    const title = chatTitle(session)
+    const detail = chatDetail(state, session)
+    return [
+      {
+        ...match,
+        kind: 'conversation',
+        id: `${match.sessionId}:${match.itemId}`,
+        label: sessionLabel(title, detail, Boolean(session.archivedAt)),
+        heading: sessionLabel(title, detail, false),
+        session
+      }
+    ]
   })
 }
 
@@ -380,28 +498,55 @@ export function projectLabel(state: AppState, project: Project): string {
     : name
 }
 
+function isDefaultName(name: string): boolean {
+  const base = t('session.defaultName')
+  return name.startsWith(base) && /^( \d+)?$/.test(name.slice(base.length))
+}
+
 export function paletteModel(state: AppState, board: BoardModel, query: string): PaletteRow[] {
-  const search = query.trim().toLowerCase()
+  const search = query.trim()
   if (search.startsWith('>')) {
+    const typed = search.slice(1).trim()
+    const words = searchWords(typed)
     return (['newTask', 'newSession', 'settings', 'toggleSidebar', 'appearance'] as const)
       .map((id) => ({ kind: 'action' as const, id, label: t(`palette.${id}`) }))
-      .filter((row) => row.label.toLowerCase().includes(search.slice(1).trim()))
+      .filter((row) => !typed || startsEveryWord(row.label, words))
   }
-  const sessions: PaletteRow[] = [...state.sessions]
+  const words = searchWords(search)
+  const sessions = [...state.sessions]
     .filter((session) => !session.supersededBy)
     .sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt))
-    .map((session) => ({
-      kind: 'session',
-      id: session.id,
-      label: paletteSessionLabel(state, session)
-    }))
+    .map((session) => {
+      const title = chatTitle(session)
+      const detail = chatDetail(state, session)
+      const archived = Boolean(session.archivedAt)
+      const row: SessionPaletteRow = {
+        kind: 'session',
+        id: session.id,
+        label: sessionLabel(title, detail, archived),
+        text: {
+          title: markWordStarts(title || t('palette.untitled'), title ? words : []),
+          untitled: !title,
+          detail: markWordStarts(detail, words)
+        }
+      }
+      return {
+        row,
+        searchable: `${title} ${detail} ${archived ? t('palette.archived') : ''}`,
+        nameHit: startsEveryWord(title, words)
+      }
+    })
   const attention: PaletteRow[] = board.needsYou.map((row) => ({
     kind: 'needs-you',
     id: row.requestId ?? row.sessionId,
     label: row.title
   }))
-  if (!search) return [...attention, ...sessions]
-  return [
+  if (!search) return [...attention, ...sessions.map(({ row }) => row)]
+  const matchingSessions = sessions
+    .filter(({ searchable }) => startsEveryWord(searchable, words))
+    .sort((a, b) => Number(b.nameHit) - Number(a.nameHit))
+    .map(({ row }) => row)
+  const labelled: PaletteRow[] = [
     ...attention,
     ...state.spaces
       .filter((space) => !space.hidden)
@@ -411,9 +556,9 @@ export function paletteModel(state: AppState, board: BoardModel, query: string):
       id: project.id,
       label: projectName(state, project)
     })),
-    ...state.tasks.map((task) => ({ kind: 'task' as const, id: task.id, label: task.title })),
-    ...sessions
-  ].filter((row) => row.label.toLowerCase().includes(search))
+    ...state.tasks.map((task) => ({ kind: 'task' as const, id: task.id, label: task.title }))
+  ]
+  return [...labelled.filter((row) => startsEveryWord(row.label, words)), ...matchingSessions]
 }
 
 export function mostUrgentSession(model: BoardModel): string | null {

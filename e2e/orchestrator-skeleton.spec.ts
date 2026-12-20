@@ -32,6 +32,7 @@ async function seedProject(dir: string, folder: string): Promise<void> {
     name: 'notes-app',
     slug: 'notes-app',
     repoPath: realpathSync(folder),
+    secrets: [],
     overrides: {}
   })
   await mkdir(join(dir, 'user-data'), { recursive: true })

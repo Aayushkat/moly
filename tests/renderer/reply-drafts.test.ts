@@ -232,32 +232,36 @@ const request: PermissionRequest = {
   ]
 }
 
-it('a denial sends its reason after the denial', async () => {
-  const calls: string[] = []
-  mockMoly({
-    respondPermission: vi.fn(async (_id: string, option: string) => void calls.push(option)),
-    sendPrompt: vi.fn(async (_id: string, text: string) => {
-      calls.push(text)
-      return {}
-    })
-  })
+it('a denial sends its reason with the denial', async () => {
+  const denyWithReason = vi.fn(async () => ({}))
+  mockMoly({ denyWithReason })
   setReplyDraft('s1/permission/r', 'Not on main')
   await sendBoardReply('s1/permission/r', 's1', 'Not on main', request)
-  expect(calls).toEqual(['no', 'Not on main'])
+  expect(denyWithReason).toHaveBeenCalledWith('s1', 'r', 'Not on main')
   expect(useMoly.getState().replyDrafts).toEqual({})
+  expect(useMoly.getState().actionErrors).toEqual({})
 })
 
-it('a denial that fails keeps its reason on the card; a reason that fails after it moves to the chat', async () => {
-  mockMoly({ respondPermission: vi.fn(async () => Promise.reject(new Error('No answer'))) })
+it('a denial that fails with its card still open keeps the reason on the card', async () => {
+  useMoly.setState({ requests: [request] })
+  mockMoly({ denyWithReason: vi.fn(async () => Promise.reject(new Error('No answer'))) })
   setReplyDraft('s1/permission/r', 'Not on main')
   await sendBoardReply('s1/permission/r', 's1', 'Not on main', request)
   expect(useMoly.getState().replyDrafts).toEqual({ 's1/permission/r': 'Not on main' })
   expect(useMoly.getState().replyErrors).toEqual({ 's1/permission/r': 'No answer' })
+  expect(useMoly.getState().drafts).toEqual({})
+})
 
-  mockMoly({
-    respondPermission: vi.fn(async () => {}),
-    sendPrompt: vi.fn(async () => Promise.reject(new Error('Not sent')))
-  })
+it('a reason that could not be steered is not put back anywhere; a failed denial after the card closed moves it to the chat', async () => {
+  mockMoly({ denyWithReason: vi.fn(async () => ({ steerError: 'Could not steer' })) })
+  setReplyDraft('s1/permission/r', 'Not on main')
+  await sendBoardReply('s1/permission/r', 's1', 'Not on main', request)
+  expect(useMoly.getState().replyDrafts).toEqual({})
+  expect(useMoly.getState().drafts).toEqual({})
+  expect(useMoly.getState().actionErrors).toEqual({ s1: 'Could not steer' })
+
+  mockMoly({ denyWithReason: vi.fn(async () => Promise.reject(new Error('Not sent'))) })
+  setReplyDraft('s1/permission/r', 'Not on main')
   await sendBoardReply('s1/permission/r', 's1', 'Not on main', request)
   expect(useMoly.getState().replyDrafts).toEqual({})
   expect(useMoly.getState().drafts).toEqual({ s1: 'Not on main' })

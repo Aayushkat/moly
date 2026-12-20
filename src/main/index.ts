@@ -22,6 +22,7 @@ import {
 import { startSessionExpiry } from './session-expiry'
 import { EMPTY_IDENTITY } from '../shared/types'
 import { spaceAgents, startableAgents } from '../shared/start-accounts'
+import { anyClashFixing, endClashFixesAtLaunch } from '../shared/local-merge'
 import { agentsSeeingSkills } from './skills/skill-reach'
 import type { Run } from '../shared/orchestrator/builders'
 import { gitIdentityEnv } from './git-env'
@@ -39,6 +40,8 @@ import { openBrowserLink } from './open-browser-link'
 import { previewSessionIds } from '../shared/session-preview'
 import { LinearAccounts } from './linear/accounts'
 import { JiraAccounts } from './jira/accounts'
+import { ProjectSecrets } from './secrets/project-secrets'
+import { SecretRequests } from './secrets/secret-requests'
 import {
   app,
   clipboard,
@@ -90,12 +93,16 @@ import { recentGhTokens } from './accounts/recent-gh-tokens'
 import {
   findCliOnPath,
   findGitBashOnPath,
+  minimumVersion,
+  readCliVersion,
   requireCli,
   requireGh,
   resolvePackageBin
 } from './agents/adapters'
+import { processChannelRunner } from './agents/channel-runner'
 import type { CliCommand } from './agents/cli-command'
 import { CliInstallService } from './agents/cli-install'
+import { CliUpdater } from './agents/cli-updater'
 import { installerCommand } from './agents/cli-installers'
 import { PromptImageStash } from './agents/prompt-images'
 import { SessionManager } from './agents/session-manager'
@@ -109,6 +116,7 @@ import { WINDOW_BACKGROUND, hideMenuBar, paintCaption, windowChrome } from './wi
 import { projectGitEnv } from './git-env'
 import type { LaunchDeps } from './launch'
 import { registerIpc } from './ipc'
+import { nodeRunner } from './process/node-runner'
 import { McpChanges } from './mcp-changes'
 import { migrateMcpState } from './mcp-migration'
 import { blockerHold, caffeinateHold, KeepAwake, sessionsKeepAwake } from './keep-awake'
@@ -122,6 +130,7 @@ import { setClaudeCredentials } from './secrets/claude-credentials'
 import { secretsFor } from './secrets/select'
 import { SwitchController } from './limits/switch-controller'
 import { SignInRecoveryController } from './accounts/sign-in-recovery-controller'
+import { LimitHistoryStore } from './limits/limit-history-store'
 import { LimitPause, PAUSE_TICK_MS } from './limits/limit-pause'
 import { sendWindowMessage } from './limits/window-message'
 import { LimitService } from './limits/limit-service'
@@ -147,6 +156,7 @@ import {
   localMergeAtTurnStart,
   type LocalMergeDeps
 } from './finish/local-merge'
+import { startIdlePull } from './finish/idle-pull'
 import { KeyedQueue } from './keyed-queue'
 import { stateReconciler } from './state-reconciler'
 import { FreezeExpiry } from './accounts/freeze-expiry'
@@ -231,7 +241,7 @@ import { Picker } from './preview/picker/picker'
 import { ColorSchemeOverride } from './preview/color-scheme'
 import { PinBoard } from './frontend/pins'
 import { FrontendBatches } from './frontend/batch'
-import { FrontendTurns } from './frontend/frontend-turns'
+import { AgentTurns } from './checkpoints/agent-turns'
 import { ConsoleErrors } from './frontend/console-errors'
 import { DirectEdits } from './frontend/edit-session'
 import { ThemeService } from './theme'
@@ -344,9 +354,15 @@ function loadRenderer(window: BrowserWindow): Promise<void> {
     : window.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
+const NODE_RUNNER = nodeRunner(
+  systemSupported && platform === 'mac',
+  app.isPackaged,
+  process.execPath
+)
+
 const INSTALL_HELPER: Helper = {
   script: join(__dirname, 'install-helper.js'),
-  execPath: process.execPath
+  execPath: NODE_RUNNER
 }
 
 interface SettledInstall {
@@ -471,7 +487,7 @@ async function start(): Promise<void> {
         : { platform },
     shimsDir: paths.shimsDir(),
     codexWrapperFile: paths.codexWrapper(),
-    policy: { runner: process.execPath, script: join(__dirname, 'guard-policy.js') }
+    policy: { runner: NODE_RUNNER, script: join(__dirname, 'guard-policy.js') }
   }
   await installGuards({
     ...launchers,
@@ -587,6 +603,10 @@ async function start(): Promise<void> {
     store,
     refreshIdentities: () => manager.refreshIdentities()
   })
+  const projectSecrets = new ProjectSecrets({
+    store,
+    refreshIdentities: () => manager.refreshIdentities()
+  })
   const keepAwake = new KeepAwake({
     hold: platform === 'windows' ? blockerHold(powerSaveBlocker) : caffeinateHold(spawnProcess),
     onError: reportOnce
@@ -606,6 +626,7 @@ async function start(): Promise<void> {
     // Whole ms, as a holder file and the watchdog's arguments hold the start.
     self: { pid: process.pid, startedAt: Math.round(Date.now() - process.uptime() * 1000) },
     watchdogScript: join(__dirname, 'lid-watchdog.js'),
+    nodeRunner: NODE_RUNNER,
     startLog,
     writeLog: appendStartLog,
     powerSource: () => (powerMonitor.isOnBatteryPower() ? 'dc' : 'ac'),
@@ -890,6 +911,7 @@ async function start(): Promise<void> {
     emit,
     gitEnv,
     launchDeps,
+    nodeRunner: NODE_RUNNER,
     startLog: appendStartLog
   })
   if (platform === 'mac') {
@@ -912,7 +934,8 @@ async function start(): Promise<void> {
     tokens: previewTokens,
     port: loopback.port,
     launcherPath: join(__dirname, 'preview-driver-launcher.js'),
-    binPath: resolvePackageBin('chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js')
+    binPath: resolvePackageBin('chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js'),
+    nodePath: NODE_RUNNER
   }
   const previewLeases = new PreviewLeases({
     onChange: (sessionId, holder) => previews.setDriver(sessionId, holder)
@@ -987,7 +1010,18 @@ async function start(): Promise<void> {
     resumeElsewhere: (id) => switchController.resumeElsewhere(id)
   })
   const stopLimitPause = manager.onTurnEnd((event) => limitPause.onTurnEnd(event))
+  const limitHistory = new LimitHistoryStore({
+    file: paths.limitHistoryFile(),
+    accountIds: () => store.get().aiAccounts.map(({ id }) => id),
+    report: reportOnce
+  })
+  await limitHistory.load()
   const stopLimitRecheck = limits.onUpdate(() => {
+    try {
+      limitHistory.record(limits.all())
+    } catch (error) {
+      reportOnce(messageOf(error))
+    }
     try {
       limitPause.recheck()
     } catch (error) {
@@ -1109,6 +1143,9 @@ async function start(): Promise<void> {
   const stopLocalMergeTurns = manager.onTurnEnd((event) => {
     void localMergeAtTurnEnd(localMerge, event)
   })
+  const stopIdlePull = startIdlePull(localMerge, (message) =>
+    console.error('Pulling the folder branch into an idle task failed', message)
+  )
   const stopOrchestratorStarts = manager.beforeDispatch(async (id) =>
     orchestratorWork.turnStarted(id)
   )
@@ -1255,6 +1292,7 @@ async function start(): Promise<void> {
     store,
     pathValue: resolveShellPath,
     freshPathValue: refreshShellPath,
+    nodeRunner: NODE_RUNNER,
     emit,
     molylabMcp
   })
@@ -1264,12 +1302,40 @@ async function start(): Promise<void> {
     refresh: (agent) => cliCheck.refresh(agent),
     emit
   })
+  // A test run starts the fake agent and must never touch the machine's real CLIs.
+  const cliUpdater = process.env['MOLY_AGENT_COMMAND']?.trim()
+    ? null
+    : new CliUpdater({
+        platform,
+        store,
+        runner: processChannelRunner(),
+        shellEnv: async () => ({
+          ...cleanAmbientEnv(await resolveShellEnv()),
+          PATH: await refreshShellPath()
+        }),
+        findCli: findCliOnPath,
+        readVersion: readCliVersion,
+        minimumVersion,
+        busy: (agent) =>
+          manager.agentBusy(agent) || cliCheck.isRunning() || cliInstall.installing(agent),
+        holdStarts: (agent, settled, deadlineMs) => manager.holdStarts(agent, settled, deadlineMs),
+        onTurnEnd: (handler) => manager.onTurnEnd(handler),
+        refresh: (agent) => cliCheck.refresh(agent),
+        releaseAtIdle: (agent) => manager.releaseAtIdle(agent),
+        lockFolder: os.tmpdir(),
+        publish: (status) => emit({ type: 'cli-updates', status })
+      })
+  window.webContents.on('did-finish-load', () => {
+    if (cliUpdater) emit({ type: 'cli-updates', status: cliUpdater.status() })
+  })
+  void cliUpdater?.start()
   const accounts = new AccountService({
     shellEnv: resolveShellEnv,
     openUrl: openBrowserLink,
     copyText: (text) => clipboard.writeText(text),
     store,
     emit,
+    forgetLimitHistory: (accountId) => limitHistory.forget(accountId),
     pathValue: resolveShellPath,
     isInUse: (accountId) => manager.isAccountInUse(accountId),
     signedInAgain: (accountId, source) => {
@@ -1302,7 +1368,7 @@ async function start(): Promise<void> {
   await accounts.recoverSignIn().catch((error: unknown) => {
     console.error('Cleaning up a sign-in a crash left failed', error)
   })
-  const frontendTurns = new FrontendTurns({
+  const agentTurns = new AgentTurns({
     store,
     sessions: manager,
     checkpointsDir: paths.checkpointsDir(),
@@ -1336,11 +1402,11 @@ async function start(): Promise<void> {
     batches
   })
   const stopTaskRemoval = manager.onTaskRemoved((taskId) => {
-    frontendTurns.forget(taskId).catch((error: unknown) => {
+    agentTurns.forget(taskId).catch((error: unknown) => {
       console.error("Removing a task's checkpoints failed", error)
     })
   })
-  frontendTurns.closeInterrupted()
+  agentTurns.closeInterrupted()
   const adviceFolders = {
     worktrees: paths.worktreeRoot(),
     accounts: paths.accountsRoot(),
@@ -1438,8 +1504,19 @@ async function start(): Promise<void> {
   })
   skillAgents.register(molylabMcp)
   molylabMcp.onRevoke((id) => skillAgents.cancelSession(id))
+  const secretRequests = new SecretRequests({
+    state: () => store.get(),
+    secrets: projectSecrets,
+    emit,
+    deliver: (id, text) =>
+      manager.enqueue(id, { origin: 'message', text, startsTurn: true }).then(() => {})
+  })
+  secretRequests.register(molylabMcp)
+  molylabMcp.onRevoke((id) => secretRequests.cancelSession(id))
   lateObservers.push((event) => {
-    if (event.type === 'state') skillAgents.reconcile()
+    if (event.type !== 'state') return
+    skillAgents.reconcile()
+    secretRequests.reconcile()
   })
   const skillChecks = scheduleSkillChecks(
     async () => (await skills.api.readSkillUpdates()).mode,
@@ -1583,17 +1660,20 @@ async function start(): Promise<void> {
     skillAgents,
     skills,
     linearAccounts,
+    projectSecrets,
+    secretRequests,
     jiraAccounts,
     previews,
     colorScheme,
     pins,
-    frontendTurns,
+    agentTurns,
     batches,
     edits,
     consoleErrors,
     switchController,
     limitPause,
     limits,
+    limitHistory,
     storage,
     cleaner,
     store,
@@ -1602,6 +1682,7 @@ async function start(): Promise<void> {
     accounts,
     cliCheck,
     cliInstall,
+    cliUpdater,
     mcp,
     shellEnv: resolveShellEnv,
     gitEnv,
@@ -1614,7 +1695,8 @@ async function start(): Promise<void> {
         if (savedDiagnostics.has(path)) shell.showItemInFolder(path)
       }
     },
-    window
+    window,
+    nodeRunner: NODE_RUNNER
   })
   let shuttingDown = false
   let stopped = false
@@ -1640,6 +1722,7 @@ async function start(): Promise<void> {
     stopAuthorTurns()
     skillChecks.stop()
     skillAgents.dispose()
+    secretRequests.dispose()
     skillUpdatesAbort.abort()
     powerMonitor.removeListener('resume', skillChecks.wake)
     picker.disposeAll()
@@ -1663,7 +1746,7 @@ async function start(): Promise<void> {
     stopSignInRecovery()
     stopTaskRemoval()
     consoleErrors.dispose()
-    frontendTurns.dispose()
+    agentTurns.dispose()
     edits.dispose()
     messenger.dispose()
     stopSpawnedNotifications()
@@ -1671,6 +1754,7 @@ async function start(): Promise<void> {
     stopFastStarts()
     stopLocalMergeStarts()
     stopLocalMergeTurns()
+    stopIdlePull()
     stopOrchestratorStarts()
     stopOrchestratorQuestions()
     stopWorkTurns()
@@ -1695,6 +1779,7 @@ async function start(): Promise<void> {
     const results = await Promise.allSettled([
       step('higgsfield', () => higgsfield.dispose()),
       step('skill-agents', () => skillAgents.drain()),
+      step('secret-requests', () => secretRequests.drain()),
       step('skills', () => skills.drain()),
       step('limits', () => limits.stop()),
       step('orchestrator-work', () => orchestratorWork.dispose()),
@@ -1704,6 +1789,7 @@ async function start(): Promise<void> {
       step('account-checks', () => accounts.stopHealthChecks()),
       step('self-check', () => cliCheck.cancel()),
       step('cli-install', () => cliInstall.dispose()),
+      step('cli-update', async () => cliUpdater?.dispose()),
       step('outside-apps', () => outsideApps.stop()),
       step('loopback', () => loopback.stop())
     ])
@@ -1741,6 +1827,7 @@ async function start(): Promise<void> {
       problems.push({ message: messageOf(error) })
     }
     await step('command-stats', () => commandStats.flush())
+    await step('limit-history', () => limitHistory.flush())
     try {
       await step('window', () => windowMemory.flush())
     } catch (error) {
@@ -1898,7 +1985,7 @@ async function start(): Promise<void> {
     agentNotes.reconcile(sessionIds)
     devServers.reconcile(state)
     edits.reconcile(sessionIds)
-    frontendTurns.reconcile(sessionIds)
+    agentTurns.reconcile(sessionIds)
     previews.reconcile(sessionIds)
     previews.select(
       state.settings.boardSelected || !state.settings.spaceId
@@ -2035,17 +2122,32 @@ async function start(): Promise<void> {
       hidden
     )
   }
+  // Read before resumeAfterLaunch clears it.
+  const closedByQuit = store.get().closedByQuit === true
+  // After the resume, failed or not: a fix no turn will end must still show its bar. Saved only
+  // when there is a fix to decide on.
+  const endStaleClashFixes = (): void => {
+    if (anyClashFixing(store.get()))
+      store.update((draft) => endClashFixesAtLaunch(draft, closedByQuit))
+  }
   // Resumed sessions report to the renderer, so they start once it has loaded.
   manager
     .resumeAfterLaunch()
-    .then(async () => {
-      await checkSessions.sweep()
-      if (quitting) return
-      await checkSessions.recover()
-      await orchestratorWork.reconcileAll(projectIds())
-      // A task saved while waiting sees no change of connection after a restart.
-      if (net.isOnline()) await orchestratorWork.connectionBack(projectIds())
-    })
+    .then(
+      async () => {
+        endStaleClashFixes()
+        await checkSessions.sweep()
+        if (quitting) return
+        await checkSessions.recover()
+        await orchestratorWork.reconcileAll(projectIds())
+        // A task saved while waiting sees no change of connection after a restart.
+        if (net.isOnline()) await orchestratorWork.connectionBack(projectIds())
+      },
+      (error: unknown) => {
+        endStaleClashFixes()
+        throw error
+      }
+    )
     .then(() => limitPause.tick())
     .catch((error: unknown) => {
       reportOnce(messageOf(error))

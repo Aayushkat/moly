@@ -104,6 +104,7 @@ it('gives the token only to its space and clears every space and the token on re
       name: space.name,
       slug: space.slug,
       repoPath: '/repo',
+      secrets: [],
       overrides: {}
     }))
   })

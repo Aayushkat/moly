@@ -259,6 +259,7 @@ export const chat: Pick<Translation<'ru'>, KeysOf<'chat'>> = {
       list_skills: 'Показал навыки',
       skill_status: 'Прочитал статус навыка',
       request_skill: 'Запросил навык',
+      request_secret: 'Запросил секреты',
       start_work: 'Начал работу',
       work_built: 'Завершил сборку',
       report_check: 'Сообщил о проверке',
@@ -346,6 +347,12 @@ export const chat: Pick<Translation<'ru'>, KeysOf<'chat'>> = {
     liveCompacting: 'Сжатие…',
     liveSwitching: 'Переключение на {account}…',
     liveTool: 'Выполняется: {title}',
+    retryRateLimited: 'Лимит запросов · повтор',
+    retryBusy: 'Сервер занят · повтор',
+    retryReconnecting: 'Связь с {agent} потеряна · повтор',
+    retryCount: '({attempt}/{max})',
+    retryTitle: '{label} {count}',
+    retryWaited: 'прошло {time}',
     reconnecting: 'Переподключение…',
     starting: '{agent} запускается…',
     openImage: 'Открыть изображение',
@@ -433,6 +440,20 @@ export const chat: Pick<Translation<'ru'>, KeysOf<'chat'>> = {
     steps: { one: '{count} шаг', few: '{count} шага', many: '{count} шагов' },
     stepsSummary: '{steps} · {duration}',
     composerLabel: 'Сообщение',
+    hiddenRemoved: {
+      one: 'Удалён {count} скрытый символ',
+      few: 'Удалено {count} скрытых символа',
+      many: 'Удалено {count} скрытых символов'
+    },
+    hiddenKinds: {
+      tag: 'теги Unicode',
+      direction: 'управление направлением текста',
+      'zero-width': 'символы нулевой ширины',
+      'variation-selector': 'лишние селекторы вариантов',
+      control: 'управляющие символы',
+      other: 'невидимые заполнители'
+    },
+    hiddenDismiss: 'Закрыть',
     skillMenu: 'Скиллы',
     skillMenuNone: 'Здесь не включено ни одного скилла.',
     skillMenuOpen: 'Открыть это место в скиллах',
@@ -443,8 +464,18 @@ export const chat: Pick<Translation<'ru'>, KeysOf<'chat'>> = {
     anotherAgent: '{name} тоже работает в папке этой рабочей копии и может менять те же файлы.',
     errorTitle: 'Сессия остановлена',
     notStartedTitle: '{agent} не запустился',
+    failedTurn: {
+      resend: { title: 'Не доставлено {agent}', action: 'Отправить снова', busy: 'Отправляю…' },
+      continue: {
+        title: '{agent} остановился на середине',
+        action: 'Продолжить',
+        busy: 'Продолжаю…'
+      }
+    },
     copyPath: 'Копировать путь',
     mcpSkipped: '{name}: {reason} — сервер не запущен',
+    secretMissing: 'Запущено без секрета проекта {name}: {reason}',
+    secretNoValue: 'значение не сохранено',
     isolationRefused:
       'Отклонено «{title}»: это действие обращается к файлам входа или Связке ключей, закрытым от этой сессии',
     outputTruncated: '… начало вывода обрезано',
@@ -507,6 +538,18 @@ export const chat: Pick<Translation<'ru'>, KeysOf<'chat'>> = {
       few: '{count} изображения',
       many: '{count} изображений'
     },
+    answerSent: {
+      one: '{count} изображение отправлено',
+      few: '{count} изображения отправлены',
+      many: '{count} изображений отправлено'
+    },
+    answerSentWhy: 'вместе с вашим ответом',
+    answerWaiting: {
+      one: '{count} изображение ждёт',
+      few: '{count} изображения ждут',
+      many: '{count} изображений ждут'
+    },
+    answerWaitingWhy: 'до конца этого хода',
     converting: 'Дождитесь, пока изображения будут готовы, и отправьте.',
     unsupportedType: 'Прикрепить можно только изображения PNG, JPEG, GIF и WebP.',
     unreadable: 'Не удалось прочитать это изображение.',
@@ -516,8 +559,6 @@ export const chat: Pick<Translation<'ru'>, KeysOf<'chat'>> = {
       'GIF отправляются без изменений, поэтому должны быть не больше 2000 px по стороне и 3,75 МБ.',
     tooMany: 'К сообщению можно прикрепить не больше 20 изображений.',
     messageTooLarge: 'Вместе эти изображения больше 20 МБ. Уберите часть и отправьте.',
-    notKept:
-      'Изображения из неотправленного сообщения не сохранились. Прикрепите их снова, чтобы повторить.',
     offer: {
       title: 'Снимок экрана в буфере обмена',
       size: '{width} × {height} px',
@@ -625,11 +666,95 @@ export const chat: Pick<Translation<'ru'>, KeysOf<'chat'>> = {
     interrupted: 'Приложение закрылось во время этого пакета',
     turnGone: 'Этого пакета больше нет в списке',
     turnNotRevertable: 'Этот пакет нельзя откатить',
+    restoreConflict:
+      'Эти файлы изменились после последнего ответа, поэтому ничего не восстановлено: {files}',
+    nothingToRestore: 'Файлы уже совпадают с этой точкой',
+    notARestore: 'Это не восстановление',
+    undoRestoreConflict:
+      'Эти файлы изменились после восстановления, поэтому оно не отменено: {files}',
     consoleErrors: 'Ошибки консоли',
     consoleEditErrors: 'Ошибки консоли после правки',
     noConsoleErrors: 'Нет ошибок консоли для отправки',
     sendConsoleErrors: 'Отправить агенту',
     dismissConsoleErrors: 'Скрыть'
+  },
+  rewind: {
+    restore: 'Вернуть файлы',
+    fork: 'Ответвить отсюда',
+    files: { one: '{count} файл', few: '{count} файла', many: '{count} файлов' },
+    running: 'Идёт ответ. Станет доступно, когда он закончится',
+    busy: 'Возврат ждёт, пока закончит {chats}',
+    noPointFailed: 'Нет точки возврата: {reason}',
+    noPointDropped: 'Нет точки возврата: хранятся только последние {count} ответов',
+    noPointNone: 'Для этого ответа точка возврата не сохранена',
+    undone: 'Отменён',
+    restoreTitle: 'Вернуть файлы к состоянию до этого ответа?',
+    undoes: 'Отменяет этот ответ и все следующие',
+    edited: 'Вернётся',
+    created: 'Удалится',
+    deleted: 'Восстановится',
+    more: {
+      one: 'и ещё {count} файл',
+      few: 'и ещё {count} файла',
+      many: 'и ещё {count} файлов'
+    },
+    otherChats: 'Также отменяет работу из {chats}',
+    safe: 'История git, индекс и ветки не меняются. Moly Lab сохраняет страховочную копию, так что возврат можно отменить.',
+    restoreCount: {
+      one: 'Вернуть {count} файл',
+      few: 'Вернуть {count} файла',
+      many: 'Вернуть {count} файлов'
+    },
+    restoring: 'Возвращаю…',
+    nothing: 'Файлы уже такие, какими были до этого ответа.',
+    loading: 'Проверяю файлы…',
+    blockedTitle: {
+      one: 'Нельзя вернуть: вы изменили {count} файл',
+      few: 'Нельзя вернуть: вы изменили {count} файла',
+      many: 'Нельзя вернуть: вы изменили {count} файлов'
+    },
+    blockedBody:
+      'Вы правили эти файлы после ответа, и возврат потерял бы ваши изменения. Ничего не тронуто.',
+    blockedRow: 'Вы изменили этот файл',
+    blockedHint: 'Отмените своё изменение или уберите файл в сторону, затем попробуйте снова.',
+    blocks: {
+      one: 'Мешает {count} файл',
+      few: 'Мешают {count} файла',
+      many: 'Мешают {count} файлов'
+    },
+    changingFiles: 'Файлы, которые изменятся',
+    blockingFiles: 'Файлы, которые мешают возврату',
+    forkBodyQuote:
+      'Открывает рядом новый чат, который помнит разговор до «{quote}» включительно. Этот чат не меняется.',
+    forkName: 'Ответвление от {name}',
+    forkedFrom: 'Ответвлено от «{name}». Тот чат не изменился.',
+    newChat: 'Новый чат: «{name}»',
+    forkTitle: 'Вернуться к этому ответу',
+    forkBody:
+      'Открывает рядом новый чат, который помнит разговор до этого ответа включительно. Этот чат не меняется.',
+    withFiles: 'Вернуть и файлы',
+    withFilesOn: 'Вкл.: файлы вернутся к состоянию до этого ответа.',
+    withFilesOff: 'Выкл.: файлы останутся как сейчас.',
+    on: 'Вкл.',
+    off: 'Выкл.',
+    forkCta: 'Ответвить',
+    forkRestoreCta: {
+      one: 'Ответвить и вернуть {count} файл',
+      few: 'Ответвить и вернуть {count} файла',
+      many: 'Ответвить и вернуть {count} файлов'
+    },
+    openFork: 'Открыть новый чат',
+    forking: 'Ответвляю…',
+    forkedNotRestored: 'Новый чат создан, но файлы не вернулись: {message}',
+    restored: 'Файлы вернулись к состоянию до этого ответа',
+    thisReply: 'этот ответ',
+    laterToo: {
+      one: 'этот ответ и ещё {count}',
+      few: 'этот ответ и ещё {count}',
+      many: 'этот ответ и ещё {count}'
+    },
+    undo: 'Отменить',
+    undoing: 'Отменяю…'
   },
   folderAccess: {
     refused: 'macOS запретила доступ к вашей папке «{folder}»',

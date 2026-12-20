@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { removalUnfinished } from '../../../shared/sessions'
 import type { AppState, Session } from '../../../shared/types'
 import { askToFix, askToTryAgain, hideNeedsYou, hidePullRow } from '../board-answers'
-import { pendingQuestion } from '../board-model'
+import { bulkRefusal, pendingQuestion, pickReason, type BulkRefusal } from '../board-model'
 import type { LedNeed } from '../board-orchestrators'
 import { ageLabel, errorMessage } from '../format'
 import { useNow } from '../hooks'
@@ -13,7 +13,9 @@ import { run, select, useMoly } from '../store'
 import { t } from '../strings/t'
 import { AgentLogo } from './AgentLogo'
 import type { AskWho } from './AskParts'
+import { PickBox } from './PickBox'
 import { LedNeedCard } from './BoardOrchestrators'
+import { FailedTurnButton } from './FailedTurnButton'
 import { PermissionAsk } from './PermissionAsk'
 import { QuestionAsk } from './QuestionAsk'
 import { SpaceTag } from './SpaceTag'
@@ -134,7 +136,8 @@ function NeedsYouItem({
     worktree: task.title,
     space: filtered ? null : row.space,
     since: row.since,
-    helper: request?.helper?.name ?? null
+    helper: request?.helper?.name ?? null,
+    refusal: bulkRefusal(session, task)
   }
   if (row.kind === 'permission')
     return request ? (
@@ -157,7 +160,14 @@ function NeedsYouItem({
       />
     )
   return (
-    <ResultRow row={row} session={session} worktree={task.title} filtered={filtered} now={now} />
+    <ResultRow
+      row={row}
+      session={session}
+      worktree={task.title}
+      refusal={who.refusal}
+      filtered={filtered}
+      now={now}
+    />
   )
 }
 
@@ -165,12 +175,14 @@ function ResultRow({
   row,
   session,
   worktree,
+  refusal,
   filtered,
   now
 }: {
   row: NeedsYou
   session: Session
   worktree: string
+  refusal: BulkRefusal | null
   filtered: boolean
   now: Date
 }): React.JSX.Element {
@@ -178,15 +190,17 @@ function ResultRow({
   const actionError = useMoly((store) => store.actionErrors[session.id])
   const lastLine = useMoly((store) => store.lastLine[session.id])
   const stopped = row.kind === 'stopped'
-  const line =
+  const status =
     actionError ??
     (session.removing
       ? t(removalUnfinished(session) ? 'remove.unfinished' : 'remove.removing')
       : stopped
         ? (error ?? t('board.stopped'))
         : lastLine || t('needsYou.finished'))
+  const line = [status, pickReason(refusal)].filter(Boolean).join(' · ')
   return (
-    <div className="row grid min-h-[34px] grid-cols-[14px_14px_minmax(0,1fr)_auto_32px] items-center gap-x-2 rounded-md px-3">
+    <div className="row grid min-h-[34px] grid-cols-[16px_14px_14px_minmax(0,1fr)_auto_32px] items-center gap-x-2 rounded-md px-3">
+      <PickBox sessionId={session.id} name={session.name} worktree={worktree} refusal={refusal} />
       <StatusGlyph state={stopped ? 'error' : 'done'} />
       <AgentLogo agent={session.agent} />
       <span className="flex min-w-0 items-center gap-2">
@@ -204,11 +218,15 @@ function ResultRow({
             {t(stopped ? 'needsYou.seeWhatWentWrong' : 'needsYou.seeResult')}
           </button>
         )}
-        {stopped && !session.removing && (
-          <button type="button" className="btn" onClick={() => askToTryAgain(session.id)}>
-            {t('needsYou.tryAgain', { agent: session.name })}
-          </button>
-        )}
+        {stopped &&
+          !session.removing &&
+          (session.failedTurn ? (
+            <FailedTurnButton session={session} className="btn btn-primary" />
+          ) : (
+            <button type="button" className="btn" onClick={() => askToTryAgain(session.id)}>
+              {t('needsYou.tryAgain', { agent: session.name })}
+            </button>
+          ))}
         <button
           type="button"
           className="btn btn-ghost"
@@ -255,7 +273,8 @@ function PullRequestRow({
       .finally(() => setSending(false))
   }
   return (
-    <div className="row grid min-h-[34px] grid-cols-[14px_14px_minmax(0,1fr)_auto_32px] items-center gap-x-2 rounded-md px-3">
+    <div className="row grid min-h-[34px] grid-cols-[16px_14px_14px_minmax(0,1fr)_auto_32px] items-center gap-x-2 rounded-md px-3">
+      <span />
       <StatusGlyph state={row.wait.kind === 'fix' ? 'error' : 'waiting'} />
       <GitPullRequest aria-hidden className="size-3.5 text-muted" />
       <span className="flex min-w-0 items-center gap-2">

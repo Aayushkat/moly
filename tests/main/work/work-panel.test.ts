@@ -66,7 +66,15 @@ beforeEach(async () => {
   store = new StateStore(join(root, 'state.json'))
   store.update((state) => {
     state.projects = [
-      { id: 'project', spaceId: 'space', name: 'App', slug: 'app', repoPath: '/app', overrides: {} }
+      {
+        id: 'project',
+        spaceId: 'space',
+        name: 'App',
+        slug: 'app',
+        repoPath: '/app',
+        secrets: [],
+        overrides: {}
+      }
     ]
     state.tasks = [taskOf('task')]
     state.sessions = [sessionOf('flow', { taskId: 'task', skillFlow: FLOW })]

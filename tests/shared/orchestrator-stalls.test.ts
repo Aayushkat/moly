@@ -140,6 +140,7 @@ describe('when a running task counts as stalled', () => {
       builderOf({
         limitHit: {
           limitId: 'l',
+          at: '2030-01-01T00:00:00.000Z',
           window: null,
           resetsAt: at(900),
           estimated: false,

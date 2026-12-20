@@ -42,6 +42,7 @@ async function open(context = false): Promise<ReturnType<typeof render>> {
       name: 'Repo',
       slug: 'repo',
       repoPath: '/repo',
+      secrets: [],
       overrides: {}
     }
   ]

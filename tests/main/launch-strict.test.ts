@@ -48,6 +48,7 @@ function petState(
     name: 'Repo',
     slug: 'repo',
     repoPath: '/repo',
+    secrets: [],
     overrides: {}
   })
   state.tasks.push(taskOf('t1'))
@@ -86,7 +87,7 @@ function fakeDeps(patch: Partial<LaunchDeps> = {}): Partial<LaunchDeps> {
     gh: async () => ({ command: '/bin/gh', args: [] }),
     ghToken: async () => 'tok-gh',
     readSecret: async () => null,
-    configuredMcpNames: async () => ({ file: '/cfg/.claude.json', names: [] }),
+    readAccountConfig: async () => ({ file: '/cfg/.claude.json', names: [] }),
     hasRemote: async () => true,
     worktreeGitDirs: async () => null,
     repoBaseRef: async () => 'refs/heads/main',
@@ -281,6 +282,7 @@ describe('dedicated accounts', () => {
           name: 'Work repo',
           slug: 'work-repo',
           repoPath: '/work',
+          secrets: [],
           overrides: { claudeAccountIds: ['a1'] }
         })
     ]

@@ -174,6 +174,8 @@ describe('a builder being alive', () => {
     state.sessions[0].status = 'running'
     expect(builderIsAlive(state, 's')).toBe(true)
     state.sessions[0].status = 'idle'
+    state.pendingPrompts.push({ ...prompt('s'), status: 'failed' })
+    expect(builderIsAlive(state, 's')).toBe(false)
     state.pendingPrompts.push(prompt('s'))
     expect(builderIsAlive(state, 's')).toBe(true)
     state.sessions[0].quitWork = []
@@ -181,6 +183,7 @@ describe('a builder being alive', () => {
     state.sessions[0].quitWork = undefined
     state.sessions[0].limitHit = {
       limitId: 'l',
+      at: '2030-01-01T00:00:00.000Z',
       window: null,
       resetsAt: at,
       estimated: false,

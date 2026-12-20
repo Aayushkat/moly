@@ -33,6 +33,7 @@ beforeEach(async () => {
       name: 'Repo',
       slug: 'repo',
       repoPath: '/repo',
+      secrets: [],
       overrides: {}
     })
     state.tasks.push(taskOf('task'))
@@ -71,7 +72,7 @@ async function codexAppServer(): Promise<(method: string, params: unknown) => Pr
   const inputs = await prepareSessionLaunch(state, 's1', {
     baseEnv: { PATH: systemPath() },
     readSecret: async () => null,
-    configuredMcpNames: async () => ({ file: '', names: [] }),
+    readAccountConfig: async () => ({ file: '', names: [] }),
     hasRemote: async () => false,
     repoBaseRef: async () => 'refs/heads/main',
     exists: () => true,

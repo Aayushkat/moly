@@ -1,3 +1,4 @@
+import { shorten } from '../shared/latest-sentence'
 import { SESSION_NAME_MAX_CHARS } from '../shared/sessions'
 import type { AppState, Session } from '../shared/types'
 import { t } from '../renderer/src/strings/t'
@@ -13,6 +14,16 @@ export function defaultSessionName(state: AppState, taskId: string, exceptId?: s
   for (let n = 1; ; n++) {
     const name = `${base} ${n}`
     if (!taken.has(name)) return name
+  }
+}
+
+// Cut at a word on whole characters, and short enough in UTF-16 units, after the NFC manualName
+// applies, for its limit.
+export function forkName(source: string): string {
+  const full = t('rewind.forkName', { name: source }).normalize('NFC')
+  for (let max = SESSION_NAME_MAX_CHARS; ; max--) {
+    const name = shorten(full, max)
+    if (name.length <= SESSION_NAME_MAX_CHARS) return name
   }
 }
 

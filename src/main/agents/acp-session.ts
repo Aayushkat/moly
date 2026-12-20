@@ -13,6 +13,7 @@ import {
   type CreateElicitationRequest,
   type CreateElicitationResponse
 } from '@agentclientprotocol/sdk'
+import type { ForkSessionResponse } from '@agentclientprotocol/sdk/unstable'
 import { spawnProcess, type ChildProcessByStdio } from '../process/spawn'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
@@ -28,6 +29,13 @@ import { adapterCommand } from './adapters'
 import { stopProcessTree } from '../process/stop-tree'
 import { airMeta, parseAirEnvelope, type AirMethods, type UpdateEnvelope } from './air'
 import { airMessages, AIR_NOTIFICATION } from './air-stream'
+import type { ForkMeta } from './fork-point'
+import {
+  failureError,
+  failureReply,
+  replayedFailureAsReply,
+  sessionFailureOf
+} from './session-failure'
 
 // claude-agent-acp sends the replay-end marker before its load response, so a marker still
 // missing this long after the response never comes.
@@ -37,6 +45,7 @@ const STDERR_TAIL_CHARS = 2_000
 
 export type AcpMeta = {
   claudeCode?: { options?: object; emitRawSDKMessages?: { type: 'rate_limit_event' }[] }
+  jetbrains?: ForkMeta['jetbrains']
 }
 
 // The SDK's stable types leave out client system prompts, which both adapters accept.
@@ -51,6 +60,7 @@ export interface StartOptions {
   kind: AgentKind
   cwd: string
   pathValue: string
+  nodeRunner: string
   baseEnv?: NodeJS.ProcessEnv
   onQuestion?: (
     request: CreateElicitationRequest,
@@ -73,6 +83,8 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
   private initialized: InitializeResponse | null = null
   private rulesInPrompts: string | null = null
   private stderrTail = ''
+  // Only Claude replays failures; any other update passes unchanged.
+  private replaying = false
 
   // Spawned detached, so it is also the id of the process group the agent's commands run in.
   get pid(): number | undefined {
@@ -81,6 +93,12 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
 
   get initializeResponse(): InitializeResponse | null {
     return this.initialized
+  }
+
+  // The stable SDK types leave session/fork out, so its capability is read untyped.
+  get canFork(): boolean {
+    const capabilities: object = this.initialized?.agentCapabilities?.sessionCapabilities ?? {}
+    return 'fork' in capabilities && Boolean(capabilities.fork)
   }
 
   private constructor(
@@ -106,7 +124,7 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
       )
       .onRequest(methods.client.session.requestPermission, ({ params }) => onPermission(params))
       .onNotification(methods.client.session.update, ({ params }) => {
-        this.emit('update', params)
+        this.emit('update', this.replaying ? replayedFailureAsReply(params) : params)
       })
       .onNotification(AIR_NOTIFICATION, parseAirEnvelope, ({ params }) => {
         this.emit('update', params)
@@ -145,7 +163,12 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
   // adapter that is still starting; initialize() completes the start.
   static async spawn(opts: StartOptions): Promise<AcpSession> {
     assertTaskFolder(opts.cwd)
-    const { command, args, env } = await adapterCommand(opts.kind, opts.pathValue, opts.baseEnv)
+    const { command, args, env } = await adapterCommand(
+      opts.kind,
+      opts.pathValue,
+      opts.nodeRunner,
+      opts.baseEnv
+    )
     const token = randomUUID()
     const options = { cwd: opts.cwd, env: { ...env, [AGENT_GROUP_MARKER]: token }, detached: true }
     // Grok is the CLI itself and says on stderr why it refused to start.
@@ -202,7 +225,10 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
                   'nativeSubagentSessions',
                   'loadReplayEnd',
                   // Makes adapters report the concrete model and effort instead of a Default entry.
-                  'recommendedValue'
+                  'recommendedValue',
+                  // Makes claude-agent-acp report provider retries. Codex would stop sending its
+                  // error text as chunks, so only Claude gets it.
+                  ...(this.kind === 'claude' ? ['sessionFailure'] : [])
                 ]
               }
             }
@@ -257,6 +283,7 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
       this.connection.signal.addEventListener('abort', onAbort, { once: true })
       if (this.connection.signal.aborted) onAbort()
     })
+    this.replaying = true
     try {
       const response = await this.withExitReason(
         Promise.race([
@@ -279,9 +306,27 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
       this.sessionId = sessionId
       return { configOptions: response.configOptions ?? [] }
     } finally {
+      this.replaying = false
       if (onUpdate) this.off('update', onUpdate)
       if (onAbort) this.connection.signal.removeEventListener('abort', onAbort)
     }
+  }
+
+  // The new session starts running, as after session/new: no load follows.
+  async forkSession(
+    sourceSessionId: string,
+    meta: AcpMeta,
+    mcpServers: McpServer[],
+    systemPrompt: string
+  ): Promise<{ sessionId: string; configOptions: SessionConfigOption[] }> {
+    const response = await this.withExitReason(
+      this.connection.agent.request<ForkSessionResponse>('session/fork', {
+        sessionId: sourceSessionId,
+        ...this.sessionParams(meta, mcpServers, systemPrompt)
+      })
+    )
+    this.sessionId = response.sessionId
+    return { sessionId: response.sessionId, configOptions: response.configOptions ?? [] }
   }
 
   ext<M extends keyof AirMethods>(method: M, params: AirMethods[M]): Promise<unknown> {
@@ -304,6 +349,13 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
         )
       })
     )
+    // With typed failures Claude ends a failed turn with end_turn and names the failure in _meta.
+    const failure = sessionFailureOf(response._meta)
+    if (failure?.severity === 'error') {
+      const reply = failureReply(this.activeSessionId(), failure)
+      if (reply) this.emit('update', reply)
+      throw failureError(failure)
+    }
     // Claude and Codex report token usage at the top level of the response; Grok keeps its own in _meta.
     return {
       stopReason: response.stopReason,

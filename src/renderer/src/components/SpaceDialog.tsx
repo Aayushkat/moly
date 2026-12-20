@@ -1,4 +1,8 @@
-import { DEFAULT_SPACE_ICON, firstSpaceColor } from '../../../shared/space-look'
+import {
+  DEFAULT_SPACE_ICON,
+  firstSpaceColor,
+  SPACE_NAME_MAX_CHARS
+} from '../../../shared/space-look'
 import { useMoly } from '../store'
 import { SpaceColorPicker, SpaceIconPicker } from './SpaceLook'
 import { SpaceMark } from './SpaceMark'
@@ -54,7 +58,7 @@ export function SpaceDialog({
           <input
             className="input"
             value={name}
-            maxLength={40}
+            maxLength={SPACE_NAME_MAX_CHARS}
             onChange={(event) => setName(event.target.value)}
           />
         </label>

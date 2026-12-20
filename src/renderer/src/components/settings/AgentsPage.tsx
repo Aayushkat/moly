@@ -1,5 +1,6 @@
 import { platformSupport } from '../../../../shared/platform-support'
 import type { Settings } from '../../../../shared/types'
+import { cliUpdatesView } from '../../cli-updates-view'
 import { macLimitChoices } from '../../orchestrator-settings-view'
 import { currentPlatform } from '../../platform'
 import { run, useMoly } from '../../store'
@@ -8,6 +9,7 @@ import { ChoiceMenu } from '../ChoiceMenu'
 import { MergePolicyPicker } from '../ExecutionSettings'
 import { Page } from '../Page'
 import { NumberRow, Row, RowGroup } from '../SettingRows'
+import { StatusGlyph } from '../StatusGlyph'
 import { StrictLinksSection } from '../StrictLinksSection'
 
 function positiveWhole(text: string): number | null {
@@ -23,6 +25,50 @@ function MachineStatusLine({ auto }: { auto: boolean }): React.JSX.Element | nul
       {plural('settings.machineStatus', status.cores, { ...status })}
       {auto && plural('settings.machineAutoChoice', status.autoCeiling)}
     </span>
+  )
+}
+
+function CliUpdatesRow({ enabled }: { enabled: boolean }): React.JSX.Element {
+  const status = useMoly((store) => store.cliUpdateStatus)
+  const check = useMoly((store) => store.cliCheck)
+  const view = status && cliUpdatesView(status, check)
+  return (
+    <Row
+      name={t('settings.keepAgentsUpdated')}
+      line={
+        <>
+          {t('settings.keepAgentsUpdatedHelp')}
+          {view?.lines.map(({ agent, name, versions, outcome }) => (
+            <span key={agent} className="mt-1 block text-fg-2">
+              <span className="font-medium">{name}</span> · {versions}
+              <span role="status" className="flex items-center gap-1.5">
+                {outcome.glyph && <StatusGlyph state={outcome.glyph} />}
+                {outcome.text}
+              </span>
+            </span>
+          ))}
+        </>
+      }
+    >
+      {enabled && (
+        <button
+          type="button"
+          className="btn"
+          disabled={!view || view.checking}
+          onClick={() => run(window.moly.checkCliUpdates())}
+        >
+          {t('settings.cliUpdates.checkNow')}
+        </button>
+      )}
+      <button
+        type="button"
+        role="switch"
+        className="toggle"
+        aria-label={t('settings.keepAgentsUpdated')}
+        aria-checked={enabled}
+        onClick={() => run(window.moly.updateSettings({ keepAgentsUpdated: !enabled }))}
+      />
+    </Row>
   )
 }
 
@@ -58,6 +104,7 @@ export function AgentsPage({ settings }: { settings: Settings }): React.JSX.Elem
             onChoose={(tasksOnThisMac) => run(window.moly.updateSettings({ tasksOnThisMac }))}
           />
         </Row>
+        <CliUpdatesRow enabled={settings.keepAgentsUpdated} />
         <Row name={t('execution.merge')} line={t('settings.mergePolicyHelp')}>
           <MergePolicyPicker
             value={settings.mergePolicy}

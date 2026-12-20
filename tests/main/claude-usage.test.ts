@@ -1,4 +1,4 @@
-import { mkdtemp, realpath, rm, symlink } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir, userInfo } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -165,6 +165,58 @@ it('maps both windows and sends the three honest headers', async () => {
       }
     })
   )
+})
+
+const scoped = (label: unknown, percent: unknown, kind = 'weekly_scoped'): object => ({
+  kind,
+  percent,
+  resets_at: '2026-12-24T19:00:00+00:00',
+  scope: { model: { display_name: label } }
+})
+const weeklyModels = async (body: object): Promise<unknown> => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json(body))
+  const result = await fetchClaudeUsage(token, '1', fetcher)
+  return result.ok ? result.weeklyModels : 'failed'
+}
+
+it('reads the Fable weekly row of a real usage answer', async () => {
+  const body: unknown = JSON.parse(
+    await readFile(join(__dirname, '../fixtures/claude-usage-weekly-scoped.json'), 'utf8')
+  )
+  expect(await weeklyModels(body as object)).toEqual([
+    { family: 'fable', usedPct: 37, resetsAt: '2026-12-24T19:00:00.000Z' }
+  ])
+})
+
+it('keeps the highest reading of each family from both sources', async () => {
+  expect(
+    await weeklyModels({
+      seven_day_opus: { utilization: 40, resets_at: '2026-12-24T19:00:00Z' },
+      seven_day_sonnet: { utilization: 5, resets_at: '2026-12-24T19:00:00Z' },
+      limits: [scoped('Opus', 25), scoped('Sonnet 4.5', 60), scoped('Sonnet', 20)]
+    })
+  ).toEqual([
+    { family: 'opus', usedPct: 40, resetsAt: '2026-12-24T19:00:00.000Z' },
+    { family: 'sonnet', usedPct: 60, resetsAt: '2026-12-24T19:00:00.000Z' }
+  ])
+})
+
+it('ignores rows and fields it does not know', async () => {
+  expect(
+    await weeklyModels({
+      seven_day_cowork: { utilization: 90, resets_at: null },
+      seven_day_opus: 'high',
+      limits: [
+        scoped('Opus', 90, 'weekly_all'),
+        scoped('Mystery', 90),
+        scoped('Opus and Sonnet', 90),
+        scoped(null, 90),
+        scoped('Haiku', 'lots'),
+        'row',
+        { kind: 'weekly_scoped' }
+      ]
+    })
+  ).toBeUndefined()
 })
 
 it.each([1763000000, 1763000000000, '1763000000', '1763000000000'])(

@@ -5,7 +5,7 @@ import { beforeEach, expect, it } from 'vitest'
 import { defaultState } from '../../src/main/store'
 import { AccountsPanel } from '../../src/renderer/src/components/AccountsPanel'
 import { useMoly } from '../../src/renderer/src/store'
-import { get, render } from '../fixtures/dom'
+import { get, mockMoly, render } from '../fixtures/dom'
 
 const initial = useMoly.getState()
 beforeEach(() => useMoly.setState(initial, true))
@@ -33,6 +33,7 @@ it('styles the usage ring and its tones', () => {
 })
 
 it('uses the same two rings in Settings Accounts', () => {
+  mockMoly({})
   const state = defaultState()
   state.aiAccounts = [
     { id: 'a', vendor: 'claude', label: 'Work', email: null, configDir: '/fake', createdAt: '' }

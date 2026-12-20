@@ -46,8 +46,8 @@ it('keeps a held goal and its held task through the saved file, and resumes it a
 it('refuses to resume, delete or retry a task of a held goal on its own', () => {
   const held = heldBoard()
   const task = held.tasks[0]
-  expect(resumeRefusal(task, now)).toContain('on hold with its goal')
-  expect(deleteRefusal(task, now)).toContain('on hold with its goal')
+  expect(resumeRefusal(task, now, held)).toContain('on hold with its goal')
+  expect(deleteRefusal(task, now, held)).toContain('on hold with its goal')
   const stuck = { ...task, status: 'stuck' as const, putAside: undefined }
   expect(retryRefusal(stuck, now, held)).toContain('on hold with its goal')
   const resumed = reduceOrchestrator(held, { type: 'goal-resumed', at, goalId: 'g' })

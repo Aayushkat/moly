@@ -118,6 +118,7 @@ it('opens From ticket with the requested space first project and a project field
     slug: id,
     repoPath: `/${id}`,
     spaceId: state.spaces[index].id,
+    secrets: [],
     overrides: {}
   }))
   Object.assign(window.moly, { listTickets: vi.fn().mockResolvedValue([]) })

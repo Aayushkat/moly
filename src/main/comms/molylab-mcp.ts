@@ -184,7 +184,7 @@ export function authorize(
 
 export class MolylabMcp {
   private readonly repeats = new RepeatMemory()
-  private revoked?: (sessionId: string) => void
+  private readonly revokeListeners = new Set<(sessionId: string) => void>()
   private readonly tokens = new Map<string, string>()
   private readonly trackers = new Map<string, { linear: boolean; jira: boolean }>()
   // Sessions that exist only outside the stored state, such as the self-check's probes.
@@ -253,14 +253,14 @@ export class MolylabMcp {
 
   revoke(sessionId: string): void {
     this.repeats.revoke(sessionId)
-    this.revoked?.(sessionId)
+    for (const listener of this.revokeListeners) listener(sessionId)
     this.tokens.delete(sessionId)
     this.trackers.delete(sessionId)
     this.boundSpaces.delete(sessionId)
   }
 
   onRevoke(listener: (sessionId: string) => void): void {
-    this.revoked = listener
+    this.revokeListeners.add(listener)
   }
 
   registerTool<Shape extends z.ZodRawShape>(

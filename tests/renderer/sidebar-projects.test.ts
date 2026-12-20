@@ -18,6 +18,7 @@ it.each([false, true])('distinguishes same-named sidebar projects (collapsed: %s
     name: index === 2 ? 'notes-app' : 'app',
     slug: 'app',
     repoPath,
+    secrets: [],
     overrides: {}
   }))
   stubResizeObserver()

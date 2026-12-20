@@ -30,6 +30,7 @@ export const paths = {
   // Beside the state folder, never in it: an install copies and restores that folder whole.
   installDir: (): string => `${paths.userData()} Update`,
   heldDeletesFile: (): string => join(paths.userData(), 'held-deletes.json'),
+  limitHistoryFile: (): string => join(paths.userData(), 'limit-history.json'),
   windowFile: (): string => join(paths.userData(), 'window.json'),
   skillsScanFile: (): string => join(paths.userData(), 'skills-scan.json'),
   skillUsageFile: (): string => join(paths.userData(), 'skills-usage.json'),

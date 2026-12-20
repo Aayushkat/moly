@@ -36,6 +36,7 @@ const options = {
   kind: 'claude' as const,
   cwd: process.cwd(),
   pathValue: '',
+  nodeRunner: process.execPath,
   onPermission: async () => ({ outcome: { outcome: 'cancelled' as const } })
 }
 

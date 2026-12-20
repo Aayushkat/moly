@@ -30,7 +30,6 @@ import { lastOpenedSession, rememberOpenedSession } from '../../shared/selection
 import { textOf } from '../../shared/content'
 import { givenToAgents } from '../../shared/mcp-assignment'
 import { findDevServerUrl } from '../../shared/dev-url'
-import { pickOptionId } from '../../shared/permissions'
 import { hasWorkRunning, otherRunningSessions } from '../../shared/sessions'
 import type {
   AiAccount,
@@ -40,6 +39,7 @@ import type {
   AgentKind,
   AppState,
   CliInstallEvent,
+  CliUpdateStatus,
   BackgroundItem,
   ChatItem,
   CliCheck,
@@ -101,6 +101,7 @@ import {
   type TextRange
 } from '../../shared/image-chips'
 import { base64Bytes, MAX_IMAGES, messageImagesFit } from '../../shared/prompt-images'
+import { mergeRemovals, pasteClean, type Removed } from '../../shared/hidden-characters'
 import {
   draftImagesProblem,
   readPromptImage,
@@ -292,6 +293,7 @@ interface MolyStore {
   cliCheckError: string | null
   // The last install event of each agent's CLI this run; absent until an install starts.
   cliInstalls: Partial<Record<AgentKind, CliInstallEvent>>
+  cliUpdateStatus: CliUpdateStatus | null
   accountHealth: Record<string, AccountHealth>
   // Keychain state of each MCP server's secrets, by server id; absent until it has been read.
   mcpSecrets: Record<string, McpSecretStatus>
@@ -324,6 +326,9 @@ interface MolyStore {
   // An image found in the clipboard when the window came to the front, offered to the open chat.
   clipboardOffer: ClipboardOffer | null
   drafts: Record<string, string>
+  // Hidden characters taken out of text pasted or dropped into a draft, until the draft is sent,
+  // emptied or the notice dismissed.
+  hiddenRemovals: Record<string, Removed>
   // Board answers by card key, kept across restarts; the error of a reply that was not sent.
   replyDrafts: ReplyDrafts
   replyErrors: Record<string, string>
@@ -332,6 +337,8 @@ interface MolyStore {
   pullRequests: PullRequestsView
   // The agent asked to fix a pull request, by pullKey.
   askedPulls: Record<string, string>
+  // Sessions picked on the Board to get one reply together.
+  boardPicks: string[]
   // Sessions whose last prompt reported another agent working in the same task.
   warned: string[]
   // Sessions in the order the author viewed them since launch, the open one first. It starts from
@@ -397,6 +404,7 @@ export const useMoly = create<MolyStore>(() => ({
   cliCheck: null,
   cliCheckError: null,
   cliInstalls: {},
+  cliUpdateStatus: null,
   accountHealth: {},
   mcpSecrets: {},
   mcpSecretErrors: {},
@@ -421,11 +429,13 @@ export const useMoly = create<MolyStore>(() => ({
   imageDrafts: {},
   clipboardOffer: null,
   drafts: {},
+  hiddenRemovals: {},
   replyDrafts: {},
   replyErrors: {},
   hiddenResults: [],
   pullRequests: NO_PULL_REQUESTS,
   askedPulls: {},
+  boardPicks: [],
   warned: [],
   viewedSessions: [],
   selectedSessionId: null,
@@ -502,6 +512,7 @@ export function connectStore(): Promise<void> {
   run(loadPreviews())
   run(loadTestProgress())
   loadCliCheck()
+  loadCliUpdates()
   return restored
 }
 
@@ -918,6 +929,7 @@ export function apply(event: MolyEvent): void {
           openFolds: pickSessions(store.openFolds, has),
           background: pickSessions(store.background, has),
           drafts: pickSessions(store.drafts, has),
+          hiddenRemovals: pickSessions(store.hiddenRemovals, has),
           imageDrafts: pickSessions(store.imageDrafts, has),
           identities: pickSessions(store.identities, has),
           liveActivities: pickSessions(store.liveActivities, has),
@@ -1108,6 +1120,9 @@ export function apply(event: MolyEvent): void {
       return
     case 'cli-check':
       useMoly.setState({ cliCheck: event.check })
+      return
+    case 'cli-updates':
+      useMoly.setState({ cliUpdateStatus: event.status })
       return
     case 'cli-install':
       useMoly.setState((store) => ({
@@ -1556,8 +1571,28 @@ export function showBoardPage(page: BoardPageId): void {
   useMoly.setState((store) => ({ boardView: openBoardPage(store.boardView, page) }))
 }
 
+// Picks hidden by a new filter would be sent unseen, so a filter change drops them all.
 export function filterBoard(spaceId: string | null): void {
-  useMoly.setState((store) => ({ boardView: filterBoardBy(store.boardView, spaceId) }))
+  useMoly.setState((store) => ({
+    boardView: filterBoardBy(store.boardView, spaceId),
+    boardPicks: []
+  }))
+}
+
+export function togglePick(sessionId: string): void {
+  useMoly.setState(({ boardPicks }) => ({
+    boardPicks: boardPicks.includes(sessionId)
+      ? boardPicks.filter((id) => id !== sessionId)
+      : [...boardPicks, sessionId]
+  }))
+}
+
+export function clearPicks(): void {
+  useMoly.setState({ boardPicks: [] })
+}
+
+export function keepPicks(sessionIds: string[]): void {
+  useMoly.setState({ boardPicks: sessionIds })
 }
 
 export const isBoardSelected = ({
@@ -1677,21 +1712,59 @@ function foldsOnTyping(
 
 function setDraft(sessionId: string, text: string): void {
   if (!sessionPresent(sessionId)) return
-  useMoly.setState((store) => {
-    if ((store.drafts[sessionId] ?? '') === text) return store
-    const drafts = { ...store.drafts }
-    if (text) drafts[sessionId] = text
-    else delete drafts[sessionId]
-    const fold = foldsOnTyping(
-      store.drafts[sessionId] ?? '',
-      text,
-      store.quickReplies[sessionId] !== undefined,
-      store.quickRepliesCollapsed[sessionId]
-    )
-    return fold
-      ? { drafts, quickRepliesCollapsed: { ...store.quickRepliesCollapsed, [sessionId]: true } }
-      : { drafts }
-  })
+  useMoly.setState((store) => withDraft(store, sessionId, text) ?? store)
+}
+
+function withDraft(store: MolyStore, sessionId: string, text: string): Partial<MolyStore> | null {
+  if ((store.drafts[sessionId] ?? '') === text) return null
+  const drafts = { ...store.drafts }
+  if (text) drafts[sessionId] = text
+  else delete drafts[sessionId]
+  const fold = foldsOnTyping(
+    store.drafts[sessionId] ?? '',
+    text,
+    store.quickReplies[sessionId] !== undefined,
+    store.quickRepliesCollapsed[sessionId]
+  )
+  return {
+    drafts,
+    ...(fold && {
+      quickRepliesCollapsed: { ...store.quickRepliesCollapsed, [sessionId]: true }
+    }),
+    ...(!text && {
+      hiddenRemovals: pickSessions(store.hiddenRemovals, (id) => id !== sessionId)
+    })
+  }
+}
+
+/** Puts pasted or dropped text into the draft over `selection` when hidden characters had to come
+ *  out of it, and returns the caret after it; null leaves a clean text to the input itself. */
+export function pasteDraftText(
+  sessionId: string,
+  pasted: string,
+  selection: TextRange
+): number | null {
+  if (!sessionPresent(sessionId)) return null
+  const { value, caret, removed } = pasteClean(
+    useMoly.getState().drafts[sessionId] ?? '',
+    selection,
+    pasted
+  )
+  if (removed === null) return null
+  useMoly.setState((store) => ({
+    ...(withDraft(store, sessionId, value) ?? {}),
+    hiddenRemovals: {
+      ...store.hiddenRemovals,
+      [sessionId]: mergeRemovals(store.hiddenRemovals[sessionId] ?? null, removed) ?? removed
+    }
+  }))
+  return caret
+}
+
+export function dismissHiddenRemovals(sessionId: string): void {
+  useMoly.setState((store) => ({
+    hiddenRemovals: pickSessions(store.hiddenRemovals, (id) => id !== sessionId)
+  }))
 }
 
 export function toggleFold(sessionId: string, foldId: string): void {
@@ -1779,8 +1852,10 @@ export function bindDraft(sessionId: string, composer: DraftComposer): () => voi
   }
 }
 
-// Typing while a request is open denies it; the text then goes to the agent as the next prompt.
-// A prompt that does not get there returns to the session's draft.
+// Typing while a request is open denies it, and the text goes to the agent as its reason. A prompt
+// that does not get there returns to the session's draft; a deny reason or answer images that could
+// not be steered stay queued, so they only warn. Answer images that could not be queued return to
+// the draft without the answer, which has already gone.
 export async function submitPrompt(
   sessionId: string,
   text: string,
@@ -1788,27 +1863,27 @@ export async function submitPrompt(
 ): Promise<void> {
   const folded = useMoly.getState().quickRepliesCollapsed[sessionId]
   let taken: DraftImage[] = []
+  let answered = false
   try {
     const drafts = useMoly.getState().imageDrafts[sessionId] ?? []
     const problem = draftImagesProblem(drafts)
     if (problem) throw new Error(t(problem))
     taken = drafts
     setImageDrafts(sessionId, [])
-    if (request) {
-      await window.moly.respondPermission(
-        request.requestId,
-        pickOptionId(request.options, 'reject')
-      )
-    }
     const images = taken.flatMap(({ image }) => (image ? [image] : []))
-    const { warning } = await window.moly.sendPrompt(sessionId, text, images)
+    const { warning, steerError, imagesError }: PromptReceipt = request
+      ? await window.moly.denyWithReason(sessionId, request.requestId, text, images)
+      : await window.moly.sendPrompt(sessionId, text, images)
     dismissClipboardOffer()
     if (useMoly.getState().quickReplies[sessionId]?.kind === 'generated')
       dismissQuickReplies(sessionId)
     noteWarning(sessionId, warning)
+    if (steerError) showActionError(sessionId, steerError)
+    answered = imagesError !== undefined
+    if (imagesError) throw new Error(imagesError)
   } catch (failure) {
     const added = useMoly.getState().imageDrafts[sessionId] ?? []
-    if (text) {
+    if (text && !answered) {
       const draft = useMoly.getState().drafts[sessionId]
       setDraft(
         sessionId,
@@ -2221,11 +2296,18 @@ export function sendPins(sessionId: string): Promise<PromptReceipt> {
     })
   }
   useMoly.setState((store) => ({ sendingPins: { ...store.sendingPins, [sessionId]: true } }))
-  return window.moly.sendFrontendBatch(sessionId, input).finally(() =>
-    useMoly.setState((store) => ({
-      sendingPins: pickSessions(store.sendingPins, (id) => id !== sessionId)
-    }))
-  )
+  return window.moly
+    .sendFrontendBatch(sessionId, input)
+    .then((receipt) => {
+      const error = receipt.steerError ?? receipt.imagesError
+      if (error) showActionError(sessionId, error)
+      return receipt
+    })
+    .finally(() =>
+      useMoly.setState((store) => ({
+        sendingPins: pickSessions(store.sendingPins, (id) => id !== sessionId)
+      }))
+    )
 }
 
 function loadCliCheck(): void {
@@ -2234,6 +2316,15 @@ function loadCliCheck(): void {
       (check) => apply({ type: 'cli-check', check }),
       (failure: unknown) => useMoly.setState({ cliCheckError: errorMessage(failure) })
     )
+  )
+}
+
+// A push that lands before the first read is newer, so the read never replaces it.
+function loadCliUpdates(): void {
+  run(
+    window.moly.getCliUpdates().then((status) => {
+      if (!useMoly.getState().cliUpdateStatus) apply({ type: 'cli-updates', status })
+    })
   )
 }
 

@@ -86,6 +86,11 @@ describe('worktree-fs', () => {
     expect(await readInWorktree(tree, 'a')).toEqual(Buffer.from('content'))
     expect(chmods).not.toHaveBeenCalled()
   })
+  it('a read given an aborted signal stops', async () => {
+    const tree = join(root, 'tree')
+    await writeAtomicInWorktree(tree, 'a', Buffer.from('content'), 0o644)
+    await expect(readInWorktree(tree, 'a', AbortSignal.abort())).rejects.toThrow()
+  })
   it('on windows a link refused for lack of Developer Mode says how to allow it', async () => {
     system.platform = 'windows'
     const tree = join(root, 'tree')

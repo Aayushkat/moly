@@ -7,6 +7,7 @@ import { defaultState } from '../src/main/store'
 import { t } from '../src/renderer/src/strings/t'
 import { newOrchestrator, type OrchestratorState } from '../src/shared/orchestrator/state'
 import { fixtureGitEnv, runGit } from '../tests/fixtures/git'
+import { orchestratorGoal } from '../tests/fixtures/orchestrator'
 import {
   close,
   launch,
@@ -112,15 +113,9 @@ test('a lessons card stays inside the Tasks panel however long the goal and the 
     const state = defaultState()
     const project = addProject(state, realpathSync(join(dir, 'notes-app')), state.spaces[0].id)
     const orchestrator = newOrchestrator(project.id, [])
-    orchestrator.goals.push({
-      id: 'goal-1',
-      text: LONG_GOAL,
-      source: { kind: 'words' },
-      urgent: false,
-      addedAt: new Date(0).toISOString(),
-      plan: { state: 'planned' },
-      finishedAt: new Date(0).toISOString()
-    })
+    orchestrator.goals.push(
+      orchestratorGoal({ id: 'goal-1', text: LONG_GOAL, finishedAt: new Date(0).toISOString() })
+    )
     orchestrator.lessons.push({
       id: 'lesson-1',
       goalId: 'goal-1',

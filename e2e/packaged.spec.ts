@@ -18,6 +18,7 @@ import { _electron as electron, expect, test, type ElectronApplication } from '@
 import { adapterCommand, ADAPTER_BIN } from '../src/main/agents/adapters'
 import { installGuards } from '../src/main/finish/git-hooks'
 import { resolveShellPath } from '../src/main/agents/shell-path'
+import { nodeRunner } from '../src/main/process/node-runner'
 import { spawnProcess } from '../src/main/process/spawn'
 import { stopProcessTree } from '../src/main/process/stop-tree'
 import { parseChangelog } from '../src/renderer/src/changelog'
@@ -40,6 +41,7 @@ import {
 } from './host'
 
 const packaged = packagedLayout(hostPlatform, resolve('.'), process.env)
+const runner = nodeRunner(hostPlatform === 'mac', true, packaged.executable)
 
 function launchEnv(dir: string): Record<string, string> {
   makeTestHome(join(dir, 'home'), hostPlatform)
@@ -128,7 +130,7 @@ test('a second bundle launch exits and reopens the first window', async () => {
 
 for (const kind of ['claude', 'codex'] as const) {
   test(`the ${kind} adapter initializes from inside the bundle`, async () => {
-    const command = await adapterCommand(kind, await resolveShellPath())
+    const command = await adapterCommand(kind, await resolveShellPath(), runner)
     const bundled = join(packaged.appRoot, 'node_modules', ADAPTER_BIN[kind])
     const args = command.args.map((arg) => (arg.endsWith(ADAPTER_BIN[kind]) ? bundled : arg))
     // The app writes this wrapper into the home only at start, which this check skips.
@@ -137,7 +139,7 @@ for (const kind of ['claude', 'codex'] as const) {
     await installGuards(paths)
     const env =
       kind === 'codex' ? { ...command.env, CODEX_PATH: paths.codexWrapperFile } : command.env
-    const child = spawnProcess(packaged.executable, args, {
+    const child = spawnProcess(command.command, args, {
       cwd: packaged.cwd,
       env,
       detached: true,
@@ -179,7 +181,7 @@ function bundledGuardPaths(root: string): Parameters<typeof installGuards>[0] {
     codexRulesSource: join(packaged.appRoot, 'resources/codex/molylab.rules'),
     codexRulesFile: join(guards, 'codex.rules'),
     policy: {
-      runner: packaged.executable,
+      runner,
       script: join(packaged.appRoot, 'out/main/guard-policy.js')
     }
   }

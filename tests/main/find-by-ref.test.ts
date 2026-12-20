@@ -15,8 +15,24 @@ const live: OverviewLive = { quickReplies: {}, requests: [], errors: {}, liveAct
 function fixture(): { state: AppState; pulls: PullsSnapshot } {
   const state = defaultState()
   state.projects = [
-    { id: 'p', spaceId: 'home', name: 'Repo', slug: 'repo', repoPath: '/r', overrides: {} },
-    { id: 'q', spaceId: 'away', name: 'Other', slug: 'other', repoPath: '/o', overrides: {} }
+    {
+      id: 'p',
+      spaceId: 'home',
+      name: 'Repo',
+      slug: 'repo',
+      repoPath: '/r',
+      secrets: [],
+      overrides: {}
+    },
+    {
+      id: 'q',
+      spaceId: 'away',
+      name: 'Other',
+      slug: 'other',
+      repoPath: '/o',
+      secrets: [],
+      overrides: {}
+    }
   ]
   const ticket = {
     provider: 'linear' as const,

@@ -153,8 +153,12 @@ function readOpened<T>(worktree: string, file: string, read: ReadOpened<T>): Pro
   )
 }
 
-export function readInWorktree(worktree: string, file: string): Promise<Buffer | null> {
-  return readOpened(worktree, file, (handle) => handle.readFile())
+export function readInWorktree(
+  worktree: string,
+  file: string,
+  signal?: AbortSignal
+): Promise<Buffer | null> {
+  return readOpened(worktree, file, (handle) => handle.readFile({ signal }))
 }
 
 const READ_CHUNK_BYTES = 64 * 1024
@@ -323,10 +327,16 @@ export async function writeAtomicInWorktree(
 
 export async function listWorktreeFiles(
   worktree: string,
-  env: NodeJS.ProcessEnv
+  env: NodeJS.ProcessEnv,
+  signal?: AbortSignal
 ): Promise<string[]> {
   return (
-    await git(worktree, ['ls-files', '-z', '-c', '-o', '--exclude-standard', '--deduplicate'], env)
+    await git(
+      worktree,
+      ['ls-files', '-z', '-c', '-o', '--exclude-standard', '--deduplicate'],
+      env,
+      signal
+    )
   )
     .split('\0')
     .filter(Boolean)

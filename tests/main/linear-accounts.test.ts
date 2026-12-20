@@ -87,6 +87,7 @@ it('resolves only the space account and clears all assignments and the key on re
       name: space.name,
       slug: space.slug,
       repoPath: '/repo',
+      secrets: [],
       overrides: {}
     }))
   })
@@ -243,6 +244,7 @@ it('keeps work and personal space credentials separate between projects', async 
       name: space.name,
       slug: space.slug,
       repoPath: '/repo',
+      secrets: [],
       overrides: {}
     }))
   })
@@ -294,6 +296,7 @@ it('migrates project keys, deduplicates space keys, and preserves distinct unass
       name: 'Project',
       slug: `p${i}`,
       repoPath: '/repo',
+      secrets: [],
       overrides: {}
     }))
     for (const [i, ref] of ['project', 'different', 'orphan'].entries())
@@ -345,6 +348,7 @@ it('removes browser sign-in servers and secrets from both spaces and projects', 
         name: 'P',
         slug: 'p',
         repoPath: '/repo',
+        secrets: [],
         overrides: {}
       }
     ]
@@ -425,6 +429,7 @@ it('keeps the assigned space account while preserving a different project key', 
         name: 'P',
         slug: 'p',
         repoPath: '/repo',
+        secrets: [],
         overrides: {}
       }
     ]

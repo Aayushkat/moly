@@ -39,6 +39,7 @@ function setup(): ReturnType<typeof defaultState> {
     name: space.name,
     slug: space.id,
     repoPath: `/repos/${space.id}`,
+    secrets: [],
     overrides: {}
   }))
   state.tasks = state.projects.flatMap((project) => [
@@ -323,7 +324,9 @@ function card(container: ParentNode, text: string): HTMLElement {
 }
 
 function buttonNames(element: ParentNode): string[] {
-  return [...element.querySelectorAll('button')].map((item) => item.textContent?.trim() ?? '')
+  return [...element.querySelectorAll('button:not([role="checkbox"])')].map(
+    (item) => item.textContent?.trim() ?? ''
+  )
 }
 
 it('a question card shows the agent question over its wait, and never takes a secret or one of several choices', async () => {

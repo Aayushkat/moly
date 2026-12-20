@@ -31,6 +31,7 @@ it('folds archived sessions at the bottom of their task', () => {
     name: 'Repo',
     slug: 'repo',
     repoPath: '/repo',
+    secrets: [],
     overrides: {}
   })
   state.tasks.push(taskOf('task'))

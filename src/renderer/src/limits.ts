@@ -17,6 +17,7 @@ import {
   type Space
 } from '../../shared/types'
 import { resolveIdentity, setOverrides } from '../../shared/overrides'
+import { MODEL_FAMILIES, type ModelFamily } from '../../shared/model-family'
 import {
   agentName,
   clockTime,
@@ -28,6 +29,8 @@ import {
 } from './format'
 import { TICKS_PER_USD, weekUsage } from '../../shared/grok-usage'
 import { t } from './strings/t'
+
+export const CLAUDE_USAGE_URL = 'https://claude.ai/settings/usage'
 
 export function limitText(snapshot: LimitSnapshot | undefined): string {
   if (!snapshot || (!snapshot.fiveHour && !snapshot.weekly)) return t('limits.unavailable')
@@ -452,7 +455,10 @@ export function windowCell(
   now: Date
 ): WindowCell | null {
   const window = liveWindows(account.snapshot, account.vendor, now)?.[key]
-  if (!window) return null
+  return window ? cellOf(window, key, now) : null
+}
+
+function cellOf(window: LimitWindow, key: (typeof LIMIT_WINDOWS)[number], now: Date): WindowCell {
   const tone: CellTone =
     window.usedPct >= 100 ? 'full' : window.usedPct >= LOW_PERCENT ? 'near' : 'room'
   return {
@@ -460,6 +466,18 @@ export function windowCell(
     tone,
     reset: cellReset(window, key, tone, now)
   }
+}
+
+export interface ModelRow extends WindowCell {
+  family: ModelFamily
+}
+
+export function modelRows(account: BoardAccount, now: Date): ModelRow[] {
+  const windows = account.snapshot?.weeklyModels ?? []
+  return MODEL_FAMILIES.flatMap((family) => {
+    const window = windows.find((row) => row.family === family)
+    return window && !resetPassed(window, now) ? [{ family, ...cellOf(window, 'weekly', now) }] : []
+  })
 }
 
 function cellReset(

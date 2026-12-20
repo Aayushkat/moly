@@ -29,6 +29,7 @@ beforeEach(() => {
     name: 'Repo',
     slug: 'repo',
     repoPath: '/repo',
+    secrets: [],
     overrides: {}
   })
   state.aiAccounts = (['claude', 'codex', 'grok'] as const).map((vendor) => ({

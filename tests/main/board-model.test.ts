@@ -6,7 +6,9 @@ import { sessionOf, taskOf } from '../fixtures/session'
 import {
   mostUrgentSession,
   boardModel,
+  bulkTargets,
   projectAttention,
+  recipientGlyph,
   sessionMark,
   sessionNeedsYou,
   spaceAttention,
@@ -34,6 +36,7 @@ function addSession(state: AppState, id: string, patch: Partial<Session> = {}): 
       name: 'Project',
       slug: 'project',
       repoPath: '/repo',
+      secrets: [],
       overrides: {}
     })
   }
@@ -189,6 +192,7 @@ it('paletteModel lists attention first then recent sessions, filters names and l
   state.spaces[0].hidden = false
   expect(paletteModel(state, board, 'Default').some((row) => row.kind === 'space')).toBe(true)
   expect(paletteModel(state, board, 'missing')).toEqual([])
+  expect(paletteModel(state, board, '>?!')).toEqual([])
   state.sessions[0].supersededBy = 'successor'
   state.sessions[0].archivedAt = now.toISOString()
   expect(
@@ -211,6 +215,7 @@ it('new tasks follow the viewed space and label projects with their space', () =
       name: 'notes-app',
       slug: 'notes-app',
       repoPath: '/repos/work',
+      secrets: [],
       overrides: {}
     },
     {
@@ -219,6 +224,7 @@ it('new tasks follow the viewed space and label projects with their space', () =
       name: 'notes-app',
       slug: 'notes-app',
       repoPath: '/repos/personal',
+      secrets: [],
       overrides: {}
     }
   ]
@@ -241,6 +247,7 @@ it('distinguishes projects with the same name in one space by their parent folde
     name: 'app',
     slug: 'app',
     repoPath,
+    secrets: [],
     overrides: {}
   }))
   expect(state.projects.map((project) => projectLabel(state, project))).toEqual([
@@ -269,6 +276,7 @@ it('distinguishes projects whose immediate parent folders have the same name', (
     name: 'app',
     slug: 'app',
     repoPath,
+    secrets: [],
     overrides: {}
   }))
   expect(state.projects.map((project) => projectLabel(state, project))).toEqual([
@@ -334,9 +342,61 @@ it('archived sessions leave board and attention but remain searchable', () => {
     expect.objectContaining({
       kind: 'session',
       id: 'archived',
-      label: t('palette.archivedSession', { agent: 'Claude', task: state.tasks[0].title })
+      label: `${t('palette.untitled')} · Claude · ${state.tasks[0].title} · ${t('palette.archived')}`,
+      text: expect.objectContaining({ untitled: true })
     })
   )
+})
+
+it('paletteModel finds a chat by its name at a word start and ranks name hits first', () => {
+  const state = defaultState()
+  addSession(state, 'by-agent', { agent: 'codex', lastActiveAt: '2026-11-08T12:00:00Z' })
+  addSession(state, 'old-title', {
+    name: 'Fix login redirect',
+    lastActiveAt: '2026-11-08T08:00:00Z'
+  })
+  addSession(state, 'new-title', { name: 'Login form', lastActiveAt: '2026-11-08T09:00:00Z' })
+  state.tasks.push(taskOf('login-task', { title: 'Login worktree' }))
+  addSession(state, 'by-task', { taskId: 'login-task', lastActiveAt: '2026-11-08T11:00:00Z' })
+  const board = boardModel(state, live)
+  const sessionIds = (query: string): string[] =>
+    paletteModel(state, board, query)
+      .filter((row) => row.kind === 'session')
+      .map((row) => row.id)
+  expect(sessionIds('login')).toEqual(['new-title', 'old-title', 'by-task'])
+  expect(sessionIds('redirect FIX')).toEqual(['old-title'])
+  expect(sessionIds('codex')).toEqual(['by-agent'])
+  expect(sessionIds('ogin')).toEqual([])
+  expect(paletteModel(state, board, 'board').some((row) => row.kind === 'project')).toBe(false)
+})
+
+it('paletteModel marks the typed word starts in a chat title and its agent and worktree', () => {
+  const state = defaultState()
+  addSession(state, 'titled', { name: 'AI summaries email', agent: 'codex' })
+  const [row] = paletteModel(state, boardModel(state, live), 'ai cod').filter(
+    (row) => row.kind === 'session'
+  )
+  const marked = (segments: { text: string; match: boolean }[] | undefined): string[] =>
+    (segments ?? []).filter((segment) => segment.match).map((segment) => segment.text)
+  expect(row.label).toBe(`AI summaries email · Codex · ${state.tasks[0].title}`)
+  expect(marked(row.text?.title)).toEqual(['AI'])
+  expect(marked(row.text?.detail)).toEqual(['Cod'])
+  expect(row.text).toMatchObject({ untitled: false })
+})
+
+it('paletteModel ignores default names unless the author typed one', () => {
+  const state = defaultState()
+  addSession(state, 'default', { name: 'New session 2', lastActiveAt: '2026-11-08T12:00:00Z' })
+  addSession(state, 'named', { name: 'New plan', lastActiveAt: '2026-11-08T08:00:00Z' })
+  const rows = paletteModel(state, boardModel(state, live), 'new').filter(
+    (row) => row.kind === 'session'
+  )
+  expect(rows.map((row) => row.id)).toEqual(['named'])
+  state.sessions[0].nameSetByHand = true
+  const renamed = paletteModel(state, boardModel(state, live), 'new').filter(
+    (row) => row.kind === 'session'
+  )
+  expect(renamed.map((row) => row.id)).toEqual(['default', 'named'])
 })
 
 it('mostUrgentSession follows beacon priority and board order; idle and queued alone return null', () => {
@@ -467,4 +527,85 @@ it('replies still being prepared add no Needs you row; a native question does', 
     { kind: 'question', sessionId: 'asking', title: 'Which colour?' }
   ])
   expect(sessionNeedsYou(state.sessions[0] as Session, [], native)).toBe(true)
+})
+
+it('a bulk reply reaches live sessions and says why it skips the rest', () => {
+  const state = defaultState()
+  addSession(state, 'plain', { name: 'Plain' })
+  addSession(state, 'removing', { name: 'Going', removing: true })
+  addSession(state, 'check', {
+    name: 'Check',
+    checker: { chain: 'c', item: 'i', step: 's', reminders: 0 }
+  })
+  addSession(state, 'planner', { name: 'Planner', planner: true })
+  addSession(state, 'archived', { name: 'Old', archivedAt: '2026-11-01T00:00:00.000Z' })
+  addSession(state, 'home', { name: 'Conversation', taskId: 'home-task' })
+  state.tasks.push(taskOf('home-task', { orchestratorHome: true }))
+  addSession(state, 'builder', { name: 'Builder', taskId: 'build-task' })
+  state.tasks.push(taskOf('build-task', { builderSessionId: 'builder' }))
+  const ids = ['plain', 'removing', 'check', 'planner', 'archived', 'home', 'builder', 'missing']
+
+  const { eligible, ineligible } = bulkTargets(state, live, [...ids, 'plain'])
+
+  expect(eligible).toEqual([
+    { sessionId: 'plain', name: 'Plain', worktree: 'plain', answers: false }
+  ])
+  expect(ineligible).toEqual([
+    { sessionId: 'removing', name: 'Going', reason: 'removing' },
+    { sessionId: 'check', name: 'Check', reason: 'checker' },
+    { sessionId: 'planner', name: 'Planner', reason: 'led' },
+    { sessionId: 'archived', name: 'Old', reason: 'gone' },
+    { sessionId: 'home', name: 'Conversation', reason: 'led' },
+    { sessionId: 'builder', name: 'Builder', reason: 'led' },
+    { sessionId: 'missing', name: '', reason: 'gone' }
+  ])
+})
+
+it('a bulk reply marks a session waiting on a question as taking the text as its answer', () => {
+  const state = defaultState()
+  addSession(state, 'asking')
+  addSession(state, 'operator', { operatorWait: { count: 1, reason: 'Sign in', signalled: false } })
+  addSession(state, 'offered')
+  addSession(state, 'loading')
+  const quickReplies: Record<string, QuickReplyState> = {
+    asking: {
+      id: 'q',
+      question: 'Which colour?',
+      replies: [],
+      kind: 'native',
+      loading: false,
+      multiple: false,
+      secret: false
+    },
+    offered: {
+      id: 'g',
+      question: 'Want me to continue?',
+      replies: [],
+      kind: 'generated',
+      loading: false
+    },
+    loading: { id: 'l', question: 'Wait', replies: [], kind: 'generated', loading: true }
+  }
+
+  const { eligible } = bulkTargets(state, { quickReplies }, [
+    'asking',
+    'operator',
+    'offered',
+    'loading'
+  ])
+
+  expect(eligible.map(({ sessionId, answers }) => [sessionId, answers])).toEqual([
+    ['asking', true],
+    ['operator', true],
+    ['offered', false],
+    ['loading', false]
+  ])
+})
+
+it('a reply recipient shows its session state, or the error glyph once a send missed it', () => {
+  const state = defaultState()
+  const running = addSession(state, 'running', { status: 'running' })
+  expect(recipientGlyph(running, state.sessions, live, false)).toBe('running')
+  expect(recipientGlyph(running, state.sessions, live, true)).toBe('error')
+  expect(recipientGlyph(undefined, state.sessions, live, false)).toBe('idle')
 })

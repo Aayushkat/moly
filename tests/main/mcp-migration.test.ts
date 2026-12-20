@@ -420,7 +420,9 @@ describe('migrateMcpState', () => {
       if (step === 'state') rmSync(`${filePath}.tmp`, { recursive: true })
       if (step === 'pending') rmSync(join(dir, 'mcp-secrets-retired.json.tmp'), { recursive: true })
       expect(await migrateMcpState(filePath, keychain, counter())).toBe(true)
-      expect(new StateStore(filePath).get().mcpServers).toHaveLength(5)
+      const store = new StateStore(filePath)
+      expect(store.get().mcpServers).toHaveLength(5)
+      await store.flush()
     }
   )
 

@@ -19,9 +19,10 @@ import {
 } from '../../../shared/sessions'
 import { SwitchBanner } from './SwitchBanner'
 import { LocalMergeBar } from './LocalMergeBar'
+import { LocalMergeFixLine } from './LocalMergeFixLine'
 import { LimitCard } from './LimitCard'
 import { QuitWorkCard } from './QuitOffer'
-import type { AgentKind, AppState, BackgroundItem, ChatItem } from '../../../shared/types'
+import type { AgentKind, AppState, BackgroundItem, ChatItem, Session } from '../../../shared/types'
 import { scopeKey } from '../../../shared/types'
 import type { DaySummary } from '../../../shared/orchestrator/state'
 import { foldChat, visibleMessages } from '../chat-folds'
@@ -45,6 +46,8 @@ import {
   pruneDraft,
   holdChips,
   pasteHeldChips,
+  pasteDraftText,
+  dismissHiddenRemovals,
   removeDraftImage,
   run,
   runUserTurn,
@@ -70,8 +73,10 @@ import { GoalRow } from './GoalRow'
 import { SkillFlowLine } from './SkillFlowLine'
 import { ModelPicker } from './ModelPicker'
 import { SkillRequests } from './SkillRequestCard'
+import { SecretRequests } from './SecretRequestCard'
 import { PermissionCard } from './PermissionCard'
 import { StatusGlyph } from './StatusGlyph'
+import { FailedTurnButton } from './FailedTurnButton'
 import { CliInstallThen } from './CliInstallControl'
 import { installFixesStart } from '../cli-install-view'
 import { currentPlatform } from '../platform'
@@ -129,6 +134,7 @@ function Chat(props: ChatViewProps): React.JSX.Element | null {
   const replies = useMoly((store) => store.quickReplies[sessionId])
   const images = useMoly((store) => store.imageDrafts[sessionId]) ?? NO_IMAGES
   const clipboardOffer = useMoly((store) => store.clipboardOffer)
+  const hiddenRemoved = useMoly((store) => store.hiddenRemovals[sessionId]) ?? null
   const items = useMoly((store) => store.chats[sessionId]) ?? NO_ITEMS
   const background = useMoly((store) => store.background[sessionId]) ?? NO_BACKGROUND
   const allRequests = useMoly((store) => store.requests)
@@ -204,7 +210,9 @@ function Chat(props: ChatViewProps): React.JSX.Element | null {
       edit: (text) => editDraft(sessionId, text),
       prune: (text) => pruneDraft(sessionId, text),
       hold: (selected) => holdChips(sessionId, selected),
-      pasteHeld: (pasted, selection) => pasteHeldChips(sessionId, pasted, selection)
+      pasteHeld: (pasted, selection) => pasteHeldChips(sessionId, pasted, selection),
+      pasteText: (pasted, selection) => pasteDraftText(sessionId, pasted, selection),
+      dismissRemoved: () => dismissHiddenRemovals(sessionId)
     }),
     [sessionId]
   )
@@ -281,6 +289,7 @@ function Chat(props: ChatViewProps): React.JSX.Element | null {
                   </Disclosure>
                 ))}
               <SkillRequests key={sessionId} sessionId={sessionId} agent={agent} />
+              <SecretRequests key={`secrets:${sessionId}`} sessionId={sessionId} agent={agent} />
               {requests.map((open, index) => (
                 <PermissionCard
                   key={open.requestId}
@@ -320,20 +329,7 @@ function Chat(props: ChatViewProps): React.JSX.Element | null {
                 </div>
               )}
               {stopped && !session.limitHit && (
-                <ErrorCard
-                  key={session.id}
-                  title={
-                    session.acpSessionId === null
-                      ? t('chat.notStartedTitle', { agent })
-                      : t('chat.errorTitle')
-                  }
-                  message={stopped}
-                  notStarted={
-                    session.acpSessionId === null
-                      ? { agent: session.agent, sessionId: session.id }
-                      : null
-                  }
-                />
+                <ErrorCard key={session.id} session={session} message={stopped} />
               )}
               <LiveActivity
                 activity={activity}
@@ -376,6 +372,7 @@ function Chat(props: ChatViewProps): React.JSX.Element | null {
             <div className="mx-auto w-full max-w-[720px] flex-none px-6 pb-4">
               <SwitchBanner state={state} session={session} />
               <LocalMergeBar state={state} session={session} task={task} />
+              <LocalMergeFixLine session={session} task={task} />
               {/* The orchestrator's goals are its own; a session goal there would read as one. */}
               {!task.orchestratorHome && <GoalRow key={`goal:${sessionId}`} session={session} />}
               <SkillFlowLine session={session} />
@@ -439,6 +436,7 @@ function Chat(props: ChatViewProps): React.JSX.Element | null {
                 images={images}
                 chips={chips}
                 offer={clipboardOffer}
+                removed={hiddenRemoved}
                 autoFocus={focusComposer && !request}
                 onAutoFocusHandled={onAutoFocusHandled}
                 placeholder={
@@ -477,21 +475,19 @@ function Chat(props: ChatViewProps): React.JSX.Element | null {
   )
 }
 
-function ErrorCard({
-  title,
-  message,
-  notStarted
-}: {
-  title: string
-  message: string
-  notStarted: { agent: AgentKind; sessionId: string } | null
-}): React.JSX.Element {
+function errorTitle({ agent, acpSessionId, failedTurn }: Session): string {
+  const name = agentName(agent)
+  if (failedTurn) return t(`chat.failedTurn.${failedTurn.action}.title`, { agent: name })
+  return acpSessionId === null ? t('chat.notStartedTitle', { agent: name }) : t('chat.errorTitle')
+}
+
+function ErrorCard({ session, message }: { session: Session; message: string }): React.JSX.Element {
   const path = missingFolderIn(message)
   return (
     <div role="alert" className="card grid gap-y-0.5 p-3">
       <h3 className="flex items-center gap-1.5 text-[13px] font-semibold">
         <StatusGlyph state="error" />
-        {title}
+        {errorTitle(session)}
       </h3>
       {path ? (
         <div className="min-w-0 text-xs text-muted">
@@ -513,7 +509,10 @@ function ErrorCard({
           {t('chat.copyPath')}
         </button>
       )}
-      {notStarted && <InstallToStart {...notStarted} error={message} />}
+      <FailedTurnButton session={session} className="btn btn-primary mt-2 justify-self-start" />
+      {session.acpSessionId === null && (
+        <InstallToStart agent={session.agent} sessionId={session.id} error={message} />
+      )}
     </div>
   )
 }

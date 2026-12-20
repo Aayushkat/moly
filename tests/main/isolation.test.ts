@@ -119,6 +119,7 @@ describe('isolationDenyRules', () => {
       name: 'Project',
       slug: 'project',
       repoPath: '/repo',
+      secrets: [],
       overrides: {
         claudeAccountIds: ['claude-foreign'],
         codexAccountIds: ['codex-foreign'],

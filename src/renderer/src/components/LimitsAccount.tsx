@@ -1,3 +1,4 @@
+import { ExternalLink } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { liveSessionsOn, moveTargets, type MoveTarget } from '../account-freeze'
 import {
@@ -11,7 +12,14 @@ import {
 } from '../../../shared/types'
 import { weeklyResetOf } from '../../../shared/start-accounts'
 import { agentName, errorMessage } from '../format'
-import { frozenTag, windowCell, type BoardAccount, type WindowCell } from '../limits'
+import { run } from '../store'
+import {
+  CLAUDE_USAGE_URL,
+  frozenTag,
+  windowCell,
+  type BoardAccount,
+  type WindowCell
+} from '../limits'
 import { t } from '../strings/t'
 import { UsageBar } from '../UsageBar'
 import { AccountFreezeForm } from './AccountFreezeForm'
@@ -90,23 +98,28 @@ export function LimitsAccount({
         frozenUntil={frozenUntil}
         spend={spend}
         actions={
-          own && (
+          (own || account.vendor === 'claude') && (
             <AccountMenu
-              account={own}
-              frozen={frozenUntil !== undefined}
-              live={liveSessionsOn(state, own, spaceId)}
-              onFreeze={() => {
-                setMessage(null)
-                setFreezing(true)
-              }}
-              onUnfreeze={() => {
-                setMessage(null)
-                window.moly.unfreezeAccount(own.id).catch(fail)
-              }}
-              onMove={(live) => {
-                setMessage(null)
-                move(state, live)
-              }}
+              label={account.label}
+              showClaudeUsage={account.vendor === 'claude'}
+              ownActions={
+                own && {
+                  frozen: frozenUntil !== undefined,
+                  live: liveSessionsOn(state, own, spaceId),
+                  onFreeze: () => {
+                    setMessage(null)
+                    setFreezing(true)
+                  },
+                  onUnfreeze: () => {
+                    setMessage(null)
+                    window.moly.unfreezeAccount(own.id).catch(fail)
+                  },
+                  onMove: (live) => {
+                    setMessage(null)
+                    move(state, live)
+                  }
+                }
+              }
             />
           )
         }
@@ -143,40 +156,57 @@ export function LimitsAccount({
   )
 }
 
-function AccountMenu({
-  account,
-  frozen,
-  live,
-  onFreeze,
-  onUnfreeze,
-  onMove
-}: {
-  account: AiAccount
+interface OwnActions {
   frozen: boolean
   live: Session[]
   onFreeze: () => void
   onUnfreeze: () => void
   onMove: (live: Session[]) => void
+}
+
+function AccountMenu({
+  label,
+  showClaudeUsage,
+  ownActions
+}: {
+  label: string
+  showClaudeUsage: boolean
+  ownActions: OwnActions | undefined
 }): React.JSX.Element {
   return (
-    <RowMenu className="-my-1" label={t('limits.rowMenu', { account: account.label })}>
-      <button
-        type="button"
-        role="menuitem"
-        className="menu-item"
-        onClick={frozen ? onUnfreeze : onFreeze}
-      >
-        {frozen ? t('limits.freeze.unfreeze') : t('limits.freeze.action')}
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        className="menu-item"
-        disabled={live.length === 0}
-        onClick={() => onMove(live)}
-      >
-        {live.length ? t('limits.moveSessions') : t('limits.noSessionsToMove')}
-      </button>
+    <RowMenu className="-my-1" label={t('limits.rowMenu', { account: label })}>
+      {ownActions && (
+        <>
+          <button
+            type="button"
+            role="menuitem"
+            className="menu-item"
+            onClick={ownActions.frozen ? ownActions.onUnfreeze : ownActions.onFreeze}
+          >
+            {ownActions.frozen ? t('limits.freeze.unfreeze') : t('limits.freeze.action')}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="menu-item"
+            disabled={ownActions.live.length === 0}
+            onClick={() => ownActions.onMove(ownActions.live)}
+          >
+            {ownActions.live.length ? t('limits.moveSessions') : t('limits.noSessionsToMove')}
+          </button>
+        </>
+      )}
+      {showClaudeUsage && (
+        <button
+          type="button"
+          role="menuitem"
+          className="menu-item"
+          onClick={() => run(window.moly.openExternal(CLAUDE_USAGE_URL))}
+        >
+          <ExternalLink className="lucide size-3.5" />
+          {t('limits.openClaudeUsage')}
+        </button>
+      )}
     </RowMenu>
   )
 }

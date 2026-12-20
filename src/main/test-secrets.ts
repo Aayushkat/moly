@@ -1,5 +1,6 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { writeAtomically } from './atomic-write'
 import { unlessCode } from './errno'
 import type { SecretStore } from './secrets/owned'
 import { testHidden } from './presence'
@@ -31,7 +32,7 @@ export function testSecretStore(env: NodeJS.ProcessEnv, userData: string): Secre
     serial(async () => {
       const secrets = await load()
       change(secrets)
-      await writeFile(file, JSON.stringify(secrets), { mode: 0o600 })
+      await writeAtomically(file, JSON.stringify(secrets))
     })
   return {
     read: (service, account) => serial(async () => (await load())[key(service, account)] ?? null),

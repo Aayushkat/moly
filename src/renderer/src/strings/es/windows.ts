@@ -69,12 +69,20 @@ export const windowsEs: Translation<'es'> = {
   spaceCommits: {
     fromMac: 'Desde tu equipo'
   },
+  projectSecrets: {
+    lead: 'Los valores se quedan en el almacén cifrado de Moly Lab. Cada sesión nueva de este proyecto recibe cada uno como variable de entorno con ese nombre. Moly nunca muestra un valor, y a los agentes nunca se les da uno en el resultado de una herramienta.'
+  },
   mcp: {
     lead: 'Configura un servidor una vez y actívalo en los espacios y proyectos que lo usan. Los secretos se quedan en el almacén cifrado de Moly Lab y llegan a las sesiones al iniciarse.',
     stored: 'Guardado cifrado',
     checking: 'Revisando el almacén cifrado',
     unread: 'No se pudo leer el almacén cifrado',
-    inKeychain: 'guardado cifrado'
+    inKeychain: 'guardado cifrado',
+    import: {
+      keychain:
+        'Los valores se copian al almacén cifrado de Moly Lab. Nada se guarda en texto plano.',
+      copied: '{names}: el valor se copia al almacén cifrado de Moly Lab.'
+    }
   },
   shortcuts: {
     help: 'Elige un atajo y pulsa una combinación nueva con Ctrl o Alt.',

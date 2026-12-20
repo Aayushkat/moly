@@ -48,7 +48,7 @@ describe('what agents hear about a task that waits', () => {
     ]
     const state = events.reduce(reduceOrchestrator, newOrchestrator('p', []))
     const now = new Date(2026, 10, 16, 11, 0)
-    expect(taskState(state.tasks[0], now)).toBe('waits, continues at 14:00')
+    expect(taskState(state, state.tasks[0], now)).toBe('waits, continues at 14:00')
     const explained = explainTask(state, 't', 'export', now, (task) => task.builder)
     expect(explained.state).toBe('waits, continues at 14:00')
     expect(explained.history.map(({ what }) => what)).toContain('Waits, continues at 14:00')

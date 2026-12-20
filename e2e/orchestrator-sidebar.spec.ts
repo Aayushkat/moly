@@ -21,6 +21,7 @@ async function seedProjects(dir: string): Promise<void> {
       name: folder,
       slug: folder,
       repoPath: realpathSync(join(dir, folder)),
+      secrets: [],
       overrides: {}
     })
   }

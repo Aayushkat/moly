@@ -1,6 +1,7 @@
 import { messageOf } from '../../shared/errors'
 import { MAX_ADOPT_BYTES } from '../../shared/numbers'
-import type { AgentKind, GoalSnapshot } from '../../shared/types'
+import type { ModelFamily } from '../../shared/model-family'
+import type { AgentKind, GoalSnapshot, LimitHit } from '../../shared/types'
 import { currentLanguage, plural, t, tAround } from './strings/t'
 
 const monthName = (month: number): string => t('date.months').split(' ')[month]
@@ -168,6 +169,18 @@ function isSameDay(iso: string, now: Date): boolean {
   return new Date(iso).toDateString() === now.toDateString()
 }
 
+// A moment within the last few weeks: weekday, day, month and time.
+export function dayDateTime(iso: string): string {
+  return new Date(iso).toLocaleString(currentLanguage(), {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  })
+}
+
 export function resetTime(iso: string, now = new Date()): string {
   return isSameDay(iso, now) ? clockTime(iso) : dayClockTime(iso)
 }
@@ -201,4 +214,16 @@ export function sizeLabel(bytes: number): string {
     return t('size.mb', { count: mb < 10 ? mb.toFixed(1) : Math.round(mb) })
   }
   return t('size.gb', { count: (mb / 1000).toFixed(1) })
+}
+
+export function limitHitWindow({
+  window,
+  family
+}: {
+  window: LimitHit['window']
+  family?: ModelFamily | null
+}): string {
+  return family
+    ? t('limits.modelWeeklyLimit', { model: t(`limits.model.${family}`) })
+    : t(`limits.window.${window ?? 'usage'}`)
 }

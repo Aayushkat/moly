@@ -14,8 +14,9 @@ import { startSleepWatchdog, systemRunSync, systemSpawnWatchdog } from './pmset'
 export interface SystemLidHoldDeps {
   platform: Platform
   self: LidHolder
-  // The bundled Windows lid watchdog, run as Node by Moly's own executable.
+  // The bundled Windows lid watchdog, run as Node by nodeRunner.
   watchdogScript: string
+  nodeRunner: string
   startLog: string
   writeLog: (line: string) => void
   powerSource: () => PowerSource
@@ -31,7 +32,7 @@ export function systemLidHold(o: SystemLidHoldDeps): LidHold {
     const lid = lidSystem(process.env)
     const watchdogHolding = lidWatchdog({
       script: o.watchdogScript,
-      execPath: process.execPath,
+      execPath: o.nodeRunner,
       self: o.self,
       log: o.startLog,
       onError: o.onError

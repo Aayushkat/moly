@@ -257,6 +257,7 @@ describe('builderNow', () => {
       name: 'P',
       slug: 'p',
       repoPath: '/p',
+      secrets: [],
       overrides: {}
     })
     Object.assign(state.spaces[0].identity, { claudeAccountIds: claude, codexAccountIds: codex })
@@ -698,12 +699,6 @@ describe('acceptRefusal', () => {
     )
   })
 
-  it('names the uncommitted files in the bar of a session merge too', () => {
-    expect(acceptRefusal({ ...facts, ...dirty }, 'main', 'localMerge.refused')).toBe(
-      t('localMerge.refused.worktreeDirty', { paths: 'src/app.ts, notes.md' })
-    )
-  })
-
   it('leaves the project folder alone for a pull request', () => {
     expect(acceptRefusal({ ...facts, mainDirty: true, current: 'other' }, 'pull')).toBeNull()
     expect(acceptRefusal({ ...facts, ...dirty, current: null }, 'pull')).toBe(
@@ -731,6 +726,7 @@ describe('builderAgent', () => {
       name: 'Repo',
       slug: 'repo',
       repoPath: '/repo',
+      secrets: [],
       overrides: {}
     })
     expect(builderAgent(state, 'p')).toBe('claude')

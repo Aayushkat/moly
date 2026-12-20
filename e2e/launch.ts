@@ -280,7 +280,9 @@ export async function waitForAgentStart(
 // A session shows running from the moment its prompt is queued for the agent, but a quit before the
 // agent replies puts that prompt back in the queue to be sent again. A test that quits mid-turn
 // starts watching before the prompt goes out and waits for the reply first.
-export async function watchReplies(page: Page): Promise<(sessionId: string) => Promise<void>> {
+export async function watchReplies(
+  page: Page
+): Promise<(sessionId: string, wait?: { timeout: number }) => Promise<void>> {
   await page.evaluate(() => {
     const replied = new Set<string>()
     Object.assign(window, { repliedSessions: replied })
@@ -288,13 +290,15 @@ export async function watchReplies(page: Page): Promise<(sessionId: string) => P
       if (event.type === 'chat' && event.item.kind === 'agent') replied.add(event.sessionId)
     })
   })
-  return async (sessionId) => {
+  return async (sessionId, wait) => {
     await expect
-      .poll(() =>
-        page.evaluate(
-          (id) => (window as unknown as { repliedSessions: Set<string> }).repliedSessions.has(id),
-          sessionId
-        )
+      .poll(
+        () =>
+          page.evaluate(
+            (id) => (window as unknown as { repliedSessions: Set<string> }).repliedSessions.has(id),
+            sessionId
+          ),
+        wait
       )
       .toBe(true)
   }
@@ -407,3 +411,11 @@ export const scrollsSideways = (panel: Locator): Promise<boolean> =>
     const body = element.lastElementChild
     return body !== null && body.scrollWidth > body.clientWidth
   })
+
+export async function boxOf(
+  locator: Locator
+): Promise<NonNullable<Awaited<ReturnType<Locator['boundingBox']>>>> {
+  const box = await locator.boundingBox()
+  if (!box) throw new Error('The element is not on screen')
+  return box
+}

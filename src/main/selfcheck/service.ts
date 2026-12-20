@@ -11,6 +11,7 @@ export interface CliCheckServiceDeps {
   store: StateStore
   pathValue: () => Promise<string>
   freshPathValue: () => Promise<string>
+  nodeRunner: string
   emit: (event: MolyEvent) => void
   molylabMcp?: SelfCheckDeps['molylabMcp']
 }
@@ -28,6 +29,11 @@ export class CliCheckService {
 
   get(): Promise<CliCheck> {
     return this.latest ?? this.remember(this.read())
+  }
+
+  /** A self-check is running: it starts both CLIs, so neither may be replaced. */
+  isRunning(): boolean {
+    return this.running !== null
   }
 
   // Re-reads one CLI on a PATH read just now, e.g. after it was installed; starts no sessions.
@@ -49,6 +55,7 @@ export class CliCheckService {
       .then((pathValue) =>
         runSelfCheck({
           pathValue,
+          nodeRunner: this.deps.nodeRunner,
           onSpawn: (record) => rememberAgentProcess(this.deps.store, record),
           onStopped: (record) => forgetAgentProcess(this.deps.store, record),
           signal: this.abort.signal,

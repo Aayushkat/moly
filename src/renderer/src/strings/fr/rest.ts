@@ -56,7 +56,8 @@ export const rest: Pick<Translation<'fr'>, KeysOf<'rest'>> = {
   palette: {
     conversations: 'Dans les conversations',
     session: '{agent} · {task}',
-    archivedSession: '{agent} · {task} · Archivée',
+    archived: 'Archivée',
+    untitled: 'Conversation sans titre',
     placeholder: 'Rechercher, ou tapez > pour les actions',
     recent: 'Sessions récentes',
     sessions: 'Sessions',

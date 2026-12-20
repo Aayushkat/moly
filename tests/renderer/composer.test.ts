@@ -39,6 +39,8 @@ const chipActions = (overrides: Partial<ChipActions> = {}): ChipActions => ({
   prune: vi.fn((text: string) => text),
   hold: vi.fn(),
   pasteHeld: vi.fn(() => null),
+  pasteText: vi.fn(() => null),
+  dismissRemoved: vi.fn(),
   ...overrides
 })
 
@@ -48,6 +50,7 @@ const props = (
   images: [],
   chips: chipActions(),
   offer: null,
+  removed: null,
   placeholder: '',
   autoFocus: false,
   onAutoFocusHandled: vi.fn(),
@@ -102,6 +105,25 @@ it('routes Finder paste to the shared attachment path and prevents the filename 
   expect(getSelection()).toEqual({ start: 14, end: 14 })
   expect(chips.handleImagePaste).not.toHaveBeenCalled()
   expect(chips.attach).not.toHaveBeenCalled()
+})
+
+it('a paste with hidden characters goes in cleaned; a clean one is left to the text box', () => {
+  const chips = chipActions({
+    pasteText: vi.fn((pasted: string) => (pasted === 'clean' ? null : 3))
+  })
+  const { container } = render(createElement(Composer, props({ chips })))
+  const paste = (text: string): Event => {
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', {
+      value: { files: [], getData: (format: string) => (format === 'text/plain' ? text : '') }
+    })
+    act(() => get(container, 'textarea').dispatchEvent(event))
+    return event
+  }
+  expect(paste('a\u200Bbc').defaultPrevented).toBe(true)
+  expect(chips.pasteText).toHaveBeenLastCalledWith('a\u200Bbc', { start: 0, end: 0 })
+  expect(paste('clean').defaultPrevented).toBe(false)
+  expect(chips.pasteHeld).toHaveBeenCalledTimes(2)
 })
 
 it('shows Stop only during work and stops the current turn', async () => {

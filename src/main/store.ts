@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { SessionTokens, Settings } from '../shared/types'
+import type { AgentTurn } from '../shared/checkpoint'
 import { DEVICE_IDS } from '../shared/preview-device'
 import { isAllowedPreviewUrl, savedPreviewUrl } from './preview/urls'
 import { previewSessionIds } from '../shared/session-preview'
@@ -27,6 +28,7 @@ import {
   AGENT_KINDS,
   SKILL_AGENT_ACCESS,
   COMPACT_MODES,
+  FAILED_TURN_ACTIONS,
   MIN_PREVIEW_WIDTH,
   PROMPT_IMAGE_TYPES,
   MERGE_POLICIES,
@@ -49,6 +51,7 @@ import {
   WORK_STATES,
   WORK_STEP_STATUSES,
   type AppState,
+  type CliUpdate,
   type McpServerConfig,
   type RememberedSelection,
   type SessionPatch
@@ -73,6 +76,8 @@ import {
 import { APP_LANGUAGE_SETTINGS } from '../shared/app-language'
 import { SUMMARY_LANGUAGES } from '../shared/summary-language'
 import { STOP_KINDS } from '../shared/orchestrator/state'
+import { MODEL_FAMILIES } from '../shared/model-family'
+import { validProjectSecrets } from './secrets/project-secret-rules'
 
 export const STATE_VERSION = 2
 
@@ -143,16 +148,20 @@ export function defaultState(): AppState {
       summaryLanguage: null,
       language: 'system',
       mergePolicy: 'pr',
-      newSessionSkillFlowId: null
+      newSessionSkillFlowId: null,
+      keepAgentsUpdated: true
     },
     cliVerified: { claude: null, codex: null },
-    frontendTurns: [],
+    cliUpdates: { claude: { ...NO_CLI_UPDATE }, codex: { ...NO_CLI_UPDATE } },
+    agentTurns: [],
     grokUsage: [],
     cleanupRuns: [],
     agentOffers: {},
     schedules: []
   }
 }
+
+const NO_CLI_UPDATE: CliUpdate = { checkedAt: null, latest: null, updatedAt: null, failure: null }
 
 const LEGACY_SPACE_COLORS = [0, 7, 8, 6, 3, 9] as const
 
@@ -189,7 +198,10 @@ export function normalizeState(raw: unknown): AppState {
     Reflect.deleteProperty(space, 'higgsfieldConnected')
     Reflect.deleteProperty(space, 'higgsfieldSignedOut')
   }
-  for (const project of state.projects) project.overrides ??= {}
+  for (const project of state.projects) {
+    project.overrides ??= {}
+    project.secrets ??= []
+  }
   migrateSpaceMergePolicy(state)
   state.settings.mergePolicy ??= 'pr'
   migrateSpaceSkillFlow(state)
@@ -199,6 +211,12 @@ export function normalizeState(raw: unknown): AppState {
     task.adopted ??= false
     task.ticket ??= null
     task.baseCommit ??= null
+    // A fix turn does not survive a restart: the author is asked instead.
+    const trail = task.localMerge?.refused?.clash
+    if (trail?.fixing) {
+      delete trail.fixing
+      trail.stopped = true
+    }
   }
   for (const session of state.sessions) {
     // A session that already holds an ACP session id counts as having run a turn.
@@ -214,9 +232,11 @@ export function normalizeState(raw: unknown): AppState {
     session.pausedUntil ??= null
     session.limitHit ??= null
     session.signInWait ??= null
+    session.failedTurn ??= null
     if (session.limitHit)
       session.limitHit = {
         ...session.limitHit,
+        at: session.limitHit.at ?? session.limitHit.resetsAt,
         kind: 'exhausted',
         error: t('limitPause.exhausted')
       }
@@ -256,7 +276,19 @@ export function normalizeState(raw: unknown): AppState {
   Reflect.deleteProperty(state, 'desktopMolyPlaces')
   Reflect.deleteProperty(state, 'writtenBy')
   state.mcpServers ??= []
-  state.frontendTurns ??= []
+  const legacyTurns: unknown = Reflect.get(state, 'frontendTurns')
+  state.agentTurns ??= Array.isArray(legacyTurns)
+    ? (legacyTurns as Omit<AgentTurn, 'frontend' | 'alongside'>[]).map((turn) => ({
+        ...turn,
+        frontend: true,
+        alongside: []
+      }))
+    : []
+  for (const turn of state.agentTurns) {
+    turn.revertedTo ??= null
+    turn.restore ??= null
+  }
+  Reflect.deleteProperty(state, 'frontendTurns')
   state.grokUsage ??= []
   state.agentProcesses ??= []
   state.settings.offerClipboardScreenshots ??= true
@@ -306,6 +338,8 @@ export function normalizeState(raw: unknown): AppState {
   state.schedules ??= []
   state.settings.notifications.scheduled ??= true
   state.cliVerified ??= { claude: null, codex: null }
+  state.cliUpdates ??= defaultState().cliUpdates
+  state.settings.keepAgentsUpdated ??= true
   for (const prompt of state.pendingPrompts) {
     prompt.images ??= []
     prompt.fromSessionId ??= null
@@ -500,6 +534,24 @@ function validCliVersions(value: unknown): boolean {
   return isRecord(value) && nullableString(value['claude']) && nullableString(value['codex'])
 }
 
+function validCliUpdates(value: unknown): boolean {
+  return isRecord(value) && validCliUpdate(value['claude']) && validCliUpdate(value['codex'])
+}
+
+function validCliUpdate(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  const { checkedAt, latest, updatedAt, failure } = value
+  return (
+    nullableString(checkedAt) &&
+    nullableString(latest) &&
+    nullableString(updatedAt) &&
+    (failure === null ||
+      (isRecord(failure) &&
+        typeof failure['at'] === 'string' &&
+        typeof failure['reason'] === 'string'))
+  )
+}
+
 function nullableString(value: unknown): boolean {
   return value === null || typeof value === 'string'
 }
@@ -673,6 +725,18 @@ function validLocalMerge(value: unknown): boolean {
   return oneOf(value, LOCAL_MERGE_POLICIES)
 }
 
+function validClashTrail(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value['sessionId'] === 'string' &&
+    typeof value['fixTurns'] === 'number' &&
+    Number.isSafeInteger(value['fixTurns']) &&
+    value['fixTurns'] >= 0 &&
+    optional(value['fixing'], (fixing) => fixing === true) &&
+    optional(value['stopped'], (stopped) => stopped === true)
+  )
+}
+
 function validLocalMergeRecord(value: unknown): boolean {
   return (
     isRecord(value) &&
@@ -692,7 +756,9 @@ function validLocalMergeRecord(value: unknown): boolean {
         isRecord(refused) &&
         oneOf(refused['kind'], LOCAL_MERGE_REFUSALS) &&
         stringList(refused['files']) &&
-        typeof refused['tip'] === 'string'
+        typeof refused['tip'] === 'string' &&
+        optional(refused['targetTip'], (tip) => typeof tip === 'string') &&
+        optional(refused['clash'], validClashTrail)
     ) &&
     optional(value['given'], (given) => given === true)
   )
@@ -708,7 +774,10 @@ function validLimitHit(value: unknown): boolean {
     (isRecord(value) &&
       optional(value['kind'], (kind) => kind === 'exhausted') &&
       optional(value['stoppedWork'], stringList) &&
+      optional(value['family'], (family) => oneOf(family, MODEL_FAMILIES)) &&
       typeof value['limitId'] === 'string' &&
+      // Hits saved before 'at' lack it; normalizeState fills it in.
+      optional(value['at'], (at) => typeof at === 'string') &&
       (value['window'] === null || oneOf(value['window'], LIMIT_WINDOWS)) &&
       typeof value['resetsAt'] === 'string' &&
       typeof value['estimated'] === 'boolean' &&
@@ -917,6 +986,13 @@ function validOutsideApps(value: unknown): boolean {
   )
 }
 
+function validTurnRows(turns: unknown): turns is Record<string, unknown>[] {
+  return (
+    rows(turns, ['id', 'taskId', 'sessionId']) &&
+    turns.every((turn) => nullableString(turn['before']))
+  )
+}
+
 function validSchedules(value: unknown): boolean {
   const date = (value: unknown): boolean =>
     typeof value === 'string' && Number.isFinite(Date.parse(value))
@@ -943,7 +1019,8 @@ function validSchedules(value: unknown): boolean {
 
 export function validStateShape(value: unknown): value is Record<string, unknown> {
   if (!isRecord(value)) return false
-  const { spaces, projects, tasks, sessions, pendingPrompts, settings, cliVerified } = value
+  const { spaces, projects, tasks, sessions, pendingPrompts, settings, cliVerified, cliUpdates } =
+    value
   if (
     !rows(spaces, ['id', 'name', 'slug']) ||
     spaces.length === 0 ||
@@ -989,7 +1066,12 @@ export function validStateShape(value: unknown): value is Record<string, unknown
         oneOf(space['permissionPolicy'], PERMISSION_POLICIES) &&
         validSpaceFields(space)
     ) &&
-    projects.every((project) => optional(project['overrides'], validOverrides)) &&
+    projects.every(
+      (project) =>
+        optional(project['overrides'], validOverrides) &&
+        // A reserved or malformed name refuses the whole file, so no launch ever reads one.
+        optional(project['secrets'], validProjectSecrets)
+    ) &&
     validMcpSettings(value) &&
     optional(value['offeredClipboardImages'], stringList) &&
     optional(value['outsideApps'], validOutsideApps) &&
@@ -1008,8 +1090,14 @@ export function validStateShape(value: unknown): value is Record<string, unknown
     ) &&
     validAccounts(value) &&
     optional(value['closedByQuit'], (closed) => typeof closed === 'boolean') &&
-    optional(value['frontendTurns'], (turns) =>
-      rows(turns, ['id', 'taskId', 'sessionId', 'before'])
+    optional(value['frontendTurns'], validTurnRows) &&
+    optional(
+      value['agentTurns'],
+      (turns) =>
+        validTurnRows(turns) &&
+        turns.every(
+          (turn) => typeof turn['frontend'] === 'boolean' && stringList(turn['alongside'])
+        )
     ) &&
     optional(
       value['grokUsage'],
@@ -1084,6 +1172,14 @@ export function validStateShape(value: unknown): value is Record<string, unknown
           session['signInWait'],
           (wait) => wait === null || (isRecord(wait) && nullableString(wait['accountId']))
         ) &&
+        optional(
+          session['failedTurn'],
+          (failed) =>
+            failed === null ||
+            (isRecord(failed) &&
+              typeof failed['id'] === 'string' &&
+              oneOf(failed['action'], FAILED_TURN_ACTIONS))
+        ) &&
         optional(session['accountId'], nullableString) &&
         (session['effortName'] === undefined || nullableString(session['effortName'])) &&
         (session['modelName'] === undefined || nullableString(session['modelName'])) &&
@@ -1109,7 +1205,7 @@ export function validStateShape(value: unknown): value is Record<string, unknown
         optional(prompt['fromSessionId'], nullableString) &&
         optional(prompt['kind'], (value) => oneOf(value, COMPACT_MODES)) &&
         optional(prompt['startsTurn'], (value) => typeof value === 'boolean') &&
-        oneOf(prompt['status'], ['queued', 'dispatched']) &&
+        oneOf(prompt['status'], ['queued', 'dispatched', 'failed']) &&
         optional(prompt['reason'], (reason) => oneOf(reason, CONTINUE_REASONS)) &&
         (prompt['origin'] === undefined || oneOf(prompt['origin'], TURN_ORIGINS))
     ) &&
@@ -1136,6 +1232,8 @@ export function validStateShape(value: unknown): value is Record<string, unknown
     optional(settings['language'], (value) => oneOf(value, APP_LANGUAGE_SETTINGS)) &&
     optional(settings['mergePolicy'], validMergePolicy) &&
     optional(settings['newSessionSkillFlowId'], nullableString) &&
+    optional(settings['keepAgentsUpdated'], (value) => typeof value === 'boolean') &&
+    optional(cliUpdates, validCliUpdates) &&
     optional(settings['lidClosed'], (value) => oneOf(value, LID_CLOSED_CHOICES)) &&
     optional(value['lastCleanup'], (run) => run === null || validLegacyCleanupRun(run)) &&
     optional(value['cleanupRuns'], (runs) => Array.isArray(runs) && runs.every(validCleanupRun)) &&

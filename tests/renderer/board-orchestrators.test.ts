@@ -30,6 +30,7 @@ function setup(): { state: AppState; orchestrator: OrchestratorState } {
       name: `${id}-app`,
       slug: id,
       repoPath: `/${id}`,
+      secrets: [],
       overrides: {}
     })
   const ids = ['a', 'b', 'c', 'd', 'e', 'f']
@@ -374,6 +375,7 @@ describe('the Board with an orchestrator', () => {
     const { state, orchestrator } = setup()
     byId(state.sessions, 'b-c', 'session').limitHit = {
       limitId: 'claude',
+      at: '2030-01-01T00:00:00.000Z',
       window: 'fiveHour',
       resetsAt: at(14),
       estimated: false,

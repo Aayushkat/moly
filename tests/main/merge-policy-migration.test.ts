@@ -26,6 +26,7 @@ function oldState(spaces: OldSpace[], projects: OldProject[]): AppState {
     name: id,
     slug: id,
     repoPath: `/repos/${id}`,
+    secrets: [],
     overrides: override ? { mergePolicy: override } : {}
   }))
   return state

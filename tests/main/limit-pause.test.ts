@@ -15,7 +15,8 @@ import { Notifier } from '../../src/main/notifier'
 import { StateStore } from '../../src/main/store'
 import { ControlledAgent } from '../fixtures/controlled-agent'
 import { sessionOf, taskOf } from '../fixtures/session'
-import type { ChatItem, MolyEvent, TurnEnd } from '../../src/shared/types'
+import type { ChatItem, LimitSnapshot, MolyEvent, TurnEnd } from '../../src/shared/types'
+import type { LiveRateLimit } from '../../src/main/limits/live-event'
 vi.mock('electron', () => ({ app: { getPath: () => '/unused' } }))
 vi.mock('../../src/main/agents/acp-session', async () => ({
   AcpSession: (await import('../fixtures/controlled-agent')).ControlledAgent
@@ -39,6 +40,7 @@ const managers: SessionManager[] = []
 function makeManager(): SessionManager {
   const notifier = new Notifier({ store, show, setBadge: () => {}, isFocused: () => false })
   const result = new SessionManager({
+    nodeRunner: process.execPath,
     agentLogs: { target: async () => null, remove: async () => {} },
     images: new PromptImageStash(join(root, 'prompt-images')),
     isOnline: () => true,
@@ -104,6 +106,7 @@ beforeEach(async () => {
       name: 'Repo',
       slug: 'repo',
       repoPath: root,
+      secrets: [],
       overrides: {}
     })
     d.tasks.push(taskOf('task', { title: 'Fix bug', worktreePath: root }))
@@ -445,16 +448,36 @@ it('Continue now works with auto-continue disabled and concurrent clicks continu
   ).toHaveLength(1)
 })
 
-it('treats past live resets as unknown and uses an exhausted snapshot window', () => {
+it('treats past live resets as unknown, uses an exhausted snapshot window, and keeps a model hit off the account windows', () => {
   const past = new Date(now - 1000).toISOString()
   const future = new Date(now + 3_600_000).toISOString()
   expect(
     exhaustedWindow(
-      { window: 'fiveHour', resetsAt: past, status: 'rejected', windows: {} },
+      { window: 'fiveHour', model: null, resetsAt: past, status: 'rejected', windows: {} },
       null,
       now
     )
-  ).toEqual({ window: 'fiveHour', resetsAt: null })
+  ).toEqual({ window: 'fiveHour', family: null, resetsAt: null })
+  expect(
+    exhaustedWindow(
+      {
+        window: null,
+        model: { family: 'opus' },
+        resetsAt: future,
+        status: 'rejected',
+        windows: {}
+      },
+      {
+        accountId: 'A',
+        fiveHour: { usedPct: 100, resetsAt: past },
+        weekly: null,
+        fetchedAt: new Date(now).toISOString(),
+        source: 'oauth-usage',
+        stale: false
+      },
+      now
+    )
+  ).toEqual({ window: null, family: 'opus', resetsAt: future })
   expect(
     exhaustedWindow(
       null,
@@ -468,8 +491,144 @@ it('treats past live resets as unknown and uses an exhausted snapshot window', (
       },
       now
     )
-  ).toEqual({ window: 'weekly', resetsAt: future })
+  ).toEqual({ window: 'weekly', family: null, resetsAt: future })
 })
+
+it('takes a model from a rejecting live event or a used-up row of the session model, never from a warning, and prefers that row over a warned window', () => {
+  const opusReset = new Date(now + 7 * 86_400_000).toISOString()
+  const fiveHourReset = new Date(now + 3_600_000).toISOString()
+  const snapshot: LimitSnapshot = {
+    accountId: 'A',
+    fiveHour: null,
+    weekly: null,
+    weeklyModels: [{ family: 'opus', usedPct: 100, resetsAt: opusReset }],
+    fetchedAt: new Date(now).toISOString(),
+    source: 'oauth-usage',
+    stale: false
+  }
+  const warning: LiveRateLimit = {
+    window: null,
+    model: { family: 'opus' },
+    resetsAt: opusReset,
+    status: 'allowed_warning',
+    windows: {}
+  }
+  expect(
+    exhaustedWindow(
+      warning,
+      { ...snapshot, fiveHour: { usedPct: 100, resetsAt: fiveHourReset } },
+      now,
+      'sonnet'
+    )
+  ).toEqual({ window: 'fiveHour', family: null, resetsAt: fiveHourReset })
+  expect(exhaustedWindow(null, snapshot, now, 'opus')).toEqual({
+    window: null,
+    family: 'opus',
+    resetsAt: opusReset
+  })
+  expect(exhaustedWindow(null, snapshot, now, 'sonnet')).toEqual({
+    window: null,
+    family: null,
+    resetsAt: null
+  })
+  expect(
+    exhaustedWindow(
+      { window: 'weekly', model: null, resetsAt: null, status: 'allowed_warning', windows: {} },
+      snapshot,
+      now,
+      'opus'
+    )
+  ).toEqual({ window: null, family: 'opus', resetsAt: opusReset })
+  expect(exhaustedWindow(warning, snapshot, now, 'sonnet')).toEqual({
+    window: null,
+    family: null,
+    resetsAt: null
+  })
+  expect(exhaustedWindow(null, snapshot, now, null)).toEqual({
+    window: null,
+    family: 'opus',
+    resetsAt: opusReset
+  })
+})
+
+it("records a model limit that names no family, or an unknown hit while the account has room, against the session's model", () => {
+  const reset = new Date(now + 7 * 86_400_000).toISOString()
+  const unnamed: LiveRateLimit = {
+    window: null,
+    model: { family: null },
+    resetsAt: reset,
+    status: 'rejected',
+    windows: {}
+  }
+  expect(exhaustedWindow(unnamed, null, now, 'opus')).toEqual({
+    window: null,
+    family: 'opus',
+    resetsAt: reset
+  })
+  expect(exhaustedWindow(unnamed, null, now, null)).toEqual({
+    window: null,
+    family: null,
+    resetsAt: null
+  })
+  const room: LimitSnapshot = {
+    accountId: 'A',
+    fiveHour: { usedPct: 20, resetsAt: null },
+    weekly: { usedPct: 40, resetsAt: null },
+    fetchedAt: new Date(now).toISOString(),
+    source: 'oauth-usage',
+    stale: false
+  }
+  expect(exhaustedWindow(null, room, now, 'opus')).toEqual({
+    window: null,
+    family: 'opus',
+    resetsAt: null
+  })
+  expect(exhaustedWindow(null, room, now, null)).toEqual({
+    window: null,
+    family: null,
+    resetsAt: null
+  })
+  expect(exhaustedWindow(null, { ...room, weekly: null }, now, 'opus')).toEqual({
+    window: null,
+    family: null,
+    resetsAt: null
+  })
+  expect(exhaustedWindow(null, { ...room, stale: true }, now, 'opus')).toEqual({
+    window: null,
+    family: null,
+    resetsAt: null
+  })
+  expect(
+    exhaustedWindow(
+      { ...unnamed, model: { family: 'opus' }, status: 'allowed_warning' },
+      room,
+      now,
+      'opus'
+    )
+  ).toEqual({ window: null, family: 'opus', resetsAt: reset })
+})
+
+it.each(['seven_day_opus', 'seven_day_overage_included'])(
+  'an Opus session hitting %s holds only Opus on the account and names the model in the notification',
+  async (type) => {
+    await manager.openSession('s')
+    store.update((d) => {
+      d.sessions[0].modelName = 'opus'
+    })
+    await writeFile(join(root, 'A', 'fake-limit-type'), type)
+    const reset = await hit()
+    expect(store.get().sessions[0].limitHit).toMatchObject({
+      window: null,
+      family: 'opus',
+      resetsAt: reset
+    })
+    expect(limits.exhaustedUntil('A', 'opus')).toBe(Date.parse(reset))
+    expect(limits.exhaustedUntil('A', 'sonnet')).toBeNull()
+    expect(show.mock.calls.map(([n]) => n.title)).toEqual([
+      expect.stringContaining('hit its Opus weekly limit')
+    ])
+  }
+)
 
 it('starts with stub memory readers without consulting the host', async () => {
   vi.mocked(execFile).mockClear()

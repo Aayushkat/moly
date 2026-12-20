@@ -9,6 +9,7 @@ import { render, button, click, mockMoly, flush } from '../fixtures/dom'
 import { LimitCard } from '../../src/renderer/src/components/LimitCard'
 import { AccountsLink, SwitchAccountMenu } from '../../src/renderer/src/components/AccountSwitch'
 import { useMoly } from '../../src/renderer/src/store'
+import { CLAUDE_USAGE_URL } from '../../src/renderer/src/limits'
 import { t } from '../../src/renderer/src/strings/t'
 const state = defaultState()
 const space = state.spaces[0]
@@ -16,6 +17,7 @@ const session = sessionOf('s', {
   accountId: 'a',
   limitHit: {
     limitId: 'a',
+    at: '2030-01-01T00:00:00.000Z',
     window: 'fiveHour',
     resetsAt: '2026-11-08T14:00:00Z',
     estimated: false,
@@ -26,7 +28,8 @@ const api = {
   switchAccount: vi.fn(async () => ({ mode: 'load', sessionId: 's' })),
   resumeNow: vi.fn(async () => {}),
   updateSettings: vi.fn(async () => state),
-  transferToVendor: vi.fn(async () => ({ session: sessionOf('next') }))
+  transferToVendor: vi.fn(async () => ({ session: sessionOf('next') })),
+  openExternal: vi.fn(async () => {})
 }
 function menu(): ReactElement {
   const props = { session, space, className: 'btn', children: 'Switch account' }
@@ -85,6 +88,15 @@ it('routes retry, handoff and auto-continue to the existing APIs', async () => {
   expect(api.transferToVendor).toHaveBeenCalledWith('s', 'codex')
   expect(api.updateSettings).toHaveBeenCalledWith({ switching: { autoContinueAtReset: false } })
 })
+it('opens Claude usage from a Claude limit card only', async () => {
+  const { container } = render(createElement(LimitCard, { session, space }))
+  await click(button(container, t('limits.openClaudeUsage')))
+  expect(api.openExternal).toHaveBeenCalledExactlyOnceWith(CLAUDE_USAGE_URL)
+  for (const agent of ['codex', 'grok'] as const) {
+    const other = render(createElement(LimitCard, { session: { ...session, agent }, space }))
+    expect(other.container.textContent).not.toContain(t('limits.openClaudeUsage'))
+  }
+})
 it('removes popover listeners on unmount and reacts to store updates', async () => {
   const add = vi.spyOn(document, 'addEventListener')
   const remove = vi.spyOn(document, 'removeEventListener')
@@ -113,6 +125,7 @@ it('a removing session on the Board offers no limit actions and shows the unfini
       name: 'Repo',
       slug: 'repo',
       repoPath: '/repo',
+      secrets: [],
       overrides: {}
     }
   ]
@@ -219,6 +232,7 @@ it('opens the project that owns the switch targets', async () => {
       name: 'Repo',
       slug: 'repo',
       repoPath: '/repo',
+      secrets: [],
       overrides: { claudeAccountIds: ['a'] }
     }
   ]
@@ -243,6 +257,7 @@ it('with two targets the hand-off is a menu and choosing Grok transfers to Grok'
       name: 'Repo',
       slug: 'repo',
       repoPath: '/repo',
+      secrets: [],
       overrides: {}
     }
   ]

@@ -13,7 +13,7 @@ import {
   type SpaceIdentity
 } from '../shared/types'
 import { byId } from '../shared/by-id'
-import { t } from '../renderer/src/strings/t'
+import { t, type StringKey } from '../renderer/src/strings/t'
 import {
   envSecretAccount,
   HEADER_SECRET_ACCOUNT,
@@ -27,6 +27,8 @@ export const MCP_NAME_MAX_LENGTH = 40
 const MCP_NAME = new RegExp(`^[A-Za-z0-9_-]{1,${MCP_NAME_MAX_LENGTH}}$`)
 
 export const MCP_HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/
+
+const MCP_ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 export const MOLYLAB_MCP_NAME = 'molylab'
 
@@ -111,6 +113,23 @@ export function validHttpUrl(value: string): boolean {
   )
 }
 
+/** What stops a server definition from being saved, apart from clashing with another server; null when none does. */
+export function mcpServerProblem(server: McpServerInput, envNames: string[]): StringKey | null {
+  if (!MCP_NAME.test(server.name)) return 'errors.mcp.nameInvalid'
+  if (RESERVED_MCP_NAMES.some((name) => name === server.name)) return 'errors.mcp.nameReserved'
+  if (server.transport === 'http') {
+    if (!validHttpUrl(server.url)) return 'errors.mcp.urlInvalid'
+    if (!givenToAgents({ ...server, id: server.id ?? '' })) return 'errors.mcp.builtInHost'
+    if (server.headerName !== undefined && !MCP_HEADER_NAME.test(server.headerName)) {
+      return 'errors.mcp.headerNameInvalid'
+    }
+    return null
+  }
+  if (!server.command) return 'errors.mcp.commandRequired'
+  if (envNames.some((name) => !MCP_ENV_NAME.test(name))) return 'errors.mcp.envNameInvalid'
+  return null
+}
+
 function validateMcpServer(
   servers: McpServerConfig[],
   server: McpServerInput,
@@ -119,34 +138,23 @@ function validateMcpServer(
   if (server.id !== undefined && !servers.some(({ id }) => id === server.id)) {
     throw new Error(t('errors.mcp.serverUnknown', { id: server.id }))
   }
-  if (!MCP_NAME.test(server.name)) {
-    throw new Error(t('errors.mcp.nameInvalid'))
-  }
-  if (RESERVED_MCP_NAMES.some((name) => name === server.name)) {
-    throw new Error(t('errors.mcp.nameReserved'))
-  }
   if (servers.some(({ id, name }) => name === server.name && id !== server.id)) {
     throw new Error(t('errors.mcp.nameDuplicate', { name: server.name }))
   }
-  if (server.transport === 'http') {
-    if (!validHttpUrl(server.url)) throw new Error(t('errors.mcp.urlInvalid'))
-    if (!givenToAgents({ ...server, id: server.id ?? '' }))
-      throw new Error(t('errors.mcp.builtInHost'))
-    if (server.headerName !== undefined && !MCP_HEADER_NAME.test(server.headerName)) {
-      throw new Error(t('errors.mcp.headerNameInvalid'))
-    }
-  } else {
-    if (!server.command) throw new Error(t('errors.mcp.commandRequired'))
-    if (envNames.some((name) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name))) {
-      throw new Error(t('errors.mcp.envNameInvalid'))
-    }
-  }
+  const problem = mcpServerProblem(server, envNames)
+  if (problem !== null) throw new Error(t(problem))
 }
 
+// `missing` names secrets that have no value yet: each gets a reference without a Keychain item, so
+// the server shows them as missing and launches skip it until they are added.
 export async function saveMcpServer(
   state: AppState,
   server: McpServerInput,
-  secrets: { header?: string; env?: Record<string, string> },
+  secrets: {
+    header?: string
+    env?: Record<string, string>
+    missing?: { header?: boolean; env?: string[] }
+  },
   write: typeof writeSecret
 ): Promise<McpServerConfig> {
   server =
@@ -155,11 +163,8 @@ export async function saveMcpServer(
       : { ...server, command: server.command.trim() }
   const servers = state.mcpServers
   const env = Object.entries(server.transport === 'stdio' ? (secrets.env ?? {}) : {})
-  validateMcpServer(
-    servers,
-    server,
-    env.map(([name]) => name)
-  )
+  const missingEnv = server.transport === 'stdio' ? (secrets.missing?.env ?? []) : []
+  validateMcpServer(servers, server, [...env.map(([name]) => name), ...missingEnv])
   const existing = servers.find(({ id }) => id === server.id)
   const id = existing?.id ?? randomUUID()
   const replacesSecret =
@@ -176,6 +181,8 @@ export async function saveMcpServer(
     if (secrets.header) {
       await write(service, HEADER_SECRET_ACCOUNT, secrets.header)
       saved.headerSecretRef = service
+    } else if (secrets.missing?.header && saved.headerSecretRef === undefined) {
+      saved.headerSecretRef = service
     }
   } else {
     saved = { id, name: server.name, transport: 'stdio', command: server.command }
@@ -190,6 +197,7 @@ export async function saveMcpServer(
       await write(service, envSecretAccount(name), value)
       refs[name] = service
     }
+    for (const name of missingEnv) refs[name] ??= service
     if (Object.keys(refs).length > 0) saved.envSecretRefs = refs
   }
   if (replacesSecret || existing?.revision !== undefined) saved.revision = revision

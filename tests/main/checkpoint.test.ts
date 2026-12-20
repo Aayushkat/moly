@@ -17,11 +17,14 @@ import * as runner from '../../src/main/git'
 import {
   snapshot,
   diffManifests,
+  planRestoreTo,
   planRevert,
   pruneCheckpoints,
-  restore
-} from '../../src/main/frontend/checkpoint'
+  restore,
+  type Manifest
+} from '../../src/main/checkpoints/checkpoint'
 import { stateInWorktree } from '../../src/main/worktree-fs'
+import type { FileState } from '../../src/shared/checkpoint'
 import { onMac } from '../fixtures/platform'
 
 describe('checkpoint', () => {
@@ -70,6 +73,18 @@ describe('checkpoint', () => {
     expect(second.entries.staged).toEqual(first.entries.staged)
     expect(await metadata()).toEqual(original)
     expect(JSON.parse(await readFile(join(store.dir, `${second.id}.json`), 'utf8'))).toEqual(second)
+  })
+  it('a capture stopped while hashing leaves no staging folder, temporary manifest or manifest', async () => {
+    await put('one', 'one')
+    const controller = new AbortController()
+    vi.spyOn(runner, 'gitBytes').mockImplementation(async (_cwd, args, _env, _input, signal) => {
+      if (!args.includes('hash-object')) return Buffer.from('')
+      controller.abort()
+      signal?.throwIfAborted()
+      return Buffer.from('')
+    })
+    await expect(snapshot(tree, store, null, env, controller.signal)).rejects.toThrow()
+    expect(await readdir(store.dir)).toEqual(['objects'])
   })
   it('maps each file to its blob id when git answers in CRLF', async () => {
     await put('one', 'one')
@@ -143,6 +158,27 @@ describe('checkpoint', () => {
       'Files changed after this checkpoint: a. Resolve the conflicts before reverting'
     )
     expect(await readFile(join(tree, 'a'), 'utf8')).toBe('later')
+  })
+  it('a plan back to before reply 2 of 4 undoes the edits, creations and deletions of replies 2 to 4', () => {
+    const file = (blob: string): FileState => ({ type: 'file', mode: 0o644, blob })
+    const point = (entries: Manifest['entries']): Manifest => ({
+      id: Object.keys(entries).join(),
+      entries,
+      notCovered: []
+    })
+    const beforeReply2 = point({ kept: file('k'), edited: file('e1'), removed: file('r') })
+    const afterReply4 = point({ kept: file('k'), edited: file('e3'), created: file('c') })
+    const current = new Map(Object.entries(afterReply4.entries))
+    expect(planRestoreTo(beforeReply2, afterReply4, current)).toEqual({
+      steps: [
+        { path: 'edited', before: file('e1'), after: file('e3') },
+        { path: 'removed', before: file('r'), after: null },
+        { path: 'created', before: null, after: file('c') }
+      ]
+    })
+    current.set('created', file('user'))
+    current.set('kept', file('user'))
+    expect(planRestoreTo(beforeReply2, afterReply4, current)).toEqual({ conflicts: ['created'] })
   })
   it('a missing object leaves every file unchanged', async () => {
     await put('a', 'before')

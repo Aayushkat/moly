@@ -26,6 +26,7 @@ function setup(): { state: ReturnType<typeof defaultState>; snapshots: LimitSnap
       name: 'Repo',
       slug: 'repo',
       repoPath: '/repo',
+      secrets: [],
       overrides: { codexAccountIds: ['codex'] }
     }
   ]

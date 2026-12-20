@@ -76,6 +76,7 @@ beforeEach(async () => {
       name: 'repo',
       slug: 'repo',
       repoPath: repo,
+      secrets: [],
       overrides: {}
     })
     draft.tasks.push(taskOf('task', { worktreePath: repo }))
@@ -90,6 +91,7 @@ beforeEach(async () => {
     })
   }
   manager = new SessionManager({
+    nodeRunner: process.execPath,
     store,
     images,
     agentLogs: logs,
@@ -102,7 +104,7 @@ beforeEach(async () => {
     launchDeps: {
       baseEnv: gitEnv,
       readSecret: async () => null,
-      configuredMcpNames: async () => ({ file: join(root, '.claude.json'), names: [] }),
+      readAccountConfig: async () => ({ file: join(root, '.claude.json'), names: [] }),
       provision: async () => {}
     },
     isOnline: () => true,

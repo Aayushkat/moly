@@ -5,13 +5,17 @@ import {
   type AiAccount,
   type WindowStartStatus,
   type AppState,
+  type LimitHit,
   type LimitSnapshot,
+  type LimitWindow,
+  type ModelWindow,
   type UsageFailureKind,
   type MolyEvent
 } from '../../shared/types'
 import { ProcessGroupTerminationError } from '../agents/process-group'
 import { MAX_TIMER_MS } from '../deadline'
 import { frozenEverywhere } from '../../shared/account-freeze'
+import { MODEL_FAMILIES, type ModelFamily } from '../../shared/model-family'
 import { pickAccountId } from '../identity'
 import type { StateStore } from '../store'
 import { parseClaudeRateLimit, type LiveRateLimit } from './live-event'
@@ -25,6 +29,17 @@ export const TURN_END_MAX_AGE_MS = 300_000
 export const UNKNOWN_RESET_MS = 3_600_000
 const REFUSAL_WINDOW_MS = 900_000
 const STAGGER_MS = 5_000
+
+// family null: the whole account is used up; otherwise only that model family.
+type ExhaustedHandler = (id: string, family: ModelFamily | null) => void
+
+type ReadingWindows = Partial<Pick<LimitSnapshot, 'fiveHour' | 'weekly' | 'weeklyModels'>>
+
+function withModelRow(rows: ModelWindow[] | undefined, row: ModelWindow): ModelWindow[] {
+  return [...(rows ?? []).filter(({ family }) => family !== row.family), row].sort(
+    (a, b) => MODEL_FAMILIES.indexOf(a.family) - MODEL_FAMILIES.indexOf(b.family)
+  )
+}
 
 export function limitTargets(state: AppState): LimitTarget[] {
   const targets: LimitTarget[] = state.aiAccounts
@@ -61,7 +76,7 @@ interface Poll {
 }
 
 export class LimitService {
-  private readonly exhaustedHandlers = new Set<(id: string) => void>()
+  private readonly exhaustedHandlers = new Set<ExhaustedHandler>()
   private readonly updateHandlers = new Set<() => void>()
   private readonly terminationFailures = new Map<string, ProcessGroupTerminationError>()
   private readonly failures = new Map<string, UsageFailureKind>()
@@ -73,6 +88,7 @@ export class LimitService {
   private readonly readings = new Map<string, LimitSnapshot>()
   private readonly live = new Map<string, LiveRateLimit>()
   private readonly exhausted = new Map<string, number>()
+  private readonly familyExhausted = new Map<string, Map<ModelFamily, number>>()
   private readonly grokResets = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly polls = new Map<string, Poll>()
   private readonly refusals = new Map<string, number>()
@@ -131,12 +147,14 @@ export class LimitService {
       this.windowStarts.delete(id)
       this.live.delete(id)
       this.exhausted.delete(id)
+      this.familyExhausted.delete(id)
     }
     for (const [id, timer] of this.grokResets) {
       if (this.d.store.get().aiAccounts.some((account) => account.id === id)) continue
       clearTimeout(timer)
       this.grokResets.delete(id)
       this.exhausted.delete(id)
+      this.familyExhausted.delete(id)
       changed = this.readings.delete(id) || changed
     }
     for (const account of this.d.store.get().aiAccounts)
@@ -180,7 +198,7 @@ export class LimitService {
     if (retained) throw retained
   }
 
-  onExhausted(handler: (id: string) => void): () => void {
+  onExhausted(handler: ExhaustedHandler): () => void {
     this.exhaustedHandlers.add(handler)
     return () => {
       this.exhaustedHandlers.delete(handler)
@@ -270,15 +288,21 @@ export class LimitService {
       poll.failureCount = result.ok ? 0 : poll.failureCount + 1
       if (result.ok) {
         if (target.vendor === 'claude') this.untrip()
-        const freshWindows: Partial<Pick<LimitSnapshot, 'fiveHour' | 'weekly'>> = {}
+        // A window written during the read is newer than the read. Rows are compared by
+        // reference: setReading, markStale and withModelRow keep the rows they do not replace.
+        const current = this.readings.get(id)
+        const freshWindows: ReadingWindows = {}
         let keptWindow = false
         for (const w of LIMIT_WINDOWS) {
-          const current = this.readings.get(id)?.[w] ?? null
-          // A window written during the read is newer than the read.
-          const changed = current !== (readingBefore?.[w] ?? null)
-          freshWindows[w] = changed ? current : result[w]
+          const changed = (current?.[w] ?? null) !== (readingBefore?.[w] ?? null)
+          freshWindows[w] = changed ? (current?.[w] ?? null) : result[w]
           keptWindow ||= changed
         }
+        const writtenRows = (current?.weeklyModels ?? []).filter(
+          (row) => !readingBefore?.weeklyModels?.includes(row)
+        )
+        freshWindows.weeklyModels = writtenRows.reduce(withModelRow, result.weeklyModels)
+        keptWindow ||= writtenRows.length > 0
         const source = keptWindow
           ? 'live-event'
           : target.vendor === 'claude'
@@ -316,47 +340,62 @@ export class LimitService {
     const event = parseClaudeRateLimit(meta)
     if (!event) return
     this.live.set(id, event)
-    if (Object.keys(event.windows).length > 0) {
-      this.setReading(id, 'live-event', event.windows)
+    const family = event.status === 'rejected' ? event.model?.family : null
+    const windows: ReadingWindows = family
+      ? {
+          ...event.windows,
+          weeklyModels: withModelRow(this.readings.get(id)?.weeklyModels, {
+            family,
+            usedPct: 100,
+            resetsAt: event.resetsAt
+          })
+        }
+      : event.windows
+    if (Object.keys(windows).length > 0) {
+      this.setReading(id, 'live-event', windows)
       this.emit()
     }
     if (event.status === 'allowed_warning') void this.refresh(id, { maxAgeMs: 120_000 })
   }
 
+  // A family hit holds and fills only that family's weekly window; with neither a family nor a
+  // window the whole account is held and no window is written.
   markExhausted(
     id: string,
     resetsAt: string | null,
-    knownWindow: (typeof LIMIT_WINDOWS)[number] | null = null
+    { window: hitWindow, family }: { window?: LimitHit['window']; family?: ModelFamily | null } = {}
   ): void {
     const until = Date.parse(resetsAt ?? '') || this.now() + UNKNOWN_RESET_MS
-    this.exhausted.set(id, until)
+    if (family) {
+      const holds = this.familyExhausted.get(id) ?? new Map<ModelFamily, number>()
+      this.familyExhausted.set(id, holds.set(family, until))
+    } else this.exhausted.set(id, until)
     const grok = this.d.store
       .get()
       .aiAccounts.some((account) => account.id === id && account.vendor === 'grok')
     if (!grok && !this.target(id)) return
-    const previous = this.readings.get(id)
-    const window =
-      knownWindow ??
-      this.live.get(id)?.window ??
-      (previous?.weekly?.usedPct === 100 && previous.fiveHour?.usedPct !== 100
-        ? 'weekly'
-        : 'fiveHour')
-    this.setReading(id, 'live-event', {
-      [window]: { usedPct: 100, resetsAt: new Date(until).toISOString() }
-    })
+    const window = { usedPct: 100, resetsAt: new Date(until).toISOString() }
+    // Grok has no windows of its own; its five-hour one is where the account shows as reached.
+    if (grok) this.setReading(id, 'live-event', { fiveHour: window })
+    else if (family)
+      this.setReading(id, 'live-event', {
+        weeklyModels: withModelRow(this.readings.get(id)?.weeklyModels, { family, ...window })
+      })
+    else if (hitWindow) this.setReading(id, 'live-event', { [hitWindow]: window })
+    else this.notifyExhausted(id, null)
     if (grok && this.phase !== 'stopped') this.clearGrokAt(id, until)
     this.emit()
   }
 
   // A restart keeps the reached state until the reset recorded on the account's paused sessions.
   private restoreReached(id: string): void {
-    const hit = this.d.store
+    const hits = this.d.store
       .get()
       .sessions.flatMap(({ limitHit }) =>
         limitHit?.limitId === id && Date.parse(limitHit.resetsAt) > this.now() ? [limitHit] : []
       )
-      .sort((a, b) => Date.parse(b.resetsAt) - Date.parse(a.resetsAt))[0]
-    if (hit) this.markExhausted(id, hit.resetsAt, hit.window)
+      .sort((a, b) => Date.parse(a.resetsAt) - Date.parse(b.resetsAt))
+    for (const hit of hits) this.markExhausted(id, hit.resetsAt, hit)
   }
 
   private markStale(id: string): void {
@@ -380,9 +419,12 @@ export class LimitService {
     )
   }
 
-  exhaustedUntil(id: string): number | null {
-    const until = this.exhausted.get(id)
-    return until !== undefined && until > this.now() ? until : null
+  // Without a family only a hold on the whole account counts; with one, that family's hold too.
+  exhaustedUntil(id: string, family: ModelFamily | null = null): number | null {
+    const account = this.exhausted.get(id) ?? 0
+    const model = (family && this.familyExhausted.get(id)?.get(family)) || 0
+    const until = Math.max(account, model)
+    return until > this.now() ? until : null
   }
 
   setRunning(id: string, running: boolean): void {
@@ -409,32 +451,29 @@ export class LimitService {
     return limitTargets(this.d.store.get()).find((t) => t.id === id)
   }
 
-  private setReading(
-    id: string,
-    source: LimitSnapshot['source'],
-    windows: Partial<Pick<LimitSnapshot, 'fiveHour' | 'weekly'>>
-  ): void {
+  private setReading(id: string, source: LimitSnapshot['source'], windows: ReadingWindows): void {
     const previous = this.readings.get(id)
     this.readings.set(id, {
       accountId: id,
       fiveHour: previous?.fiveHour ?? null,
       weekly: previous?.weekly ?? null,
+      weeklyModels: previous?.weeklyModels,
       ...windows,
       fetchedAt: new Date(this.now()).toISOString(),
       source,
       stale: false
     })
-    if (
-      LIMIT_WINDOWS.some((window) => {
-        const reading = windows[window]
-        return (
-          reading &&
-          reading.usedPct === 100 &&
-          (reading.resetsAt === null || Date.parse(reading.resetsAt) > this.now())
-        )
-      })
-    )
-      for (const handler of this.exhaustedHandlers) handler(id)
+    const full = (window: LimitWindow | null | undefined): boolean =>
+      window?.usedPct === 100 &&
+      (window.resetsAt === null || Date.parse(window.resetsAt) > this.now())
+    if (LIMIT_WINDOWS.some((window) => full(windows[window]))) this.notifyExhausted(id, null)
+    else
+      for (const row of windows.weeklyModels ?? [])
+        if (full(row)) this.notifyExhausted(id, row.family)
+  }
+
+  private notifyExhausted(id: string, family: ModelFamily | null): void {
+    for (const handler of this.exhaustedHandlers) handler(id, family)
   }
 
   private setWindowStart(id: string, status: WindowStartStatus | undefined): void {

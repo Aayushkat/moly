@@ -34,6 +34,7 @@ import { recordWindowsFolders } from '../fixtures/windows-folders'
 import { t } from '../../src/renderer/src/strings/t'
 import { onMac, pathOf, systemPath } from '../fixtures/platform'
 import { OUTSIDE_APPS_TOKEN_ENV } from '../../src/shared/outside-apps'
+import { ASYNC_COMPACT_THRESHOLD_PERCENT } from '../../src/main/codex/async-compaction'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/app/data' } }))
 const system = vi.hoisted(() => ({ platform: 'mac' as Platform }))
@@ -60,6 +61,12 @@ const AT = '2026-11-09T12:00:00.000Z'
 const LINEAR_REF = 'molylab:mcp:space:linear'
 const SENTRY_REF = 'molylab:mcp:space:sentry'
 const FILES_REF = 'molylab:mcp:space:files'
+const BACKGROUND_COMPACTION = {
+  async_compaction: {
+    enabled: true,
+    model_async_compact_threshold_percent: ASYNC_COMPACT_THRESHOLD_PERCENT
+  }
+}
 
 let sandbox: string
 
@@ -71,6 +78,7 @@ function launchState(agent: AgentKind = 'claude', configDir: string | null = nul
     name: 'Repo',
     slug: 'repo',
     repoPath: '/repo',
+    secrets: [],
     overrides: {}
   })
   state.tasks.push(taskOf('t1'))
@@ -116,7 +124,8 @@ function fakeDeps(patch: Partial<LaunchDeps> = {}): Partial<LaunchDeps> {
     gh: async () => ({ command: '/bin/gh', args: [] }),
     readSecret: keychain({}),
     ghToken: async () => 'tok-gh',
-    configuredMcpNames: async () => ({ file: '/cfg/.claude.json', names: [] }),
+    readAccountConfig: async () => ({ file: '/cfg/.claude.json', names: [] }),
+    claudePrecomputeAllowed: async () => true,
     hasRemote: async () => true,
     repoBaseRef: async () => 'refs/heads/main',
     exists: () => true,
@@ -288,7 +297,7 @@ describe('prepareSessionLaunch', () => {
 describe('MCP servers', () => {
   it('a Grok session without an account is refused, never read from ~/.grok', async () => {
     const deps = fakeDeps()
-    delete deps.configuredMcpNames
+    delete deps.readAccountConfig
     const state = launchState('grok', null)
     await expect(prepareSessionLaunch(state, 's1', deps)).rejects.toThrow(
       'Add a Grok account to this space first'
@@ -415,17 +424,50 @@ describe('MCP servers', () => {
           env: { API_KEY: 'tok-2' },
           default_tools_approval_mode: 'approve'
         }
-      }
+      },
+      features: BACKGROUND_COMPACTION
     })
     expect(Object.keys(env).filter((key) => key.startsWith('MOLY_SECRET_'))).toEqual([])
   })
 
-  it('a codex session without Moly MCP servers gets no session config', async () => {
+  it('a codex session without Moly MCP servers gets only background compaction', async () => {
     const { env } = await launch(
       launchState('codex'),
       fakeDeps({ baseEnv: { PATH: systemPath(), CODEX_CONFIG: '{"model":"stale"}' } })
     )
-    expect(env.CODEX_CONFIG).toBeUndefined()
+    expect(JSON.parse(env.CODEX_CONFIG ?? '')).toEqual({ features: BACKGROUND_COMPACTION })
+  })
+
+  it.each([
+    [
+      'a limit',
+      'model_auto_compact_token_limit = 150000',
+      { features: { async_compaction: true } }
+    ],
+    [
+      'a limit in the selected profile',
+      'profile = "deep"\n[profiles.deep]\nmodel_auto_compact_token_limit = 150000',
+      { features: { async_compaction: true } }
+    ],
+    [
+      'a limit in a profile not selected',
+      '[profiles.deep]\nmodel_auto_compact_token_limit = 150000',
+      { features: BACKGROUND_COMPACTION }
+    ],
+    ['an opt-out', '[features]\nasync_compaction = false', {}],
+    [
+      'an opt-out in the selected profile',
+      'profile = "deep"\n[profiles.deep.features]\nasync_compaction = false',
+      {}
+    ]
+  ])("keeps the user's own Codex compaction setting: %s", async (_case, config, expected) => {
+    await writeFile(join(sandbox, 'config.toml'), config)
+    const state = launchState('codex', sandbox)
+    const deps = fakeDeps()
+    delete deps.readAccountConfig
+
+    const { env } = buildSessionLaunch(state, 's1', await prepareSessionLaunch(state, 's1', deps))
+    expect(JSON.parse(env.CODEX_CONFIG ?? '')).toEqual(expected)
   })
 
   it.each([false, true])(
@@ -449,11 +491,11 @@ describe('MCP servers', () => {
       await writeFile(file, config)
       const state = launchState('codex', sandbox)
       const deps = fakeDeps(withTools ? { molylabMcp: fakeMolylabMcp() } : {})
-      delete deps.configuredMcpNames
+      delete deps.readAccountConfig
 
       const inputs = await prepareSessionLaunch(state, 's1', deps)
-      expect(inputs.configuredMcp.names).toEqual(['renamed.bridge', 'second', 'ordinary'])
-      expect(JSON.stringify(inputs.configuredMcp)).not.toContain('test-only-token')
+      expect(inputs.accountConfig.names).toEqual(['renamed.bridge', 'second', 'ordinary'])
+      expect(JSON.stringify(inputs.accountConfig)).not.toContain('test-only-token')
       const { env } = buildSessionLaunch(state, 's1', inputs)
       expect(JSON.parse(env.CODEX_CONFIG ?? '')).toEqual({
         mcp_servers: {
@@ -468,7 +510,8 @@ describe('MCP servers', () => {
                 }
               }
             : {})
-        }
+        },
+        features: BACKGROUND_COMPACTION
       })
       expect(await readFile(file, 'utf8')).toBe(config)
     }
@@ -485,7 +528,7 @@ describe('MCP servers', () => {
     )
     await writeFile(join(codexDir, 'config.toml'), '[mcp_servers.linear]\ncommand = "other"\n')
     const deps = fakeDeps({ readSecret: keychain({ [`${LINEAR_REF}|header`]: 'tok-1' }) })
-    delete deps.configuredMcpNames
+    delete deps.readAccountConfig
 
     for (const [agent, file] of [
       ['claude', join(claudeDir, '.claude.json')],
@@ -557,6 +600,7 @@ describe('claude options', () => {
     const isolation = {
       autoContinueAtUsageLimit: false,
       crossSessionInbound: 'refuse',
+      precomputeCompactionEnabled: true,
       permissions: { blockWritesOutsideWorkingDirectories: true, deny: expect.any(Array) }
     }
 
@@ -572,6 +616,41 @@ describe('claude options', () => {
       settings: { ...isolation, enabledPlugins: { 'a@m': true, 'b@m': false, 'c@m': false } },
       disallowedTools: ['ListAgents']
     })
+  })
+})
+
+describe('Claude background compaction', () => {
+  it('is left out when the settings files opt out, and asked with the config folder and worktree', async () => {
+    const claudePrecomputeAllowed = vi.fn(async () => false)
+    const state = launchState('claude', '/accounts/work')
+
+    const { claudeOptions } = await launch(state, fakeDeps({ claudePrecomputeAllowed }))
+
+    expect(claudeOptions.settings.precomputeCompactionEnabled).toBe(false)
+    expect(claudePrecomputeAllowed).toHaveBeenCalledWith(
+      '/accounts/work',
+      state.tasks[0].worktreePath
+    )
+  })
+
+  it('falls back to the shared Claude folder without an account', async () => {
+    vi.stubEnv('MOLY_CLAUDE_BASE', join(sandbox, 'claude'))
+    const claudePrecomputeAllowed = vi.fn(async () => true)
+
+    await launch(launchState('claude'), fakeDeps({ claudePrecomputeAllowed }))
+
+    expect(claudePrecomputeAllowed).toHaveBeenCalledWith(
+      join(sandbox, 'claude'),
+      expect.any(String)
+    )
+  })
+
+  it('is not read for other agents', async () => {
+    const claudePrecomputeAllowed = vi.fn(async () => true)
+
+    await launch(launchState('codex'), fakeDeps({ claudePrecomputeAllowed }))
+
+    expect(claudePrecomputeAllowed).not.toHaveBeenCalled()
   })
 })
 
@@ -675,15 +754,15 @@ describe('the Linear key stays in Moly Lab', () => {
         reads.push(`${service}|${account}`)
         return items[`${service}|${account}`] ?? null
       }
-      const configuredMcpNames = vi.fn(async () => ({ file: '/cfg', names: ['linear'] }))
+      const readAccountConfig = vi.fn(async () => ({ file: '/cfg', names: ['linear'] }))
       const { mcpServers, skippedMcp } = await launch(
         state,
-        fakeDeps({ readSecret, configuredMcpNames })
+        fakeDeps({ readSecret, readAccountConfig })
       )
       expect(mcpServers).toEqual([])
       expect(skippedMcp).toEqual([])
       expect(reads).toEqual([])
-      expect(configuredMcpNames).toHaveBeenCalledTimes(agent === 'codex' ? 1 : 0)
+      expect(readAccountConfig).toHaveBeenCalledTimes(agent === 'codex' ? 1 : 0)
     }
   )
 
@@ -811,7 +890,7 @@ it.each(['claude', 'codex'] as const)(
     await writeFile(file, '{ broken config')
     const state = launchState(agent, sandbox)
     const deps = fakeDeps()
-    delete deps.configuredMcpNames
+    delete deps.readAccountConfig
     if (agent === 'codex') {
       await expect(launch(state, deps)).rejects.toThrow(`Could not read MCP servers from ${file}`)
     } else {
@@ -830,7 +909,7 @@ it.each(['claude', 'codex'] as const)(
     const state = launchState(agent, sandbox)
     withProjectMcpServers(state, [{ id: 'm', name: 'tools', transport: 'stdio', command: 'node' }])
     const deps = fakeDeps()
-    delete deps.configuredMcpNames
+    delete deps.readAccountConfig
     await expect(launch(state, deps)).rejects.toThrow(`Could not read MCP servers from ${file}`)
   }
 )
@@ -938,7 +1017,13 @@ it('hands molylab and preview to Codex pre-approved in the adapter session confi
   const state = launchState('codex')
   const deps = fakeDeps({
     molylabMcp,
-    preview: { tokens, port: 1234, launcherPath: '/launcher.js', binPath: '/driver.js' }
+    preview: {
+      tokens,
+      port: 1234,
+      launcherPath: '/launcher.js',
+      binPath: '/driver.js',
+      nodePath: '/runner'
+    }
   })
   for (let i = 0; i < 2; i++) {
     const inputs = await prepareSessionLaunch(state, 's1', deps)
@@ -953,7 +1038,7 @@ it('hands molylab and preview to Codex pre-approved in the adapter session confi
       default_tools_approval_mode: 'approve'
     })
     expect(servers.preview).toMatchObject({
-      command: process.execPath,
+      command: '/runner',
       args: ['/launcher.js'],
       default_tools_approval_mode: 'approve'
     })
@@ -983,7 +1068,7 @@ it('a configured molylab name blocks the built-in server even without user MCP s
     launch(
       launchState(),
       fakeDeps({
-        configuredMcpNames: async () => ({ file: '/cfg/.claude.json', names: ['molylab'] }),
+        readAccountConfig: async () => ({ file: '/cfg/.claude.json', names: ['molylab'] }),
         molylabMcp: fakeMolylabMcp()
       })
     )
@@ -1275,7 +1360,13 @@ describe('preview MCP', () => {
     const tokens = new PreviewTokens()
     const state = launchState('claude')
     const deps = fakeDeps({
-      preview: { tokens, port: 1234, launcherPath: '/launcher.js', binPath: '/driver.js' }
+      preview: {
+        tokens,
+        port: 1234,
+        launcherPath: '/launcher.js',
+        binPath: '/driver.js',
+        nodePath: '/runner'
+      }
     })
     const inputs = await prepareSessionLaunch(state, 's1', deps)
     const token = inputs.preview?.token ?? ''
@@ -1301,7 +1392,13 @@ describe('preview MCP', () => {
     state.sessions[0].frontend = true
     expect(launchKey(state, 's1', () => true)).not.toBe(before)
     const deps = fakeDeps({
-      preview: { tokens, port: 1234, launcherPath: '/launcher.js', binPath: '/driver.js' }
+      preview: {
+        tokens,
+        port: 1234,
+        launcherPath: '/launcher.js',
+        binPath: '/driver.js',
+        nodePath: '/runner'
+      }
     })
     const inputs = await prepareSessionLaunch(state, 's1', deps)
     expect(inputs.preview).toBeNull()
@@ -1693,7 +1790,7 @@ describe('Grok launch', () => {
     const state = grokState()
     const file = join(grokDir, 'config.toml')
     const deps = fakeDeps({ molylabMcp: fakeMolylabMcp() })
-    delete deps.configuredMcpNames
+    delete deps.readAccountConfig
     await writeFile(file, '[mcp_servers.molylab]\ncommand = "other"\n')
 
     await expect(launch(state, deps)).rejects.toThrow(
@@ -1834,3 +1931,83 @@ it.each(['claude', 'codex'] as const)(
     expect(rules).toContain('Never ask or wait for the author')
   }
 )
+
+describe('project secrets', () => {
+  const SERVICE = 'molylab:project-secret:project'
+
+  function withSecrets(state: AppState, ...names: string[]): AppState {
+    state.projects[0].secrets = names.map((name) => ({ name, revision: 1 }))
+    return state
+  }
+
+  it.each(['claude', 'codex', 'grok'] as const)(
+    'a %s session gets each value as env and starts without the missing or unreadable ones',
+    async (agent) => {
+      vi.stubEnv('MOLY_HOME', join(sandbox, 'molylab'))
+      vi.stubEnv('MOLY_REAL_HOME', join(sandbox, 'real'))
+      await mkdir(join(sandbox, 'real'))
+      const state = withSecrets(
+        launchState(agent, join(sandbox, 'account')),
+        'FOO_API_KEY',
+        'EMPTY',
+        'LOCKED',
+        'GONE'
+      )
+      const stored = keychain({ [`${SERVICE}|FOO_API_KEY`]: 'value-1', [`${SERVICE}|EMPTY`]: '' })
+      const deps = fakeDeps({
+        baseEnv: { PATH: systemPath(), FOO_API_KEY: 'from-login-shell' },
+        readSecret: async (service, account) => {
+          if (account === 'LOCKED') throw new Error('keychain timed out')
+          return stored(service, account)
+        }
+      })
+
+      const { env, missingSecrets } = await launch(state, deps)
+
+      expect(env['FOO_API_KEY']).toBe('value-1')
+      expect(env).not.toHaveProperty('EMPTY')
+      expect(env).not.toHaveProperty('LOCKED')
+      const noValue = t('chat.secretNoValue')
+      expect(missingSecrets).toEqual([
+        { name: 'EMPTY', reason: noValue },
+        { name: 'LOCKED', reason: 'keychain timed out' },
+        { name: 'GONE', reason: noValue }
+      ])
+    }
+  )
+
+  it('a reserved name in the state is neither read nor set, so Moly keeps its own variables', async () => {
+    const state = withSecrets(launchState('codex'), 'MOLY_SESSION_ID', 'GIT_CONFIG_KEY_0', 'HOME')
+    const read = vi.fn(async () => 'from-secret')
+
+    const { env, missingSecrets } = await launch(state, fakeDeps({ readSecret: read }))
+
+    expect(read).not.toHaveBeenCalled()
+    expect(env['MOLY_SESSION_ID']).toBe('s1')
+    expect(env['GIT_CONFIG_KEY_0']).not.toBe('from-secret')
+    expect(env['HOME']).not.toBe('from-secret')
+    expect(missingSecrets).toEqual(
+      ['MOLY_SESSION_ID', 'GIT_CONFIG_KEY_0', 'HOME'].map((name) => ({
+        name,
+        reason: t('projectSecrets.reservedName', { name })
+      }))
+    )
+  })
+
+  it('launchKey changes with a name or a revision and never holds a value', () => {
+    const state = launchState()
+    const keys = [launchKey(state, 's1', () => true)]
+    withSecrets(state, 'FOO')
+    keys.push(launchKey(state, 's1', () => true))
+    state.projects[0].secrets[0].revision = 2
+    keys.push(launchKey(state, 's1', () => true))
+    state.projects[0].secrets = []
+    keys.push(launchKey(state, 's1', () => true))
+
+    expect(new Set(keys).size).toBe(3)
+    expect(keys[3]).toBe(keys[0])
+
+    withSecrets(state, 'FOO')
+    expect(launchKey(state, 's1', () => true)).not.toContain('secret-value')
+  })
+})

@@ -44,6 +44,7 @@ function stateWith(sessions: Session[]): AppState {
       name: 'Repo',
       slug: 'repo',
       repoPath: '/repo',
+      secrets: [],
       overrides: {}
     }
   ]

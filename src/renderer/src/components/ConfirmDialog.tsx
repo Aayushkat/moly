@@ -12,6 +12,8 @@ export function ConfirmDialog({
   cancelLabel = t('common.cancel'),
   aside,
   danger = false,
+  icon,
+  blocked = false,
   width = 'w-[400px]',
   onConfirm,
   onClose
@@ -25,6 +27,9 @@ export function ConfirmDialog({
   aside?: ReactNode
   // Red with a bin, so a confirm that deletes differs by shape and words, not colour alone.
   danger?: boolean
+  icon?: ReactNode
+  // Struck through as well as disabled, so a refused confirm differs by shape.
+  blocked?: boolean
   width?: string
   onConfirm: () => Promise<void>
   onClose: () => void
@@ -85,11 +90,11 @@ export function ConfirmDialog({
         </button>
         <button
           type="button"
-          className={danger ? 'btn btn-danger' : 'btn btn-primary'}
-          disabled={busy}
+          className={`${danger ? 'btn btn-danger' : 'btn btn-primary'}${blocked ? ' line-through' : ''}`}
+          disabled={busy || blocked}
           onClick={() => void confirm()}
         >
-          {danger && <Trash2 aria-hidden />}
+          {danger ? <Trash2 aria-hidden /> : icon}
           {busy ? busyLabel : confirmLabel}
         </button>
       </footer>

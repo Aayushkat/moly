@@ -78,9 +78,15 @@ export function installOutcome(
       : { kind: 'failed', reason: t('cliInstall.notFoundAfter', { agent: t(`vendor.${agent}`) }) }
   }
   if (exitCode === NETWORK_EXIT_CODE) return { kind: 'failed', reason: t('cliInstall.network') }
-  const lastLine = stderr
+  return {
+    kind: 'failed',
+    reason: lastLine(stderr) ?? t('cliInstall.exitCode', { code: exitCode })
+  }
+}
+
+export function lastLine(text: string, skip?: RegExp): string | undefined {
+  return text
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .findLast((line) => line !== '')
-  return { kind: 'failed', reason: lastLine ?? t('cliInstall.exitCode', { code: exitCode }) }
+    .findLast((line) => line !== '' && !skip?.test(line))
 }

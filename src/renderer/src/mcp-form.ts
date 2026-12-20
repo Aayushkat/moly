@@ -23,3 +23,7 @@ export function mcpServerInput(draft: McpFormState): McpServerInput {
         })
   }
 }
+
+// Moly sends the header value as typed, so an Authorization value needs its scheme, such as Bearer.
+export const isAuthorizationHeader = (name: string): boolean =>
+  name.trim().toLowerCase() === 'authorization'

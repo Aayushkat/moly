@@ -1,4 +1,4 @@
-import type { LimitWindow, Vendor, UsageFailureKind } from '../../shared/types'
+import type { LimitWindow, ModelWindow, Vendor, UsageFailureKind } from '../../shared/types'
 import { t } from '../../renderer/src/strings/t'
 
 export interface LimitTarget {
@@ -13,7 +13,12 @@ export class UsageReadError extends Error {
   }
 }
 export type UsageResult =
-  | { ok: true; fiveHour: LimitWindow | null; weekly: LimitWindow | null }
+  | {
+      ok: true
+      fiveHour: LimitWindow | null
+      weekly: LimitWindow | null
+      weeklyModels?: ModelWindow[]
+    }
   | {
       ok: false
       kind: UsageFailureKind

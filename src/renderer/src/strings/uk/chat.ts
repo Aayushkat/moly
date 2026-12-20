@@ -231,6 +231,7 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
       list_skills: 'Показав навички',
       skill_status: 'Прочитав стан навички',
       request_skill: 'Запросив навичку',
+      request_secret: 'Запросив секрети',
       start_work: 'Почав роботу',
       work_built: 'Завершив збірку',
       report_check: 'Повідомив про перевірку',
@@ -322,6 +323,12 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
     liveCompacting: 'Стискання…',
     liveSwitching: 'Перемикаємо на {account}…',
     liveTool: 'Виконується: {title}',
+    retryRateLimited: 'Ліміт запитів · повтор',
+    retryBusy: 'Сервер зайнятий · повтор',
+    retryReconnecting: 'Зв’язок з {agent} втрачено · повтор',
+    retryCount: '({attempt}/{max})',
+    retryTitle: '{label} {count}',
+    retryWaited: 'минуло {time}',
     reconnecting: 'Повторне з’єднання…',
     starting: '{agent} запускається…',
     openImage: 'Відкрити зображення',
@@ -407,6 +414,20 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
     steps: { one: '{count} крок', few: '{count} кроки', many: '{count} кроків' },
     stepsSummary: '{steps} · {duration}',
     composerLabel: 'Повідомлення',
+    hiddenRemoved: {
+      one: 'Видалено {count} прихований символ',
+      few: 'Видалено {count} приховані символи',
+      many: 'Видалено {count} прихованих символів'
+    },
+    hiddenKinds: {
+      tag: 'теги Unicode',
+      direction: 'керування напрямком тексту',
+      'zero-width': 'символи нульової ширини',
+      'variation-selector': 'зайві селектори варіантів',
+      control: 'керівні символи',
+      other: 'невидимі заповнювачі'
+    },
+    hiddenDismiss: 'Закрити',
     skillMenu: 'Навички',
     skillMenuNone: 'Тут не ввімкнено жодної навички.',
     skillMenuOpen: 'Відкрити це місце в «Навичках»',
@@ -417,8 +438,14 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
     anotherAgent: '{name} теж працює в папці цього worktree і може змінювати ті самі файли.',
     errorTitle: 'Сесію зупинено',
     notStartedTitle: '{agent} не запустився',
+    failedTurn: {
+      resend: { title: 'Не доставлено {agent}', action: 'Надіслати знову', busy: 'Надсилаю…' },
+      continue: { title: '{agent} зупинився посередині', action: 'Продовжити', busy: 'Продовжую…' }
+    },
     copyPath: 'Копіювати шлях',
     mcpSkipped: '{name}: {reason} — сервер не запущено',
+    secretMissing: 'Запущено без секрету проєкту {name}: {reason}',
+    secretNoValue: 'значення не збережено',
     isolationRefused:
       'Відхилено «{title}»: дія торкається файлів входу або Keychain, закритих для цієї сесії',
     outputTruncated: '… попередній вивід обрізано',
@@ -509,6 +536,18 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
       few: '{count} зображення',
       many: '{count} зображень'
     },
+    answerSent: {
+      one: '{count} зображення надіслано',
+      few: '{count} зображення надіслано',
+      many: '{count} зображень надіслано'
+    },
+    answerSentWhy: 'разом із вашою відповіддю',
+    answerWaiting: {
+      one: '{count} зображення чекає',
+      few: '{count} зображення чекають',
+      many: '{count} зображень чекають'
+    },
+    answerWaitingWhy: 'до кінця цього ходу',
     converting: 'Зачекайте, поки зображення будуть готові, і надішліть.',
     unsupportedType: 'Можна додати лише зображення PNG, JPEG, GIF і WebP.',
     unreadable: 'Не вдалося прочитати це зображення.',
@@ -518,7 +557,6 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
       'GIF надсилаються без змін, тож мають бути не більші за 2000 px по стороні й 3,75 МБ.',
     tooMany: 'Одне повідомлення може містити щонайбільше 20 зображень.',
     messageTooLarge: 'Разом ці зображення важать понад 20 МБ. Приберіть частину й надішліть.',
-    notKept: 'Зображення з невдалого запиту не збережено. Додайте їх знову, щоб повторити.',
     offer: {
       title: 'Знімок екрана в буфері обміну',
       size: '{width} × {height} px',
@@ -627,11 +665,94 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
     interrupted: 'Застосунок закрився під час цього надсилання',
     turnGone: 'Цього надсилання вже немає в списку',
     turnNotRevertable: 'Це надсилання не можна повернути',
+    restoreConflict:
+      'Ці файли змінилися після останньої відповіді, тому нічого не відновлено: {files}',
+    nothingToRestore: 'Файли вже збігаються з цією точкою',
+    notARestore: 'Це не відновлення',
+    undoRestoreConflict: 'Ці файли змінилися після відновлення, тому його не скасовано: {files}',
     consoleErrors: 'Помилки консолі',
     consoleEditErrors: 'Помилки консолі після зміни',
     noConsoleErrors: 'Немає помилок консолі для надсилання',
     sendConsoleErrors: 'Надіслати агентові',
     dismissConsoleErrors: 'Сховати'
+  },
+  rewind: {
+    restore: 'Повернути файли',
+    fork: 'Відгалузити звідси',
+    files: { one: '{count} файл', few: '{count} файли', many: '{count} файлів' },
+    running: 'Відповідь триває. Стане доступно, коли вона завершиться',
+    busy: 'Повернення чекає, доки завершить {chats}',
+    noPointFailed: 'Немає точки повернення: {reason}',
+    noPointDropped: 'Немає точки повернення: зберігаються лише останні {count} відповідей',
+    noPointNone: 'Для цієї відповіді точку повернення не збережено',
+    undone: 'Скасовано',
+    restoreTitle: 'Повернути файли до стану перед цією відповіддю?',
+    undoes: 'Скасовує цю відповідь і всі наступні',
+    edited: 'Повернеться',
+    created: 'Видалиться',
+    deleted: 'Відновиться',
+    more: {
+      one: 'і ще {count} файл',
+      few: 'і ще {count} файли',
+      many: 'і ще {count} файлів'
+    },
+    otherChats: 'Також скасовує роботу з {chats}',
+    safe: 'Історія git, індекс і гілки не змінюються. Moly Lab зберігає страхувальну копію, тож повернення можна скасувати.',
+    restoreCount: {
+      one: 'Повернути {count} файл',
+      few: 'Повернути {count} файли',
+      many: 'Повернути {count} файлів'
+    },
+    restoring: 'Повертаю…',
+    nothing: 'Файли вже такі, якими були перед цією відповіддю.',
+    loading: 'Перевіряю файли…',
+    blockedTitle: {
+      one: 'Не можна повернути: ви змінили {count} файл',
+      few: 'Не можна повернути: ви змінили {count} файли',
+      many: 'Не можна повернути: ви змінили {count} файлів'
+    },
+    blockedBody:
+      'Ви редагували ці файли після відповіді, і повернення втратило б ваші зміни. Нічого не змінено.',
+    blockedRow: 'Ви змінили цей файл',
+    blockedHint: 'Скасуйте свою зміну або перенесіть файл, потім спробуйте знову.',
+    blocks: {
+      one: 'Заважає {count} файл',
+      few: 'Заважають {count} файли',
+      many: 'Заважають {count} файлів'
+    },
+    changingFiles: 'Файли, які зміняться',
+    blockingFiles: 'Файли, які заважають поверненню',
+    forkBodyQuote:
+      'Відкриває поруч новий чат, який пам’ятає розмову до «{quote}» включно. Цей чат не змінюється.',
+    forkName: 'Відгалуження від {name}',
+    forkedFrom: 'Відгалужено від «{name}». Той чат не змінився.',
+    newChat: 'Новий чат: «{name}»',
+    forkTitle: 'Повернутися до цієї відповіді',
+    forkBody:
+      'Відкриває поруч новий чат, який пам’ятає розмову до цієї відповіді включно. Цей чат не змінюється.',
+    withFiles: 'Повернути й файли',
+    withFilesOn: 'Увімк.: файли повернуться до стану перед цією відповіддю.',
+    withFilesOff: 'Вимк.: файли залишаться як зараз.',
+    on: 'Увімк.',
+    off: 'Вимк.',
+    forkCta: 'Відгалузити',
+    forkRestoreCta: {
+      one: 'Відгалузити й повернути {count} файл',
+      few: 'Відгалузити й повернути {count} файли',
+      many: 'Відгалузити й повернути {count} файлів'
+    },
+    openFork: 'Відкрити новий чат',
+    forking: 'Відгалужую…',
+    forkedNotRestored: 'Новий чат створено, але файли не повернулися: {message}',
+    restored: 'Файли повернулися до стану перед цією відповіддю',
+    thisReply: 'ця відповідь',
+    laterToo: {
+      one: 'ця відповідь і ще {count}',
+      few: 'ця відповідь і ще {count}',
+      many: 'ця відповідь і ще {count}'
+    },
+    undo: 'Скасувати',
+    undoing: 'Скасовую…'
   },
   folderAccess: {
     refused: 'macOS заборонила доступ до вашої папки «{folder}»',

@@ -40,6 +40,7 @@ const managers: SessionManager[] = []
 function makeManager(): SessionManager {
   const notifier = new Notifier({ store, show, setBadge: () => {}, isFocused: () => false })
   const result = new SessionManager({
+    nodeRunner: process.execPath,
     agentLogs: { target: async () => null, remove: async () => {} },
     images: new PromptImageStash(join(root, 'prompt-images')),
     isOnline: () => true,
@@ -127,6 +128,7 @@ beforeEach(async () => {
       name: 'Repo',
       slug: 'repo',
       repoPath: root,
+      secrets: [],
       overrides: {}
     })
     d.tasks.push(taskOf('task', { title: 'Fix bug', worktreePath: root }))
@@ -349,6 +351,29 @@ it('a limit switches to B and continues once', async () => {
   })
   expect(texts(await manager.openSession('s'))).toContain('echo: Continue where you left off.')
 })
+it('an Opus weekly hit with the account at 40% moves the Opus session to B and leaves a Sonnet session on A', async () => {
+  await manager.openSession('s')
+  store.update((d) => {
+    d.settings.switching.autoSwitchSameVendor = true
+    d.sessions[0].modelName = 'opus'
+    d.sessions.push(
+      sessionOf('sonnet', { taskId: 'task', accountId: 'A', options: { model: 'sonnet' } })
+    )
+  })
+  await writeFile(join(root, 'A', 'fake-limit'), String((now + 7200000) / 1000))
+  await writeFile(join(root, 'A', 'fake-limit-type'), 'seven_day_overage_included')
+  const done = ended('s', (e) => e.origins.includes('continue'))
+  await manager.sendPrompt('s', 'go')
+  await done
+  expect(store.get().sessions[0]).toMatchObject({ accountId: 'B', limitHit: null })
+  expect(limits.snapshot('A')?.weekly?.usedPct).toBe(40)
+  expect(store.get().sessions[1]).toMatchObject({
+    accountId: 'A',
+    pausedUntil: null,
+    limitHit: null
+  })
+  expect(limits.exhaustedUntil('A', 'sonnet')).toBeNull()
+})
 it('both exhausted switch once, pause until the earliest reset, and continue on B', async () => {
   await threshold()
   await writeFile(join(root, 'A', 'fake-limit'), String((now + 7200000) / 1000))
@@ -475,6 +500,33 @@ it('unshared history fails once then offers the target', async () => {
     fromAccountId: 'A',
     usedPct: 99
   })
+})
+
+it('retries a failed target after a minute and stops after three failures', async () => {
+  await threshold()
+  await symlink(join(root, 'elsewhere'), join(root, 'B', 'projects'))
+  const failures = (): number => notices().filter((s) => s.startsWith('Switch cancelled')).length
+  await reply('first')
+  expect(failures()).toBe(1)
+  await reply('too soon')
+  expect(failures()).toBe(1)
+  expect(store.get().sessions[0].accountId).toBe('A')
+  expect(offers()).toContainEqual(expect.objectContaining({ sessionId: 's', toAccountId: 'B' }))
+  now += 60_000
+  await reply('second try')
+  expect(failures()).toBe(2)
+  now += 60_000
+  await reply('third try')
+  expect(failures()).toBe(3)
+  now += 60_000
+  await reply('capped')
+  expect(failures()).toBe(3)
+  expect(store.get().sessions[0].accountId).toBe('A')
+  await rm(join(root, 'B', 'projects'))
+  now += 60_000
+  await reply('still capped')
+  expect(store.get().sessions[0].accountId).toBe('A')
+  expect(offers()).toContainEqual(expect.objectContaining({ sessionId: 's', toAccountId: 'B' }))
 })
 
 it('Codex with two accounts resumes automatically at the threshold', async () => {
@@ -765,6 +817,58 @@ it('a live exhausted window switches background work to another account of the s
   expect(ControlledAgent.sent.filter(({ text }) => text.includes('Review changes'))).toHaveLength(1)
 })
 
+it.each([
+  ['opus', true],
+  ['sonnet', false]
+] as const)(
+  "a model's weekly limit hit pauses background work of a %s session: %s",
+  async (model, pauses) => {
+    store.update((d) => {
+      d.spaces[0].identity.claudeAccountIds = ['A']
+    })
+    await reply('go')
+    store.update((d) => {
+      d.sessions[0].modelName = model
+    })
+    background()
+    limits.observeLiveEvent('A', {
+      '_claude/rateLimit': {
+        status: 'rejected',
+        rateLimitType: 'seven_day_opus',
+        resetsAt: (now + 3600000) / 1000
+      }
+    })
+    await manager.transition('s', async () => {})
+    expect(store.get().sessions[0].limitHit).toEqual(
+      pauses ? expect.objectContaining({ family: 'opus', window: null }) : null
+    )
+    expect(limits.snapshot('A')?.fiveHour?.usedPct).toBe(0)
+  }
+)
+
+it("a read showing the session model's weekly limit used up holds only that model", async () => {
+  store.update((d) => {
+    d.spaces[0].identity.claudeAccountIds = ['A']
+  })
+  await reply('go')
+  store.update((d) => {
+    d.sessions[0].modelName = 'opus'
+  })
+  background()
+  const resetsAt = new Date(now + 3600000).toISOString()
+  read.mockResolvedValue({
+    ok: true,
+    fiveHour: { usedPct: 10, resetsAt: null },
+    weekly: null,
+    weeklyModels: [{ family: 'opus', usedPct: 100, resetsAt }]
+  })
+  await limits.refresh('A')
+  await manager.transition('s', async () => {})
+  expect(store.get().sessions[0].limitHit).toMatchObject({ family: 'opus', window: null, resetsAt })
+  expect(limits.exhaustedUntil('A')).toBeNull()
+  expect(limits.exhaustedUntil('A', 'sonnet')).toBeNull()
+})
+
 it('ordinary background failures and expired windows do not pause a session', async () => {
   await reply('go')
   background()
@@ -940,4 +1044,54 @@ it('drops an existing offer when its target needs sign-in', async () => {
   await reply('second')
   needsSignIn.delete('B')
   expect(controller.pendingOffers()).toEqual({})
+})
+
+function reasons(): string[] {
+  return notices().filter((text) => text.startsWith('Not switched:'))
+}
+
+it('says once per limit hit why a session with no other account stays, even as its reset moves', async () => {
+  await threshold(true, 'claude', true)
+  await writeFile(join(root, 'A', 'fake-limit'), String((now + 7200000) / 1000))
+  await reply('one')
+  expect(reasons()).toEqual(['Not switched: no other Claude account in this space.'])
+  store.update((d) => {
+    const hit = d.sessions[0].limitHit
+    if (hit) hit.resetsAt = new Date(now + 9000000).toISOString()
+  })
+  await reply('two')
+  expect(reasons()).toHaveLength(1)
+  pauseService.drop('s')
+  now += 60_000
+  await reply('three')
+  expect(reasons()).toHaveLength(2)
+})
+
+it('says automatic switching is off when it keeps a session on its exhausted account', async () => {
+  await threshold(false)
+  await writeFile(join(root, 'A', 'fake-limit'), String((now + 7200000) / 1000))
+  await reply('go')
+  expect(reasons()).toEqual(['Not switched: automatic switching is off (Settings).'])
+})
+
+it('says the other accounts need signing in', async () => {
+  await threshold()
+  needsSignIn.add('B')
+  await writeFile(join(root, 'A', 'fake-limit'), String((now + 7200000) / 1000))
+  await reply('go')
+  expect(reasons()).toEqual([
+    'Not switched: a Claude account with room left needs signing in (Accounts).'
+  ])
+})
+
+it('says the switch failed once when a switch started on a limit fails', async () => {
+  await threshold()
+  await symlink(join(root, 'elsewhere'), join(root, 'B', 'projects'))
+  await writeFile(join(root, 'A', 'fake-limit'), String((now + 7200000) / 1000))
+  await reply('go')
+  await manager.transition('s', async () => {})
+  expect(store.get().sessions[0].accountId).toBe('A')
+  expect(reasons()).toEqual(['Not switched: switching to another Claude account failed.'])
+  await reply('again')
+  expect(reasons()).toHaveLength(1)
 })

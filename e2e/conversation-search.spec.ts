@@ -83,13 +83,14 @@ for (const archived of [false, true]) {
       const search = palette.getByRole('textbox', { name: t('palette.search') })
       await search.fill('amber lighthouse phrase')
       await expect(palette.getByText(t('palette.conversations'), { exact: true })).toBeVisible(TURN)
-      await expect(palette.getByText('Other discussion', { exact: false })).toHaveCount(0)
-      const result = palette
+      // Chats of every space are listed by title; only the matches inside replies stay in the space.
+      const found = palette
         .locator('li')
         .filter({ has: page.locator('strong') })
         .filter({ hasText: 'echo:' })
-        .first()
-      await result.getByRole('button').click()
+      await expect(found.filter({ hasText: 'Local discussion' })).not.toHaveCount(0)
+      await expect(found.filter({ hasText: 'Other discussion' })).toHaveCount(0)
+      await found.first().getByRole('button').click()
       const marked = page.locator('[data-found]')
       await expect(marked).toContainText('echo: echo amber lighthouse phrase')
       await expect(marked).toBeInViewport()

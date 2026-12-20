@@ -36,6 +36,22 @@ export const CLAUDE_PLAN_EXIT_OPTIONS: PermissionOption[] = [
 ]
 
 type Gate = PromiseWithResolvers<void>
+const FILE_QUESTION = {
+  question_0: {
+    type: 'string',
+    oneOf: [
+      { const: 'No', title: 'No' },
+      { const: 'Yes, file it (Recommended)', title: 'Yes, file it (Recommended)' }
+    ]
+  },
+  question_0_custom: { type: 'string' }
+} as const
+
+const SECRET_FORM = {
+  question_0: { type: 'string', title: 'Token?', _meta: { codex: { isSecret: true } } },
+  question_1: { type: 'string', title: 'Which label?' }
+} as const
+
 export class ControlledAgent
   extends EventEmitter<{
     update: [UpdateEnvelope]
@@ -47,6 +63,8 @@ export class ControlledAgent
       | 'initialize'
       | 'newSession'
       | 'loadSession'
+      | 'forkSession'
+      | 'canFork'
       | 'setMode'
       | 'setConfigOption'
       | 'prompt'
@@ -62,6 +80,7 @@ export class ControlledAgent
   static omitModeOption = false
   static optionCalls: [string, string][] = []
   static acceptImages = true
+  static canFork = true
   static usage: unknown = undefined
   static tokenUsage: unknown = undefined
   static sentBlocks: ContentBlock[][] = []
@@ -90,6 +109,7 @@ export class ControlledAgent
     this.omitModeOption = false
     this.optionCalls = []
     this.acceptImages = true
+    this.canFork = true
     this.sent = []
     this.sentBlocks = []
     this.usage = undefined
@@ -106,12 +126,15 @@ export class ControlledAgent
       _meta: { steering: { supported: true } }
     }
   }
+  get canFork(): boolean {
+    return ControlledAgent.canFork
+  }
   readonly pid = 70000 + ControlledAgent.instances.length
   private id = ''
   private get effortId(): string {
     return this.options.kind === 'grok' ? 'reasoning_effort' : 'effort'
   }
-  private meta?: AcpMeta
+  meta?: AcpMeta
   private systemPrompt?: string
   private mcpServers: McpServer[] = []
   private values: Record<string, string> = { model: 'big' }
@@ -181,6 +204,26 @@ export class ControlledAgent
     for (const update of ControlledAgent.history.get(id) ?? [])
       this.emit('update', { sessionId: this.id, update: structuredClone(update) })
     return { configOptions: this.configOptions() }
+  }
+  async forkSession(
+    sourceId: string,
+    meta: AcpMeta,
+    mcpServers: McpServer[],
+    systemPrompt: string
+  ): Promise<{ sessionId: string; configOptions: SessionConfigOption[] }> {
+    await this.step('session/fork')
+    const messageId = meta.jetbrains?.air.fork.messageId
+    const history = ControlledAgent.history.get(sourceId) ?? []
+    const at = history.findLastIndex(
+      (update) => 'messageId' in update && update.messageId === messageId
+    )
+    if (at < 0) throw RequestError.invalidParams({ messageId }, 'Fork point message not found')
+    this.meta = meta
+    this.systemPrompt = systemPrompt
+    this.mcpServers = mcpServers
+    this.id = randomUUID()
+    ControlledAgent.history.set(this.id, structuredClone(history.slice(0, at + 1)))
+    return { sessionId: this.id, configOptions: this.configOptions() }
   }
   async ext<M extends keyof AirMethods>(method: M, params: AirMethods[M]): Promise<unknown> {
     if ('prompt' in params) ControlledAgent.steered.push(params.prompt)
@@ -337,6 +380,9 @@ export class ControlledAgent
           return
         }
         const resetsAt = Number(readFileSync(limit, 'utf8'))
+        // A model limit file leaves the account windows with room: 20% and 40% used.
+        const modelLimit = join(config, 'fake-limit-type')
+        const type = existsSync(modelLimit) ? readFileSync(modelLimit, 'utf8') : null
         this.say('working…')
         this.update({
           sessionUpdate: 'usage_update',
@@ -345,11 +391,17 @@ export class ControlledAgent
           _meta: {
             '_claude/rateLimit': {
               status: 'rejected',
-              rateLimitType: 'five_hour',
+              rateLimitType: type ?? 'five_hour',
               resetsAt,
               unifiedWindows: {
-                five_hour: { utilization: 1, resetsAt, status: 'rejected' },
-                seven_day: { utilization: 0.63, resetsAt: resetsAt + 604800, status: 'allowed' }
+                five_hour: type
+                  ? { utilization: 0.2, resetsAt, status: 'allowed' }
+                  : { utilization: 1, resetsAt, status: 'rejected' },
+                seven_day: {
+                  utilization: type ? 0.4 : 0.63,
+                  resetsAt: resetsAt + 604800,
+                  status: 'allowed'
+                }
               }
             }
           }
@@ -381,21 +433,24 @@ export class ControlledAgent
           )
         return
       }
-      if (text === 'CRASH' || text === 'ERROR') {
+      if (text === 'CRASH' || text === 'ERROR' || text === 'REPLY_ERROR') {
         const error = new Error(
           text === 'CRASH' ? 'Agent process exited (code 3)' : 'Scripted agent error'
         )
+        if (text === 'REPLY_ERROR') this.say('partial')
         this.turn = null
         result.reject(error)
         if (text === 'CRASH') this.emit('exit', 3, error)
         return
       }
-      if (text === 'PERMISSION' || text === 'AIR_PERMISSION') {
+      if (text === 'PERMISSION' || text === 'AIR_PERMISSION' || text === 'PERMISSION_HOLD') {
         const { outcome } = await this.askPermission(
           text === 'AIR_PERMISSION' ? 'child:opaque' : this.id
         )
         if (this.turn !== turn) return
         this.say(outcome.outcome === 'selected' ? outcome.optionId : 'cancelled')
+        // The turn goes on after the answer until release().
+        if (text === 'PERMISSION_HOLD') return
       } else if (text === 'COMMAND') {
         const { outcome } = await this.askPermission(this.id, randomUUID(), [])
         if (this.turn !== turn) return
@@ -446,7 +501,13 @@ export class ControlledAgent
         })
       } else if (existsSync(join(this.options.cwd, 'fake-short-reply'))) this.say('ok')
       else if (text === 'META') this.say(JSON.stringify(this.meta ?? null))
-      else if (text === 'QUESTION') {
+      else if (text.startsWith('MESSAGE '))
+        this.update({
+          sessionUpdate: 'agent_message_chunk',
+          messageId: randomUUID(),
+          content: { type: 'text', text: text.slice(8) }
+        })
+      else if (text === 'QUESTION' || text === 'QUESTIONS') {
         this.update({
           sessionUpdate: 'tool_call',
           toolCallId: 'question-tool',
@@ -463,16 +524,7 @@ export class ControlledAgent
             message: 'File the issue?',
             requestedSchema: {
               type: 'object',
-              properties: {
-                question_0: {
-                  type: 'string',
-                  oneOf: [
-                    { const: 'No', title: 'No' },
-                    { const: 'Yes, file it (Recommended)', title: 'Yes, file it (Recommended)' }
-                  ]
-                },
-                question_0_custom: { type: 'string' }
-              }
+              properties: text === 'QUESTIONS' ? SECRET_FORM : FILE_QUESTION
             }
           },
           new AbortController().signal
@@ -497,6 +549,12 @@ export class ControlledAgent
         this.values.model = text.slice(6)
         this.update({ sessionUpdate: 'config_option_update', configOptions: this.configOptions() })
         this.say(`model=${this.values.model}`)
+      } else if (text === 'IDLE_COMPACT' || text === 'IDLE_COMPACT failed') {
+        this.say(`echo: ${text}`)
+        turn.finish()
+        await this.step('idle-compaction')
+        await this.idleCompaction(text.endsWith('failed') ? 'failed' : 'completed')
+        return
       } else if (text === '/compact') {
         this.prompts = 0
         this.say('compacted')
@@ -515,6 +573,32 @@ export class ControlledAgent
       }
     } else void run().catch(() => {})
     return result.promise
+  }
+  // The adapter's own /compact on an idle chat: no prompt and no prompt result, only the tool call.
+  private async idleCompaction(status: 'completed' | 'failed'): Promise<void> {
+    const toolCallId = randomUUID()
+    this.update({
+      sessionUpdate: 'tool_call',
+      toolCallId,
+      title: 'Compact conversation',
+      kind: 'think',
+      status: 'in_progress',
+      _meta: { jetbrains: { air: { contextCompaction: { version: 1 } } } }
+    })
+    await this.step('idle-compaction-end')
+    const facts = { version: 1, trigger: 'idle', preTokens: 210_000 }
+    this.update({
+      sessionUpdate: 'tool_call_update',
+      toolCallId,
+      status,
+      _meta: {
+        jetbrains: {
+          air: { contextCompaction: status === 'failed' ? facts : { ...facts, postTokens: 30_000 } }
+        }
+      }
+    })
+    if (status === 'completed')
+      this.update({ sessionUpdate: 'usage_update', used: 30_000, size: 200000 })
   }
   // Helpers and background tasks ask with no prompt open, under their own session id.
   askPermission(

@@ -123,6 +123,7 @@ async function seed(
     name: 'notes-app',
     slug: 'notes-app',
     repoPath: realpathSync(repo),
+    secrets: [],
     overrides: {}
   })
   await mkdir(join(dir, 'user-data'), { recursive: true })

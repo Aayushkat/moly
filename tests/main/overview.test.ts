@@ -22,8 +22,24 @@ const page = { limit: 20 }
 function stateWith(patch: (state: AppState) => void): AppState {
   const state = defaultState()
   state.projects = [
-    { id: 'p', spaceId: 'home', name: 'Repo', slug: 'repo', repoPath: '/r', overrides: {} },
-    { id: 'q', spaceId: 'away', name: 'Other', slug: 'other', repoPath: '/o', overrides: {} }
+    {
+      id: 'p',
+      spaceId: 'home',
+      name: 'Repo',
+      slug: 'repo',
+      repoPath: '/r',
+      secrets: [],
+      overrides: {}
+    },
+    {
+      id: 'q',
+      spaceId: 'away',
+      name: 'Other',
+      slug: 'other',
+      repoPath: '/o',
+      secrets: [],
+      overrides: {}
+    }
   ]
   patch(state)
   return state
@@ -159,6 +175,7 @@ it('shows a pause for a limit or an account only as waiting for Moly', () => {
         status: 'error',
         limitHit: {
           limitId: 'claude',
+          at: '2030-01-01T00:00:00.000Z',
           window: null,
           resetsAt: '2026-12-10T12:00:00Z',
           estimated: false,

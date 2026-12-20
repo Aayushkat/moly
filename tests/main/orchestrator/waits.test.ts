@@ -524,7 +524,9 @@ describe('the author commands', () => {
     await expect(work.resume('p', task().id)).rejects.toThrow(
       t('orchestrator.agent.refused.resume', {
         title: 'Add hello',
-        state: t('orchestrator.agent.state.readyUntested')
+        state: t('orchestrator.agent.state.ready', {
+          reason: t('orchestrator.agent.authorWaits.untested')
+        })
       })
     )
     expect(stateOf()).toBe('ready/idle')

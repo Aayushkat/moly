@@ -20,6 +20,9 @@ import { deleteTarget, deletionPreview } from '../../src/main/deletion'
 import { SessionManager, type SessionManagerDeps } from '../../src/main/agents/session-manager'
 import { PromptImageStash } from '../../src/main/agents/prompt-images'
 import { StateStore } from '../../src/main/store'
+import { setOwnedSecretStore } from '../../src/main/secrets/owned'
+import { ProjectSecrets, projectSecretService } from '../../src/main/secrets/project-secrets'
+import { memorySecretStore } from '../fixtures/memory-secret-store'
 import { createSpace } from '../../src/main/spaces'
 import { paths } from '../../src/main/paths'
 import { connect } from '../../src/main/outside-apps/connections'
@@ -47,7 +50,8 @@ const deps = (): Parameters<typeof deleteTarget>[0] => ({
   store,
   sessions,
   gitEnv: async () => env,
-  platform
+  platform,
+  secrets: new ProjectSecrets({ store, refreshIdentities: () => {} })
 })
 const remove = (target: DeletionTarget): Promise<void> => deleteTarget(deps(), target)
 const branchRef = async (branch: string): Promise<string> =>
@@ -98,6 +102,7 @@ beforeEach(async () => {
       name: 'Repo',
       slug: 'repo',
       repoPath: repo,
+      secrets: [],
       overrides: {}
     })
   })
@@ -111,6 +116,7 @@ beforeEach(async () => {
     })
   }
   sessions = new SessionManager({
+    nodeRunner: process.execPath,
     agentLogs: logs,
     store,
     images: new PromptImageStash(join(root, 'images')),
@@ -126,6 +132,7 @@ beforeEach(async () => {
   })
 })
 afterEach(async () => {
+  setOwnedSecretStore(null)
   await sessions.shutdown()
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
@@ -429,6 +436,31 @@ it('deletes a project: each of its tasks, then the project; its repository folde
   expect(store.get().tasks.map(({ id }) => id)).toEqual(['c'])
   expect(existsSync(join(repo, '.git'))).toBe(true)
   expect(await readFile(join(repo, 'README.md'), 'utf8')).toBe('fixture\n')
+})
+
+it('deletes the secret values of a deleted project; one it cannot delete keeps the project and its name', async () => {
+  const secrets = memorySecretStore()
+  setOwnedSecretStore(secrets.store)
+  const service = projectSecretService('project')
+  secrets.values.set(`${service}|A_KEY`, 'a')
+  secrets.values.set(`${service}|B_KEY`, 'b')
+  store.update((draft) => {
+    draft.projects[0].secrets = [
+      { name: 'A_KEY', revision: 1 },
+      { name: 'B_KEY', revision: 1 }
+    ]
+  })
+  secrets.failRemove.add('B_KEY')
+  await expect(remove({ kind: 'project', id: 'project' })).rejects.toThrow(
+    t('errors.delete.secretFailed', { project: 'Repo', name: 'B_KEY', reason: 'locked' })
+  )
+  expect(store.get().projects[0].secrets).toEqual([{ name: 'B_KEY', revision: 1 }])
+  expect([...secrets.values.keys()]).toEqual([`${service}|B_KEY`])
+
+  secrets.failRemove.clear()
+  await remove({ kind: 'project', id: 'project' })
+  expect(store.get().projects).toEqual([])
+  expect(secrets.values.size).toBe(0)
 })
 
 it('a project whose second task fails stays with that task and the next; the first is gone', async () => {

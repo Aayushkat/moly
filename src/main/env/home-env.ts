@@ -66,7 +66,7 @@ export const HOME_ENV_NAMES: Record<Platform, readonly string[]> = {
 }
 
 // What a Windows process needs to start and find programs; none is secret or points into the profile.
-const WINDOWS_SYSTEM_ENV: readonly string[] = [
+export const WINDOWS_SYSTEM_ENV: readonly string[] = [
   'SYSTEMROOT',
   'WINDIR',
   'SYSTEMDRIVE',

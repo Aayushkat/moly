@@ -40,6 +40,7 @@ function fixtures(overrides: Project['overrides'] = {}): { space: Space; project
     spaceId: space.id,
     name: 'Example',
     slug: 'example',
+    secrets: [],
     repoPath: '/repo',
     overrides
   }

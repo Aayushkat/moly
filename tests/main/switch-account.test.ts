@@ -40,6 +40,7 @@ let events: MolyEvent[]
 const managers: SessionManager[] = []
 function makeManager(patch: Partial<SessionManagerDeps> = {}): SessionManager {
   const result = new SessionManager({
+    nodeRunner: process.execPath,
     agentLogs: { target: async () => null, remove: async () => {} },
     images: new PromptImageStash(join(root, 'prompt-images')),
     isOnline: () => true,
@@ -95,6 +96,7 @@ function pause(): void {
     d.sessions[0].pausedUntil = '2099-01-01T00:00:00Z'
     d.sessions[0].limitHit = {
       limitId: 'default:claude',
+      at: '2030-01-01T00:00:00.000Z',
       window: null,
       resetsAt: '2099-01-01T00:00:00Z',
       estimated: false,
@@ -117,6 +119,7 @@ beforeEach(async () => {
       name: 'Repo',
       slug: 'repo',
       repoPath: root,
+      secrets: [],
       overrides: {}
     })
     d.tasks.push(taskOf('task', { title: 'Fix bug', worktreePath: root }))

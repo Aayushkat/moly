@@ -1,0 +1,293 @@
+name: Release
+
+# Builds the signed macOS .dmg and the signed Windows installer for a version tag and opens a draft
+# release with both. The signing secrets live only in the `release` environment, which takes only
+# v* tags and whose reviewer approves each run, a re-run of failed jobs included. The Mac app is
+# built without secrets and signed in a separate job that runs no npm install and no build; the
+# Windows installer is still signed while electron-builder makes it, since its uninstaller is signed
+# and packed inside it in the same step.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '26'
+
+jobs:
+  version:
+    name: Tag matches package.json
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the tag names the version being built
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version."
+            exit 1
+          fi
+
+  mac-build:
+    name: macOS · unsigned app
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 30
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm ci
+      - run: npm run package
+      # A tar keeps the framework links and the executable bits, which a zipped artifact loses.
+      - name: Pack the app
+        id: pack
+        run: |
+          tar -czf "$RUNNER_TEMP/moly-lab-app.tgz" -C dist/mac-arm64 "Moly Lab.app"
+          echo "sha256=$(shasum -a 256 "$RUNNER_TEMP/moly-lab-app.tgz" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      # Artifacts are kept a week: long enough for the reviewer to approve signing and to re-run
+      # failed jobs, which reuse them. A run approved later is re-run in full.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-app
+          path: ${{ runner.temp }}/moly-lab-app.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  # Holds the Developer ID key and the notary key on a fresh runner that runs no npm install and no
+  # build. Besides the actions below, which download Node and the app, only the signing scripts and
+  # entitlements checked out here and Apple's tools run; nothing in the app is started.
+  mac-sign:
+    name: macOS · signed, notarized .dmg
+    needs: mac-build
+    runs-on: macos-15
+    environment: release
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            scripts/mac-sign-bundle.mjs
+            scripts/mac-sign-core.mjs
+            scripts/mac-bundle-files.mjs
+            scripts/mac-notary.mjs
+            scripts/mac-release-core.mjs
+            scripts/mac-steps.mjs
+            scripts/windows-bundle.mjs
+            build/entitlements.mac.plist
+            build/entitlements.mac.inherit.plist
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-app
+          path: ${{ runner.temp }}/app
+      - name: Check and unpack the app
+        env:
+          SHA256: ${{ needs.mac-build.outputs.sha256 }}
+        run: |
+          echo "$SHA256  $RUNNER_TEMP/app/moly-lab-app.tgz" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf "$RUNNER_TEMP/app/moly-lab-app.tgz" -C "$RUNNER_TEMP/unpacked"
+
+      # -x: the private key cannot be exported from this keychain, only used to sign.
+      - name: Put the Developer ID certificate in a keychain for this run
+        env:
+          MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          password="$(openssl rand -hex 24)"
+          umask 077
+          printf '%s' "$MAC_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MAC_CERT_PASSWORD" -x -T /usr/bin/codesign > /dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/certificate.p12"
+
+      - name: Write the App Store Connect API key for this run
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          umask 077
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/notary-key.p8"
+
+      - name: Sign the app, then sign, notarize and staple the .dmg
+        env:
+          MOLY_NOTARY_KEY: ${{ runner.temp }}/notary-key.p8
+          MOLY_NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          MOLY_NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: node scripts/mac-sign-bundle.mjs "$RUNNER_TEMP/unpacked/Moly Lab.app" dist/release
+
+      - name: Remove the keychain and the API key
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2> /dev/null || true
+          rm -f "$RUNNER_TEMP/notary-key.p8" "$RUNNER_TEMP/certificate.p12"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: dist/release/*.dmg
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Windows · signed installer
+    needs: version
+    # The installer is built on a Mac, the way package:win is made and checked locally.
+    runs-on: macos-15
+    environment: release
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm run build
+
+      - name: Download SSL.com CodeSignTool
+        env:
+          CODESIGNTOOL_URL: https://github.com/SSLcom/CodeSignTool/releases/download/v1.3.2/CodeSignTool-v1.3.2.zip
+          CODESIGNTOOL_SHA256: f14b1e1ef14bfa1fd00279c363aab0debbf5dcfba0e4bcdce5d22bb771de0e3a
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/codesigntool.zip" "$CODESIGNTOOL_URL"
+          echo "$CODESIGNTOOL_SHA256  $RUNNER_TEMP/codesigntool.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/codesigntool.zip" -x '__MACOSX/*' -d "$RUNNER_TEMP/codesigntool"
+          echo "CODE_SIGN_TOOL_PATH=$RUNNER_TEMP/codesigntool" >> "$GITHUB_ENV"
+
+      - name: Package and sign the Windows installer
+        env:
+          ES_USERNAME: ${{ secrets.ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+          ES_CREDENTIAL_ID: ${{ secrets.ES_CREDENTIAL_ID }}
+          ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
+        run: node scripts/package-win.mjs --sign
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: dist/Moly-Lab-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  windows-signature:
+    name: Windows accepts the signatures
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows
+          path: installer
+      # The app and its uninstaller sit inside the installer, so it is installed on this runner to
+      # check them. A silent one-click install does not start the app.
+      # The signer is pinned by the SHA-256 fingerprint of its certificate, a public value kept in the
+      # repository variable WINDOWS_SIGNER_SHA256 and read from the certificate file in the SSL.com
+      # account, never from a signed file. It catches a different or renewed certificate; it cannot
+      # catch a build that misuses this one.
+      - name: Check the installer, the installed app and its uninstaller
+        shell: pwsh
+        env:
+          SIGNER_SHA256: ${{ vars.WINDOWS_SIGNER_SHA256 }}
+        run: |
+          $expected = ("$env:SIGNER_SHA256" -replace '[\s:]', '').ToUpperInvariant()
+          if ($expected -notmatch '^[0-9A-F]{64}$') { throw 'Set the repository variable WINDOWS_SIGNER_SHA256 to the SHA-256 fingerprint of the code-signing certificate file downloaded from the SSL.com account.' }
+          function Assert-Signed([string] $path) {
+            if (-not (Test-Path -LiteralPath $path)) { throw "$path is missing." }
+            $leaf = Split-Path $path -Leaf
+            $signature = Get-AuthenticodeSignature -LiteralPath $path
+            if ($signature.Status -ne 'Valid') { throw "${leaf}: signature is $($signature.Status): $($signature.StatusMessage)" }
+            if (-not $signature.TimeStamperCertificate) { throw "${leaf}: signature has no timestamp." }
+            $signer = $signature.SignerCertificate.GetCertHashString([System.Security.Cryptography.HashAlgorithmName]::SHA256)
+            if ($signer -ne $expected) { throw "${leaf}: signed by the certificate with SHA-256 fingerprint $signer, not the one in WINDOWS_SIGNER_SHA256. Compare both with the certificate in the SSL.com account before changing the variable." }
+            Write-Output "${leaf}: signature valid, timestamped and made by the pinned certificate"
+          }
+          $installer = Get-ChildItem installer -Filter 'Moly-Lab-Setup-*.exe' | Select-Object -First 1
+          if (-not $installer) { throw 'No installer was downloaded.' }
+          Assert-Signed $installer.FullName
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "The installer exited with code $($install.ExitCode)." }
+          $app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Moly Lab.exe' | Select-Object -First 1
+          if (-not $app) { throw 'The installer did not install Moly Lab.exe.' }
+          Assert-Signed $app.FullName
+          Assert-Signed (Join-Path $app.DirectoryName 'Uninstall Moly Lab.exe')
+          $unsigned = @(Get-ChildItem $app.DirectoryName -Recurse -Include *.exe, *.dll |
+            Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -ne 'Valid' })
+          Write-Output "Other .exe and .dll files without a valid signature (reported, not checked): $($unsigned.Count)"
+          $unsigned | ForEach-Object { Write-Output "  $($_.FullName.Substring($app.DirectoryName.Length + 1))" }
+
+  draft-release:
+    name: Draft release
+    needs: [mac-sign, windows-signature]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos
+          path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows
+          path: release
+      # A re-run refills the draft an earlier attempt opened for this tag; a published release, or
+      # more than one draft for the tag, stops it with nothing changed.
+      - name: Put both files and their checksums on a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        working-directory: release
+        run: |
+          shopt -s nullglob
+          dmgs=(*.dmg)
+          exes=(*.exe)
+          if [ "${#dmgs[@]}" -ne 1 ] || [ "${#exes[@]}" -ne 1 ]; then
+            echo "::error::Expected one .dmg and one .exe, found ${#dmgs[@]} and ${#exes[@]}."
+            exit 1
+          fi
+          files=("${dmgs[0]}" "${exes[0]}")
+          sha256sum "${files[@]}" > SHA256SUMS
+          drafts="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.tag_name == env.GITHUB_REF_NAME) | .draft')"
+          case "$drafts" in
+            '')
+              gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Moly Lab ${GITHUB_REF_NAME#v}" "${files[@]}" SHA256SUMS
+              ;;
+            true)
+              gh release upload "$GITHUB_REF_NAME" --clobber "${files[@]}" SHA256SUMS
+              ;;
+            *)
+              echo "::error::$GITHUB_REF_NAME already has a published release or more than one draft; this run changes none of them."
+              exit 1
+              ;;
+          esac

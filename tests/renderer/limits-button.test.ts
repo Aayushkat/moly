@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defaultState } from '../../src/main/store'
 import { LimitsButton } from '../../src/renderer/src/components/LimitsButton'
 import { resetTime } from '../../src/renderer/src/format'
+import { CLAUDE_USAGE_URL } from '../../src/renderer/src/limits'
 import { useMoly } from '../../src/renderer/src/store'
 import { t } from '../../src/renderer/src/strings/t'
 import type { AccountFreeze, AiAccount, AppState, LimitSnapshot } from '../../src/shared/types'
@@ -48,7 +49,12 @@ const snapshot = (
 
 function setup(
   limits: LimitSnapshot[],
-  { rail = false, freeze }: { rail?: boolean; freeze?: AccountFreeze } = {}
+  {
+    rail = false,
+    freeze,
+    claudeIds = ['c1', 'c2'],
+    codexIds = ['x1']
+  }: { rail?: boolean; freeze?: AccountFreeze; claudeIds?: string[]; codexIds?: string[] } = {}
 ): ReturnType<typeof render> & { state: AppState } {
   const state = defaultState()
   const space = state.spaces[0]
@@ -58,8 +64,8 @@ function setup(
     account('x1', 'codex', 'Codex main'),
     account('g1', 'grok', 'Grok main')
   ]
-  space.identity.claudeAccountIds = ['c1', 'c2']
-  space.identity.codexAccountIds = ['x1']
+  space.identity.claudeAccountIds = claudeIds
+  space.identity.codexAccountIds = codexIds
   space.identity.grokAccountId = 'g1'
   state.grokUsage = [
     { accountId: 'g1', endedAt: new Date().toISOString(), costUsdTicks: 5.7e9, tokens: 500_000 }
@@ -213,7 +219,44 @@ it('opens no account card: each row keeps Freeze and Move sessions in a ⋯ menu
   await click(more)
   expect(
     [...container.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)
-  ).toEqual([t('limits.freeze.action'), t('limits.noSessionsToMove')])
+  ).toEqual([t('limits.freeze.action'), t('limits.noSessionsToMove'), t('limits.openClaudeUsage')])
+})
+
+it('opens Claude usage from the Claude rows’ ⋯ menu, with Freeze and Move only on own accounts', async () => {
+  const openExternal = vi.fn(async () => {})
+  mockMoly({ openExternal })
+  const { container } = setup([snapshot('c1', 20, 30)])
+  await open(container)
+  const rowMenu = (label: string): string => t('limits.rowMenu', { account: label })
+  const items = (): (string | null)[] =>
+    [...container.querySelectorAll('button[role="menuitem"]')].map((item) => item.textContent)
+  await click(button(rowOf(container, 'Work'), rowMenu('Work')))
+  expect(items()).toContain(t('limits.openClaudeUsage'))
+  await click(button(container, t('limits.openClaudeUsage')))
+  expect(openExternal).toHaveBeenCalledExactlyOnceWith(CLAUDE_USAGE_URL)
+  for (const label of ['Codex main', 'Grok main']) {
+    await click(button(rowOf(container, label), rowMenu(label)))
+    expect(items()).not.toContain(t('limits.openClaudeUsage'))
+    await click(button(rowOf(container, label), rowMenu(label)))
+  }
+})
+
+it('gives the Default login Claude row a ⋯ menu holding only Open Claude usage, and the Codex one none', async () => {
+  const openExternal = vi.fn(async () => {})
+  mockMoly({ openExternal })
+  const { container } = setup(
+    [snapshot('default:claude', 20, 30), snapshot('default:codex', 20, 30)],
+    { claudeIds: [], codexIds: [] }
+  )
+  await open(container)
+  const label = t('limits.rowMenu', { account: t('accounts.defaultLogin') })
+  expect(container.querySelectorAll(`button[aria-label="${label}"]`)).toHaveLength(1)
+  await click(button(container, label))
+  expect(
+    [...container.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)
+  ).toEqual([t('limits.openClaudeUsage')])
+  await click(button(container, t('limits.openClaudeUsage')))
+  expect(openExternal).toHaveBeenCalledExactlyOnceWith(CLAUDE_USAGE_URL)
 })
 
 it('closes only the row menu on Escape and returns focus to its ⋯ button', async () => {

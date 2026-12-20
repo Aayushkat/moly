@@ -59,9 +59,12 @@ const props = (
     edit: vi.fn(),
     prune: (text: string) => text,
     hold: vi.fn(),
-    pasteHeld: vi.fn(() => null)
+    pasteHeld: vi.fn(() => null),
+    pasteText: vi.fn(() => null),
+    dismissRemoved: vi.fn()
   },
   offer: null,
+  removed: null,
   placeholder: '',
   autoFocus: false,
   onAutoFocusHandled: vi.fn(),

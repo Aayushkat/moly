@@ -109,6 +109,7 @@ beforeEach(async () => {
       name: 'repo',
       slug: 'repo',
       repoPath: root,
+      secrets: [],
       overrides: {}
     })
     assignLinear(s, 'fixture-ref')
@@ -331,6 +332,7 @@ it('persists the reference and exact branch and receives the first reply from th
   const finished = Promise.withResolvers<void>()
   const finishedSessions = new Set<string>()
   const manager = new SessionManager({
+    nodeRunner: process.execPath,
     agentLogs: { target: async () => null, remove: async () => {} },
     images: new PromptImageStash(join(root, 'prompt-images')),
     store,
@@ -348,7 +350,7 @@ it('persists the reference and exact branch and receives the first reply from th
       hasRemote: async () => true,
       worktreeGitDirs: async () => null,
       repoBaseRef: async () => 'refs/heads/main',
-      configuredMcpNames: async () => ({ file: join(root, '.claude.json'), names: [] })
+      readAccountConfig: async () => ({ file: join(root, '.claude.json'), names: [] })
     },
     emit: (event) => {
       if (event.type === 'session-status') {

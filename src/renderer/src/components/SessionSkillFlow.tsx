@@ -77,6 +77,8 @@ export function SessionSkillFlow({
   const [notice, setNotice] = useState<string | null>(null)
   const { busy, error, run } = useAction()
   const fixes = t('work.panel.fixesStep')
+  const kept = rows ? draftSkills(rows) : flow.skills
+  const noneLeft = rows !== null && kept.length === 0
 
   const stopEditing = (): void => {
     setRows(null)
@@ -89,6 +91,8 @@ export function SessionSkillFlow({
       if (placed) setNotice(presetResult(placed))
       stopEditing()
     }, 'skillFlows.changeFailed')
+  const turnOff = (): Promise<void> =>
+    run(() => window.moly.turnOffSkillFlow(session.id), 'skillFlows.changeFailed')
   const openLibrary = (): Promise<void> =>
     run(async () => setLibrary((await window.moly.readSkills()).skills), 'skillFlows.changeFailed')
   const save = (name: string): Promise<void> =>
@@ -182,9 +186,11 @@ export function SessionSkillFlow({
                 {name}
               </StepRow>
             ))}
-        <StepRow index={(rows ? draftSkills(rows).length : flow.skills.length) + 1} muted>
-          {fixes}
-        </StepRow>
+        {!noneLeft && (
+          <StepRow index={kept.length + 1} muted>
+            {fixes}
+          </StepRow>
+        )}
       </ol>
       {rows ? (
         <>
@@ -221,13 +227,15 @@ export function SessionSkillFlow({
             <button
               type="button"
               className="btn btn-primary"
-              disabled={busy || draftSkills(rows).length === 0 || !draftChanged(rows, flow.skills)}
-              onClick={() => void apply(rows)}
+              disabled={busy || (!noneLeft && !draftChanged(rows, flow.skills))}
+              onClick={() => void (noneLeft ? turnOff() : apply(rows))}
             >
-              {t('work.panel.apply')}
+              {noneLeft ? t('work.panel.turnOffChecks') : t('work.panel.apply')}
             </button>
           </div>
-          <p className="px-3.5 pt-2 text-[11.5px] text-muted">{t('work.panel.applyHint')}</p>
+          <p className="px-3.5 pt-2 text-[11.5px] text-muted">
+            {noneLeft ? t('work.panel.offHint') : t('work.panel.applyHint')}
+          </p>
         </>
       ) : (
         <>
@@ -251,12 +259,7 @@ export function SessionSkillFlow({
                 type="button"
                 className="btn btn-ghost"
                 disabled={busy}
-                onClick={() =>
-                  void run(
-                    () => window.moly.turnOffSkillFlow(session.id),
-                    'skillFlows.changeFailed'
-                  )
-                }
+                onClick={() => void turnOff()}
               >
                 {t('work.panel.turnOff')}
               </button>

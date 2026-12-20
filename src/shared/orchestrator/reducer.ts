@@ -6,6 +6,13 @@ import { isGoalHeld } from './hold'
 import { MAX_AUTO_TRIES } from './auto-retry'
 import { newCheck, outOfRounds } from './checking'
 import { linearTicketOf } from './linear-work'
+import {
+  joinsBatch,
+  MERGE_BATCH_SIZE,
+  settleMergeBatch,
+  splitMergeBatch,
+  type MergeBatch
+} from './merge-batch'
 import { outOfMergeTries } from './merge-queue'
 import { readyToSend } from './sending'
 import { sentGroupOf } from './sent-pulls'
@@ -61,7 +68,9 @@ export function reduceWithArchive(
     }
     if (target.status === 'put-aside' || (target.step !== 'ready' && !target.check?.mergeRetest))
       delete target.acceptAskedAt
+    if (target.status === 'put-aside') delete target.retestPassed
   }
+  settleMergeBatch(draft)
   const log = [...draft.log, structuredClone(event)]
   const dropped = log.slice(0, -LOG_LIMIT)
   draft.log = log.slice(-LOG_LIMIT)
@@ -228,9 +237,12 @@ function apply(draft: OrchestratorState, event: OrchestratorEvent): void {
       })
       return
     case 'task-step-reached': {
-      const target = moveTo(task(draft, event.taskId), event.step)
+      const target = task(draft, event.taskId)
+      const retested = target.check?.mergeRetest !== undefined
+      moveTo(target, event.step)
       if (event.step === 'checking') target.check = newCheck('tests')
       if (event.step === 'ready') target.readyAt ??= event.at
+      if (event.step === 'ready' && retested) target.retestPassed = true
       if (event.step === 'ready' && event.untested) target.untested = true
       if (event.step === 'ready' && event.tryAt) target.tryAt = event.tryAt
       if (event.step === 'merged' && event.checkRemarksFixed !== undefined)
@@ -240,7 +252,10 @@ function apply(draft: OrchestratorState, event: OrchestratorEvent): void {
       if (event.step === 'merged' && event.pull) target.pull = event.pull
       if (event.step === 'merged') target.mergedAt = event.at
       if (event.step === 'merged' && event.noChange) target.noChange = true
-      else if (event.step === 'merged') countMerge(draft, target.id)
+      else if (event.step === 'merged') {
+        countMerge(draft, target.id)
+        for (const other of draft.tasks) delete other.retestPassed
+      }
       release(draft, event.taskId)
       return
     }
@@ -466,6 +481,43 @@ function apply(draft: OrchestratorState, event: OrchestratorEvent): void {
       release(draft, event.taskId)
       return
     }
+    case 'merge-batch-started': {
+      if (draft.mergeBatch) throw new Error(t('errors.orchestrator.mergeBatch.running'))
+      const members = event.taskIds.map((id) => task(draft, id))
+      if (
+        members.length === 0 ||
+        members.length > MERGE_BATCH_SIZE ||
+        new Set(event.taskIds).size !== members.length ||
+        !members.every(joinsBatch)
+      )
+        throw new Error(t('errors.orchestrator.mergeBatch.members'))
+      draft.mergeBatch = {
+        taskIds: [...event.taskIds],
+        target: event.target,
+        base: event.base,
+        pending: []
+      }
+      return
+    }
+    case 'merge-batch-split': {
+      const split = splitMergeBatch(mergeBatchOf(draft))
+      if (!split) throw new Error(t('errors.orchestrator.mergeBatch.tooSmall'))
+      draft.mergeBatch = split
+      return
+    }
+    case 'merge-batch-landed': {
+      const batch = mergeBatchOf(draft)
+      if (!batch.taskIds.every((id) => task(draft, id).step === 'merged'))
+        throw new Error(t('errors.orchestrator.mergeBatch.notLanded'))
+      const [next, ...pending] = batch.pending
+      if (next) draft.mergeBatch = { ...batch, taskIds: next, base: event.base, pending }
+      else delete draft.mergeBatch
+      return
+    }
+    case 'merge-batch-dropped':
+      mergeBatchOf(draft)
+      delete draft.mergeBatch
+      return
     case 'merge-undone': {
       const target = task(draft, event.taskId)
       if (target.step !== 'merged' || !target.merge)
@@ -838,6 +890,7 @@ function moveTo(target: OrchestratorTask, step: TaskStep): OrchestratorTask {
     delete target.tryAt
     if (step !== 'ready') delete target.tests
     if (step !== 'ready') delete target.readyAt
+    delete target.retestPassed
     if (step === 'merged' || step === 'planning') delete target.mergeAttempts
     delete target.merge
     delete target.pull
@@ -915,6 +968,11 @@ function moveOn(check: TaskCheck, phase: CheckPhase): void {
   delete check.mergeRetest
   delete check.resolving
   if (phase !== 'fixing') delete check.failure
+}
+
+function mergeBatchOf(draft: OrchestratorState): MergeBatch {
+  if (!draft.mergeBatch) throw new Error(t('errors.orchestrator.mergeBatch.none'))
+  return draft.mergeBatch
 }
 
 function pullOf(target: OrchestratorTask): TaskPull {

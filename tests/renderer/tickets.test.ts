@@ -86,7 +86,9 @@ it('offers the space accounts action for the ticket project space', async () => 
   const { defaultState } = await import('../../src/main/store')
   const state = defaultState()
   const spaceId = state.spaces[0].id
-  state.projects = [{ id: 'p', spaceId, name: 'p', slug: 'p', repoPath: '/p', overrides: {} }]
+  state.projects = [
+    { id: 'p', spaceId, name: 'p', slug: 'p', repoPath: '/p', secrets: [], overrides: {} }
+  ]
   useMoly.setState({ state })
   listTickets.mockResolvedValueOnce([{ provider: 'linear', tickets: [], error: 'Expired' }])
   const view = render(picker())

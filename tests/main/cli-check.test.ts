@@ -98,6 +98,7 @@ it(
     const service = new CliCheckService({
       store: new StateStore(join(binDir, 'state.json')),
       pathValue: async () => pathValue,
+      nodeRunner: process.execPath,
       freshPathValue: async () => pathValue,
       emit: () => {}
     })
@@ -164,6 +165,7 @@ it('runSelfCheck records the versions and ends "verified" when every check passe
     const events: MolyEvent[] = []
     const result = runSelfCheck({
       pathValue: binDir,
+      nodeRunner: process.execPath,
       state: defaultState,
       record,
       emit: (event) => events.push(event),
@@ -218,6 +220,7 @@ it(
     const service = new CliCheckService({
       store: new StateStore(join(binDir, 'state.json')),
       pathValue: async () => '/fallback',
+      nodeRunner: process.execPath,
       freshPathValue: async () => binDir,
       emit: (event) => events.push(event)
     })
@@ -244,6 +247,7 @@ it(
     const service = new CliCheckService({
       store: new StateStore(join(binDir, 'state.json')),
       pathValue: async () => '/fallback',
+      nodeRunner: process.execPath,
       freshPathValue: async () => binDir,
       emit: () => {}
     })
@@ -279,6 +283,7 @@ it(
     const service = new CliCheckService({
       store: new StateStore(join(binDir, 'state.json')),
       pathValue: async () => '/fallback',
+      nodeRunner: process.execPath,
       freshPathValue: async () => binDir,
       emit: (event) => events.push(event)
     })

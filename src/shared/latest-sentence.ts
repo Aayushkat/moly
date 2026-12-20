@@ -1,8 +1,11 @@
 import { t } from '../renderer/src/strings/t'
 
+export function stripFences(text: string): string {
+  return text.replace(/^ {0,3}(`{3,}|~{3,})[^\n]*(?:[\s\S]*?^ {0,3}\1[`~]*[ \t]*$|[\s\S]*)/gmu, ' ')
+}
+
 export function plainText(reply: string): string {
-  return reply
-    .replace(/```[\s\S]*?(```|$)/gu, ' ')
+  return stripFences(reply)
     .replace(/^\s*(?:[-*+>]|#+|\d+\.)\s+/gmu, '')
     .replace(
       /(?<![\p{L}\p{N}_*])(\*\*|__|\*|_)(?=\S)(.*?\S)\1(?![\p{L}\p{N}_*])/gu,

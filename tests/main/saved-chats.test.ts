@@ -165,6 +165,41 @@ it('keeps reply timing in the session chat across restart and removes it with th
   expect(await readdir(directory)).toEqual([])
 })
 
+const replyWith = (extra: object): ChatItem =>
+  ({
+    kind: 'agent',
+    id: 'a',
+    turnId: 't',
+    content: [{ type: 'text', text: 'hi' }],
+    ...extra
+  }) as ChatItem
+
+it('keeps the agent message id of replies and thoughts across restart', async () => {
+  const saved: ChatItem[] = [
+    replyWith({ messageId: 'msg-1' }),
+    replyWith({ kind: 'thought', id: 'b', messageId: 'msg-2' })
+  ]
+  await new SavedChats(directory).save('with-ids', saved)
+  expect(await new SavedChats(directory).load('with-ids')).toEqual(saved)
+})
+
+it.each(['', 7])('refuses a reply whose message id is %j', async (messageId) => {
+  await new SavedChats(directory).save('bad', [replyWith({ messageId })])
+  expect(await new SavedChats(directory).load('bad')).toEqual([])
+})
+
+it('refuses a message id on a prompt', async () => {
+  const prompt = {
+    kind: 'user',
+    id: 'u',
+    turnId: 't',
+    content: [],
+    messageId: 'x'
+  } as unknown as ChatItem
+  await new SavedChats(directory).save('user', [prompt])
+  expect(await new SavedChats(directory).load('user')).toEqual([])
+})
+
 it('follows saves and removals in the conversation index without failing on its errors', async () => {
   const replace = vi.fn<(id: string, saved: readonly ChatItem[]) => void>(() => {
     throw new Error('disk full')

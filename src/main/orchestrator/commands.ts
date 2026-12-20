@@ -21,9 +21,13 @@ export interface Reprioritise {
 }
 
 // A held task goes on with its goal, never on its own.
-export function resumeRefusal(task: OrchestratorTask, now: Date): string | null {
+export function resumeRefusal(
+  task: OrchestratorTask,
+  now: Date,
+  state: OrchestratorState
+): string | null {
   if (task.putAside === 'held') return heldRefusal(task)
-  return task.status === 'put-aside' ? null : refusal('resume', task, now)
+  return task.status === 'put-aside' ? null : refusal('resume', task, now, state)
 }
 
 // Close as done and Send back act only on a ready task held with nothing to merge.
@@ -33,9 +37,13 @@ export function unchangedRefusal(task: OrchestratorTask): string | null {
     : t('errors.orchestrator.noChangeNotWaiting', { title: task.title })
 }
 
-export function deleteRefusal(task: OrchestratorTask, now: Date): string | null {
+export function deleteRefusal(
+  task: OrchestratorTask,
+  now: Date,
+  state: OrchestratorState
+): string | null {
   if (task.putAside === 'held') return heldRefusal(task)
-  return task.status === 'put-aside' ? null : refusal('delete', task, now)
+  return task.status === 'put-aside' ? null : refusal('delete', task, now, state)
 }
 
 function heldRefusal(task: OrchestratorTask): string {
@@ -51,7 +59,7 @@ export function retryRefusal(
   if (isGoalHeld(state, task.goalId)) return heldRefusal(task)
   return task.status === 'stuck' || task.status === 'waits-connection'
     ? null
-    : refusal('retry', task, now)
+    : refusal('retry', task, now, state)
 }
 
 // Only a goal still to do and not yet on hold can be held.
@@ -69,9 +77,13 @@ export function resumeGoalRefusal(state: OrchestratorState, goalId: string): str
   return goal.heldAt ? null : tEnglish('orchestrator.agent.refused.notHeld', { id: goalId })
 }
 
-export function putAsideRefusal(task: OrchestratorTask, now: Date): string | null {
+export function putAsideRefusal(
+  task: OrchestratorTask,
+  now: Date,
+  state: OrchestratorState
+): string | null {
   return task.step === 'merged' || task.status === 'put-aside'
-    ? refusal('putAside', task, now)
+    ? refusal('putAside', task, now, state)
     : null
 }
 
@@ -164,10 +176,11 @@ function moveIndex(
 function refusal(
   command: 'putAside' | 'resume' | 'retry' | 'delete',
   task: OrchestratorTask,
-  now: Date
+  now: Date,
+  state: OrchestratorState
 ): string {
   return tEnglish(`orchestrator.agent.refused.${command}`, {
     title: task.title,
-    state: taskState(task, now)
+    state: taskState(state, task, now)
   })
 }

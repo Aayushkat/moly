@@ -73,6 +73,7 @@ it('shows project fields as inherited space values', () => {
         name: 'Project',
         slug: 'project',
         repoPath: '/repo',
+        secrets: [],
         overrides: {}
       }
     })
@@ -197,6 +198,7 @@ function mcpPage(): { state: AppState; container: HTMLDivElement } {
       name: 'browser-tools',
       slug: 'browser-tools',
       repoPath: '/repo',
+      secrets: [],
       overrides: { mcpOverlay: { enabled: [], disabled: ['play'] } }
     }
   ]
@@ -333,6 +335,7 @@ it('a project shows inherited servers and its own changes, and switches them for
     name: 'P',
     slug: 'p',
     repoPath: '/repo',
+    secrets: [],
     overrides: { mcpOverlay: { enabled: [], disabled: ['b'] } }
   }
   const { container } = render(createElement(McpAssignments, { state, space, project }))
@@ -359,6 +362,7 @@ it('shows MCP assignments with a way to the MCP servers page on every project pa
     name: 'P',
     slug: 'p',
     repoPath: '/repo',
+    secrets: [],
     overrides: {}
   }
   const html = renderToStaticMarkup(createElement(McpAssignments, { state, space, project }))

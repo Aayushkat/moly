@@ -9,6 +9,7 @@ import { resolveShellEnv } from './agents/shell-path'
 import { byId } from '../shared/by-id'
 import type { Platform } from '../shared/platform'
 import { cleanAmbientEnv } from './env-hygiene'
+import { LAUNCH_ENV } from './env/launch-env-names'
 import { platform } from './platform'
 import { shellQuote, shPath } from './shell-quote'
 
@@ -92,7 +93,7 @@ export function gitIdentityEnv(
   if (git.github !== null) {
     env['GH_CONFIG_DIR'] = git.github.ghConfigDir
     env['GH_TOKEN'] = git.ghToken
-    env['GH_PROMPT_DISABLED'] = '1'
+    env[LAUNCH_ENV.ghPromptDisabled] = '1'
     const gh = [git.gh.command, ...git.gh.args]
       .map((part) => shellQuote(shPath(part, on)))
       .join(' ')

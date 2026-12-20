@@ -23,6 +23,7 @@ function addProject(state: AppState): void {
     name: 'Repo',
     slug: 'repo',
     repoPath: '/repo',
+    secrets: [],
     overrides: {}
   })
 }
@@ -90,6 +91,7 @@ it.each(['1', '2', '3', '4', '5', '6', '7', '8', '9'])(
         name: 'Project',
         slug: 'project',
         repoPath: '/repo',
+        secrets: [],
         overrides: {}
       }
     ]
@@ -288,8 +290,20 @@ it('the palette finds an archived session and opens it through the restoring ope
   const input = container.querySelector('input')
   if (!input) throw new Error('Missing search')
   await change(input, 'Archived work')
+  expect(container.querySelector('li svg.lucide-archive')?.parentElement?.textContent).toBe(
+    t('palette.archived')
+  )
+  const row = container.querySelector('li svg.lucide-archive')?.closest('li')
+  expect([...(row?.querySelectorAll('strong') ?? [])].map((bold) => bold.textContent)).toEqual([
+    'Archived',
+    'work'
+  ])
+  expect(row?.querySelector('.italic')?.textContent).toBe(t('palette.untitled'))
   await click(
-    button(container, t('palette.archivedSession', { agent: 'Claude', task: 'Archived work' }))
+    button(
+      container,
+      `${t('palette.untitled')} · Claude · Archived work · ${t('palette.archived')}`
+    )
   )
   expect(openSession).toHaveBeenCalledExactlyOnceWith('s')
   expect(useMoly.getState().selectedSessionId).toBe('s')

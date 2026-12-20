@@ -46,6 +46,7 @@ beforeEach(() => {
       name: 'Repo',
       slug: 'repo',
       repoPath: dir,
+      secrets: [],
       overrides: {}
     })
     draft.tasks.push(taskOf('a'), taskOf('b'), taskOf('home', { orchestratorHome: true }))

@@ -36,10 +36,11 @@ import {
 } from './molylab-mcp'
 import { z } from 'zod'
 import { FinishWakes } from './finish-wakes'
+import { excerptReport } from './report-excerpt'
 
 const hasText = (text: string): boolean => /[^\s\u200b-\u200d\u2060\ufeff]/u.test(text)
 
-const FINISHED_MESSAGE_MAX_CHARS = 2000
+const FINISHED_MESSAGE_MAX_CHARS = 12_000
 
 // The calling agent hears that the agent is unavailable, never why.
 function agentUnavailable(agent: AgentKind, options?: ErrorOptions): Error {
@@ -69,13 +70,14 @@ export function envelope(
 
 export function turnEndReport(
   label: string,
+  sessionId: string,
   agent: AgentKind,
   event: Pick<TurnEnd, 'error' | 'finalMessage' | 'started'>
 ): string {
   if (event.error === null)
     return tEnglish('comms.finished', {
       label,
-      message: event.finalMessage.slice(0, FINISHED_MESSAGE_MAX_CHARS)
+      message: excerptReport(event.finalMessage, sessionId, FINISHED_MESSAGE_MAX_CHARS)
     })
   if (!event.started) return tEnglish('comms.couldNotStart', { label })
   const kind = classifyTurnError(agent, event.error)
@@ -125,7 +127,7 @@ export class Messenger {
         const text = this.wrap(
           state,
           child,
-          turnEndReport(sessionLabel(state, child.id), child.agent, event)
+          turnEndReport(sessionLabel(state, child.id), child.id, child.agent, event)
         )
         const { entryId } = await d.sessions.enqueueEntry(creator.id, {
           origin: 'message',
@@ -358,7 +360,8 @@ export function registerMessagingTools(
     (ctx, i) => messenger.createTask(ctx, i),
     tEnglish('comms.createTaskDescription', {
       minutes: DUPLICATE_WINDOW_MS / 60_000,
-      finishWakes: MAX_FINISH_WAKES_WITHOUT_HUMAN
+      finishWakes: MAX_FINISH_WAKES_WITHOUT_HUMAN,
+      reportMax: FINISHED_MESSAGE_MAX_CHARS.toLocaleString('en-US')
     }),
     { access: 'write', area: 'sessions', repeat: true }
   )
@@ -374,7 +377,8 @@ export function registerMessagingTools(
     (ctx, i) => messenger.createSession(ctx, i),
     tEnglish('comms.createSessionDescription', {
       minutes: DUPLICATE_WINDOW_MS / 60_000,
-      finishWakes: MAX_FINISH_WAKES_WITHOUT_HUMAN
+      finishWakes: MAX_FINISH_WAKES_WITHOUT_HUMAN,
+      reportMax: FINISHED_MESSAGE_MAX_CHARS.toLocaleString('en-US')
     }),
     { access: 'write', area: 'sessions', repeat: true }
   )

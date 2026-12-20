@@ -80,7 +80,14 @@ it('never shows a banner for a limit-hit session', () => {
   const { state, session } = setup()
   const limited: Session = {
     ...session,
-    limitHit: { limitId: 'a', window: 'fiveHour', resetsAt: '', estimated: false, error: 'limit' }
+    limitHit: {
+      limitId: 'a',
+      at: '2030-01-01T00:00:00.000Z',
+      window: 'fiveHour',
+      resetsAt: '',
+      estimated: false,
+      error: 'limit'
+    }
   }
   const limitedState = { ...state, sessions: [limited] }
   act(() => apply({ type: 'state', state: limitedState }))

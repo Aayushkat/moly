@@ -96,6 +96,7 @@ test('a Higgsfield connection added once serves the spaces it is assigned to', a
         name: 'Fixture',
         slug: `p${i}`,
         repoPath: dir,
+        secrets: [],
         overrides: {}
       }))
       state.tasks = [taskOf('t0', { projectId: 'p0' }), taskOf('t1', { projectId: 'p1' })]

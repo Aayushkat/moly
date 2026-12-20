@@ -28,6 +28,7 @@ const input = {
   task: 'T1',
   item: 'W1',
   name: 'accessibility',
+  names: ['STRIPE_KEY', 'OTHER_KEY'],
   pull: 12,
   change: { setting: 'fastMode' },
   issue: 'ENG-720',
@@ -47,6 +48,7 @@ const cases: [string, string, string][] = [
   ['list_skills', 'Listed skills', ''],
   ['skill_status', 'Read skill status', 'accessibility'],
   ['request_skill', 'Requested skill', 'accessibility'],
+  ['request_secret', 'Requested secrets', 'STRIPE_KEY, OTHER_KEY'],
   ['start_work', 'Started work', 'Build it'],
   ['work_built', 'Finished building', 'W1'],
   ['report_check', 'Reported check', 'W1'],
@@ -125,6 +127,7 @@ it('covers the names in all local tool registrations', () => {
     'comms/messenger',
     'linear/tools',
     'orchestrator/tools',
+    'secrets/secret-requests',
     'skills/agent-tools',
     'work/work-tools'
   ]

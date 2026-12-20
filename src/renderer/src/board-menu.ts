@@ -157,3 +157,12 @@ export function nowBadge(
   if (counts.waiting > 0) return { kind: 'waiting', count: counts.waiting }
   return counts.running > 0 ? { kind: 'running', count: counts.running } : null
 }
+
+// The picks the Now page still shows a box for: a session that left the Board is no longer picked.
+export function picksOnBoard(content: BoardContent, picks: readonly string[]): string[] {
+  const shown = new Set([
+    ...content.needsYou.map(({ sessionId }) => sessionId),
+    ...content.running.flatMap(({ cards }) => cards.map(({ sessionId }) => sessionId))
+  ])
+  return picks.filter((sessionId) => shown.has(sessionId))
+}

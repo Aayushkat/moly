@@ -210,7 +210,15 @@ function appState(): AppState {
     }
   ]
   state.projects = [
-    { id: 'repo', spaceId: 'own', name: 'repo', slug: 'repo', repoPath: '/repo', overrides: {} }
+    {
+      id: 'repo',
+      spaceId: 'own',
+      name: 'repo',
+      slug: 'repo',
+      repoPath: '/repo',
+      secrets: [],
+      overrides: {}
+    }
   ]
   return state
 }

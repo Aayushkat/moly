@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import type { PendingPrompt, TurnOrigin } from '../../src/shared/types'
 import { handoverTitle } from '../../src/renderer/src/handover-title'
 import { QueueList } from '../../src/renderer/src/components/QueueList'
@@ -256,4 +256,65 @@ it.each(['send', 'delete'] as const)('reports a queued message %s failure', asyn
   await click(control)
   expect(useMoly.getState().actionErrors.s).toBe(failure)
   expect(control.disabled).toBe(false)
+})
+
+it('puts a paste with hidden characters into the edit field cleaned and says so until dismissed', async () => {
+  const view = render(
+    createElement(QueueList, { sessionId: 's', prompts: [prompt('user')], canSteer: false })
+  )
+  await click(button(view.container, t('queue.edit')))
+  const field = get(view.container, 'textarea')
+  const paste = (text: string): Event => {
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', {
+      value: { getData: (format: string) => (format === 'text/plain' ? text : '') }
+    })
+    act(() => field.dispatchEvent(event))
+    return event
+  }
+  field.setSelectionRange(1, 1)
+  expect(paste('plain').defaultPrevented).toBe(false)
+  expect(view.container.querySelector('[role="status"]')).toBeNull()
+  expect(paste('a\u200Bb\u202Ec').defaultPrevented).toBe(true)
+  expect(field.value).toBe('uabcser')
+  expect(field.selectionStart).toBe(4)
+  expect(view.container.querySelector('[role="status"]')?.textContent).toContain(
+    '2 hidden characters'
+  )
+  await click(button(view.container, t('chat.hiddenDismiss')))
+  expect(view.container.querySelector('[role="status"]')).toBeNull()
+})
+
+it('puts dropped text cleaned at the drop point, leaves its own text alone and drops the notice on cancel', async () => {
+  mockMoly({ setPromptEditing: vi.fn().mockResolvedValue(undefined) })
+  Object.assign(document, { caretPositionFromPoint: vi.fn() })
+  onTestFinished(() => void Reflect.deleteProperty(document, 'caretPositionFromPoint'))
+  const view = render(
+    createElement(QueueList, { sessionId: 's', prompts: [prompt('user')], canSteer: false })
+  )
+  await click(button(view.container, t('queue.edit')))
+  const field = get(view.container, 'textarea')
+  vi.mocked(document.caretPositionFromPoint).mockReturnValue({
+    offsetNode: field,
+    offset: 2
+  } as unknown as CaretPosition)
+  const drop = (text: string): Event => {
+    const event = new Event('drop', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'dataTransfer', {
+      value: { getData: (format: string) => (format === 'text/plain' ? text : '') }
+    })
+    act(() => field.dispatchEvent(event))
+    return event
+  }
+  act(() => field.dispatchEvent(new Event('dragstart', { bubbles: true })))
+  expect(drop('x\u200By').defaultPrevented).toBe(false)
+  expect(field.value).toBe('user')
+  expect(drop('x\u200By').defaultPrevented).toBe(true)
+  expect(field.value).toBe('usxyer')
+  expect(view.container.querySelector('[role="status"]')?.textContent).toContain(
+    '1 hidden character'
+  )
+  await click(button(view.container, t('common.cancel')))
+  await click(button(view.container, t('queue.edit')))
+  expect(view.container.querySelector('[role="status"]')).toBeNull()
 })

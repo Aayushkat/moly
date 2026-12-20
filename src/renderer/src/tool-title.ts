@@ -40,6 +40,7 @@ const targets = {
   list_skills: [],
   skill_status: ['name'],
   request_skill: ['name'],
+  request_secret: ['names'],
   start_work: ['title'],
   work_built: ['item'],
   report_check: ['item'],

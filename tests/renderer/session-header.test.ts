@@ -41,6 +41,7 @@ it('keeps pause and compaction while hiding model, branch and commit details', (
     name: 'Repo',
     slug: 'repo',
     repoPath: '/repo',
+    secrets: [],
     overrides: {}
   }
   state.projects.push(project)

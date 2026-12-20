@@ -5,7 +5,7 @@ import { byId } from '../../shared/by-id'
 import type { AutoRetryCause, StopKind } from '../../shared/orchestrator/state'
 import { hasFreeAccount } from '../../shared/start-accounts'
 import { stopKindOf } from '../limits/live-event'
-import { textOf } from '../../shared/content'
+import { lastReplyText } from '../../shared/content'
 import { messageOf } from '../../shared/errors'
 import { FABLE_RUN, sameRun, type Run } from '../../shared/orchestrator/builders'
 import { forgottenAside, isAuthorAside } from '../../shared/orchestrator/put-aside'
@@ -47,13 +47,16 @@ import {
 import {
   acceptOrder,
   awaitsNoChangeDecision,
+  mergeable,
   noUndoRecord,
+  retestsForMerge,
   unblockedReady,
   unchangedMode,
   type UnchangedMode,
   undoStep
 } from '../../shared/orchestrator/merging'
-import { mergeQueue, mergeRetesting, retestsForMerge } from '../../shared/orchestrator/merge-queue'
+import { mergeInFlight, mergeQueue } from '../../shared/orchestrator/merge-queue'
+import { MergeBatchRuns } from './merge-batch-run'
 import { onPull, pullNext, waitsOnPull, type PullNext } from '../../shared/orchestrator/pulls'
 import { landingOf, READY_BRANCH, taskLanding } from '../../shared/orchestrator/landing'
 import {
@@ -152,7 +155,6 @@ import { duplicateOf, goalTitle } from '../../shared/orchestrator/goal-identity'
 import type {
   AgentKind,
   AppState,
-  ChatItem,
   CreateSessionOptions,
   FreshChecks,
   Session,
@@ -249,7 +251,7 @@ import {
   discardWorktreeAndBranch,
   type FolderMerge,
   removeWorktree,
-  removeWorktreeAndBranch,
+  removeTask,
   takeOut,
   isAncestor,
   readResolution,
@@ -327,7 +329,7 @@ interface MergeTarget {
 // A test turn's hold on the core budget. take waits for room unless the turn already holds it, and
 // rejects with the signal's reason when the signal aborts the wait; release may be called at any
 // time and again, and a take after it waits for room anew.
-interface TestRoom {
+export interface TestRoom {
   take(signal: AbortSignal): Promise<void>
   release(): void
 }
@@ -456,6 +458,7 @@ export class OrchestratorWork {
   private readonly roomWaits = new Map<string, () => void>()
 
   private readonly sentPulls: SentPulls
+  private readonly batches: MergeBatchRuns
   private readonly stalls: StallWatch
   private readonly liveTests: TestProgressBoard
 
@@ -494,6 +497,21 @@ export class OrchestratorWork {
         )
         return { agent, options: { ...d.startOptions(projectId, agent), model, effort } }
       }
+    })
+    this.batches = new MergeBatchRuns({
+      ...d,
+      fetchReadyStart: (repoPath, main, env) => this.fetchReadyStart(repoPath, main, env),
+      testRoom: (projectId, key) => this.testRoom(projectId, key),
+      testRun: (key, command, cwd, room) => this.testRun(key, command, cwd, room),
+      runPlan: (projectId, key, plan, cwd, room, holds) =>
+        this.runPlan(projectId, key, plan, null, cwd, room, holds),
+      stopTests: (key) => this.testRuns.get(key)?.abort(),
+      testPlanIn: (projectId, cwd, changedFiles) => this.testPlanIn(projectId, cwd, changedFiles),
+      merged: (projectId, taskId, record, builderId) =>
+        this.merged(projectId, taskId, record, builderId),
+      inTurn: (work) => this.inTurn(work),
+      tell: (projectId, line) => this.tell(projectId, line),
+      ended: (projectId) => void this.checkSources([projectId])
     })
   }
 
@@ -1488,6 +1506,7 @@ export class OrchestratorWork {
         return null
       }
       if (await this.settleUnchanged(projectId, id, this.unchangedMode(projectId, task))) continue
+      this.batches.stop(id)
       const merged = await this.merge(projectId, id, 'author', setAsideFor === id)
       if (merged.kind === 'in-the-way')
         return { taskId: id, title: task.title, files: merged.differing }
@@ -1891,7 +1910,8 @@ export class OrchestratorWork {
       ...this.advancing.values(),
       ...this.testing.values(),
       ...this.moves,
-      ...[...this.mainRuns.values()].map(({ done }) => done)
+      ...[...this.mainRuns.values()].map(({ done }) => done),
+      this.batches.dispose()
     ])
     await this.serial
   }
@@ -3432,6 +3452,7 @@ export class OrchestratorWork {
 
   private async stopAll(task: OrchestratorTask): Promise<void> {
     this.testRuns.get(task.id)?.abort()
+    this.batches.stop(task.id)
     await this.stopWork(task)
   }
 
@@ -3471,6 +3492,7 @@ export class OrchestratorWork {
     const { repoPath } = byId(this.d.state().projects, projectId, 'project')
     const env = await this.d.gitEnv(projectId)
     this.testRuns.get(task.id)?.abort()
+    this.batches.stop(task.id)
     let lock: TaskLock | undefined
     try {
       await this.stopWork(task)
@@ -3583,36 +3605,24 @@ export class OrchestratorWork {
       if (stop) this.d.orchestrators.dispatch(projectId, stop)
     }
     try {
-      const [packageJson, goMod] = await Promise.all([
-        readInWorktree(molyTask.worktreePath, 'package.json'),
-        readInWorktree(molyTask.worktreePath, 'go.mod')
-      ])
-      if (!holds()) return
       const changedFiles = parseDiff(await this.taskDiff(projectId, taskId, molyTask)).map(
         ({ path }) => path
       )
-      const orchestrator = this.d.orchestrators.get(projectId)
-      const { testsPerTask, taskTestCommand } = orchestrator.settings
-      const plan = taskTestPlan({
-        packageJson: packageJson?.toString('utf8') ?? null,
-        changedFiles,
-        goPackages: goMod ? await this.goPackages(projectId, molyTask) : null,
-        testsPerTask,
-        workers: this.d.heavyWork.share('testRound'),
-        customCommand: taskTestCommand
-      })
+      if (!holds()) return
+      const { plan, packageJson, goMod } = await this.testPlanIn(
+        projectId,
+        molyTask.worktreePath,
+        changedFiles
+      )
       const rerun = testRerun(
-        byId(orchestrator.goals, first.goalId, 'goal').source,
-        packageJson?.toString('utf8') ?? ''
+        byId(this.d.orchestrators.get(projectId).goals, first.goalId, 'goal').source,
+        packageJson ?? ''
       )
       if (!holds()) return
       if (!plan.typecheck && plan.tests.kind === 'none' && !rerun) {
         // The batch run catches what a task's own tests cannot name; only a project with no tests
         // at all is ready untested.
-        await ready(
-          !hasScript(packageJson?.toString('utf8') ?? null, 'test') && !goMod,
-          changedFiles
-        )
+        await ready(!hasScript(packageJson, 'test') && !goMod, changedFiles)
         return
       }
       toTests()
@@ -3756,13 +3766,32 @@ export class OrchestratorWork {
     }
   }
 
+  // The typecheck and tests that check changedFiles in cwd, with the project files that chose them.
+  private async testPlanIn(
+    projectId: string,
+    cwd: string,
+    changedFiles: string[]
+  ): Promise<{ plan: TaskTestPlan; packageJson: string | null; goMod: boolean }> {
+    const [packageFile, goMod] = await Promise.all([
+      readInWorktree(cwd, 'package.json'),
+      readInWorktree(cwd, 'go.mod')
+    ])
+    const packageJson = packageFile?.toString('utf8') ?? null
+    const { testsPerTask, taskTestCommand } = this.d.orchestrators.get(projectId).settings
+    const plan = taskTestPlan({
+      packageJson,
+      changedFiles,
+      goPackages: goMod ? await this.goPackages(projectId, cwd) : null,
+      testsPerTask,
+      workers: this.d.heavyWork.share('testRound'),
+      customCommand: taskTestCommand
+    })
+    return { plan, packageJson, goMod: goMod !== null }
+  }
+
   // The folders holding the project's Go files, '' for the module root.
-  private async goPackages(projectId: string, molyTask: Task): Promise<Set<string>> {
-    const files = await git(
-      molyTask.worktreePath,
-      ['ls-files', '-z', '--', '*.go'],
-      await this.d.gitEnv(projectId)
-    )
+  private async goPackages(projectId: string, cwd: string): Promise<Set<string>> {
+    const files = await git(cwd, ['ls-files', '-z', '--', '*.go'], await this.d.gitEnv(projectId))
     return new Set(
       files
         .split('\0')
@@ -4019,28 +4048,59 @@ export class OrchestratorWork {
       }
     }
     await this.acceptWaiting(projectId)
-    // One at a time from the head of the queue, read again after each merge, which may make room
-    // for a task that depends on it; a task that cannot merge now gives the head to the next.
+    // From the head of the queue, read again after each merge, which may make room for a task that
+    // depends on it; a task that cannot merge now gives the head to the next. Several ready tasks
+    // are tested and land together; a batch split down to one task merges as a single task does.
     const tried = new Set(waiting)
     for (;;) {
-      if (mergeRetesting(this.d.orchestrators.get(projectId))) break
-      const task = mergeQueue(this.d.orchestrators.get(projectId)).find(({ id }) => !tried.has(id))
-      if (!task) break
-      tried.add(task.id)
+      const state = this.d.orchestrators.get(projectId)
+      const batch = state.mergeBatch
+      if (batch && batch.taskIds.length > 1) {
+        this.batches.resume(projectId)
+        break
+      }
+      const half = batch ? findTask(state, batch.taskIds[0]) : null
+      if (half ? !mergeable(half) : mergeInFlight(state)) break
+      const queue = half ? [half] : mergeQueue(state).filter(({ id }) => !tried.has(id))
+      const task = queue.at(0)
+      if (!task || tried.has(task.id)) break
       if (effectiveMergePolicy(this.d.state(), task.molyTaskId ?? '') === 'manual') {
+        tried.add(task.id)
         wait(task.title, t('orchestrator.manualPolicy'))
+        if (half)
+          this.d.orchestrators.dispatch(projectId, { type: 'merge-batch-dropped', at: stamp() })
         continue
       }
       try {
+        const together = half ? [] : await this.batches.next(projectId, queue)
+        if (together.length > 1) {
+          for (const [id, reason] of await this.batches.begin(projectId, together)) {
+            tried.add(id)
+            wait(findTask(state, id).title, reason)
+          }
+          continue
+        }
+        tried.add(task.id)
         const merged = await this.merge(projectId, task.id, 'autopilot')
         if (merged.kind === 'in-the-way')
           wait(
             task.title,
             t('orchestrator.inTheWay.autopilot', { paths: pathList(merged.differing) })
           )
+        const after = findTask(this.d.orchestrators.get(projectId), task.id)
+        if (half && after.merge)
+          this.d.orchestrators.dispatch(projectId, {
+            type: 'merge-batch-landed',
+            base: after.merge.commit,
+            at: stamp()
+          })
       } catch (error) {
+        tried.add(task.id)
         failed(task, error)
       }
+      // A half that could not merge and still waits gives up the batch, so the queue moves on.
+      if (half && mergeable(findTask(this.d.orchestrators.get(projectId), half.id)))
+        this.d.orchestrators.dispatch(projectId, { type: 'merge-batch-dropped', at: stamp() })
     }
     this.sayOnce(this.mergeWaitsSaid, projectId, waits)
   }
@@ -4170,12 +4230,7 @@ export class OrchestratorWork {
 
   private lastSaid(sessionId: string | undefined): string {
     if (!sessionId) return ''
-    const said = this.d.sessions
-      .transcriptSnapshot(sessionId)
-      .findLast(
-        (item): item is Extract<ChatItem, { kind: 'agent' | 'thought' }> => item.kind === 'agent'
-      )
-    return said ? textOf(said.content) : ''
+    return lastReplyText(this.d.sessions.transcriptSnapshot(sessionId))
   }
 
   // The author's Close as done on a task found with nothing to merge. A commit that landed since
@@ -4713,21 +4768,6 @@ async function removeUnchangedWorktree(
       t('orchestrator.noChangeNotRemoved', { title: o.title, reason: messageOf(error) }),
       { cause: error }
     )
-  }
-}
-
-// A finished task loses its worktree, branch and sessions; a failure is said in failed's words.
-async function removeTask(
-  lock: Pick<TaskLock, 'stopAdapters' | 'forget'>,
-  o: { repoPath: string; molyTask: Task; tip: string; env: NodeJS.ProcessEnv },
-  failed: (message: string) => string
-): Promise<void> {
-  try {
-    await lock.stopAdapters()
-    await removeWorktreeAndBranch(o.repoPath, o.molyTask, o.tip, o.env)
-    await lock.forget()
-  } catch (error) {
-    throw new Error(failed(messageOf(error)), { cause: error })
   }
 }
 

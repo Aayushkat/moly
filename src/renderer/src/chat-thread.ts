@@ -1,6 +1,7 @@
 import type { ContentBlock } from '@agentclientprotocol/sdk'
 import type { ThreadMessageLike } from '@assistant-ui/react'
 import type {
+  AnswerImages,
   ChatItem,
   TurnOrigin,
   CompactProcess,
@@ -83,12 +84,16 @@ export interface MessageMetadata {
   lineOutcome?: 'merged' | 'stuck'
   lineSessionId?: string
   durationMs?: number
+  // The reply's turn, and whether the agent gave it the id a fork names.
+  turnId?: string
+  forkable?: boolean
   context?: boolean
   senders?: { label: string; id: string }[]
   origin?: TurnOrigin
   process?: CompactProcess
   compactOutcome?: CompactOutcome
   askedAbout?: string
+  answerImages?: AnswerImages
   reason?: ContinueReason
   noticeText?: string
   stoppedTasks?: string[]
@@ -303,6 +308,7 @@ export function threadConverter(): (
             : []
       const messages = sessionMessages(parts)
       const reply = group.items.findLast((item) => item.kind === 'agent')
+      const turn = group.items.find((item) => item.kind !== 'notice')?.turnId
       const startedAt = group.items
         .flatMap((item) =>
           item.kind === 'tool'
@@ -316,6 +322,9 @@ export function threadConverter(): (
         ...(reply?.kind === 'agent' && reply.createdAt
           ? { createdAt: reply.createdAt, durationMs: reply.durationMs }
           : {}),
+        ...(group.role === 'assistant' && turn
+          ? { turnId: turn, forkable: reply?.kind === 'agent' && reply.messageId !== undefined }
+          : {}),
         startedAt,
         senders: messages.length > 0 ? messages.map(({ sender }) => sender) : undefined,
         context: request?.context,
@@ -324,6 +333,7 @@ export function threadConverter(): (
         compactOutcome: request?.compactOutcome,
         askedAbout: request?.kind === 'user' ? askedAbout(textOf(request.content)) : undefined,
         reason: request?.kind === 'user' ? continueReason(request) : undefined,
+        answerImages: request?.kind === 'user' ? request.answerImages : undefined,
         noticeText: head?.kind === 'notice' ? head.text : undefined,
         stoppedTasks: head?.kind === 'notice' ? head.tasks : undefined,
         signInAccountId: head?.kind === 'notice' ? head.signInAccountId : undefined,
@@ -355,8 +365,10 @@ export function threadConverter(): (
         custom.process ||
         custom.senders ||
         custom.createdAt ||
+        custom.turnId ||
         custom.startedAt ||
         custom.askedAbout ||
+        custom.answerImages ||
         custom.reason ||
         custom.stoppedTasks ||
         custom.signInAccountId ||

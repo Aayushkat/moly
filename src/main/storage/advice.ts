@@ -75,7 +75,9 @@ function inUse(input: Pick<AdviceInput, 'state' | 'live'>, taskId: string): bool
         session.removing ||
         session.status === 'running' ||
         session.status === 'queued'
-    ) || input.state.pendingPrompts.some((prompt) => ids.has(prompt.sessionId))
+    ) ||
+    // Any status: a failed prompt still waits for Resend, so its task is not idle.
+    input.state.pendingPrompts.some((prompt) => ids.has(prompt.sessionId))
   )
 }
 

@@ -43,7 +43,7 @@ test('console errors wait for the click', async () => {
       .poll(() =>
         page.evaluate(
           async (taskId) =>
-            (await window.moly.getState()).frontendTurns.some(
+            (await window.moly.getState()).agentTurns.some(
               (turn) => turn.taskId === taskId && turn.endedAt === null
             ),
           fixture.taskId

@@ -233,6 +233,7 @@ it('a Codex adapter shell receives the hooks and gh shim', async () => {
     repoPath: repo,
     name: 'repo',
     slug: 'repo',
+    secrets: [],
     overrides: {}
   })
   state.tasks.push(taskOf('t1', { worktreePath: repo }))
@@ -253,7 +254,9 @@ it('a Codex adapter shell receives the hooks and gh shim', async () => {
     molylab: null,
     preview: null,
     secrets: {},
-    configuredMcp: { file: '', names: [] },
+    projectSecrets: {},
+    accountConfig: { file: '', names: [] },
+    claudePrecompute: false,
     historyShared: null,
     strict: null,
     platform: hostPlatform,
@@ -269,6 +272,7 @@ it('a Codex adapter shell receives the hooks and gh shim', async () => {
         kind: 'codex',
         cwd: repo,
         pathValue: launch.env.PATH ?? '',
+        nodeRunner: process.execPath,
         baseEnv: launch.env,
         onPermission: async () => {
           throw new Error('Unexpected permission')

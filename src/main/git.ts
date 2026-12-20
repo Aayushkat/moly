@@ -109,22 +109,29 @@ export function gitFailureReason(error: unknown): string {
   return stderr ? gitErrorReason(stderr) : messageOf(error)
 }
 
-export async function git(cwd: string, args: string[], env: NodeJS.ProcessEnv): Promise<string> {
-  return (await gitBytes(cwd, args, env)).toString()
+export async function git(
+  cwd: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  signal?: AbortSignal
+): Promise<string> {
+  return (await gitBytes(cwd, args, env, undefined, signal)).toString()
 }
 
 export async function gitBytes(
   cwd: string,
   args: string[],
   env: NodeJS.ProcessEnv,
-  input?: string | Buffer
+  input?: string | Buffer,
+  signal?: AbortSignal
 ): Promise<Buffer> {
   assertTaskFolder(cwd)
   const run = runFileBytes('git', args, {
     cwd,
     env,
     maxBuffer: MAX_OUTPUT_BYTES,
-    timeout: GIT_TIMEOUT_MS
+    timeout: GIT_TIMEOUT_MS,
+    signal
   })
   let stdinError: Error | undefined
   if (input !== undefined && run.child.stdin) {

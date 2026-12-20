@@ -728,13 +728,14 @@ describe('merging into main', () => {
   it('merges nothing else while the head of the queue tests again after taking main in', async () => {
     const gate = gatedTests()
     await testedReady()
-    await dependentReady([])
-    const b = (): OrchestratorTask => byId(orchestrators.get('p').tasks, 'b', 'orchestratorTask')
     await moveMain()
     gate.close()
     mergeOnItsOwn()
     await work.checkSources(['p'])
     expect(task().check?.mergeRetest).toEqual({ target: 'main' })
+    await dependentReady([])
+    const b = (): OrchestratorTask => byId(orchestrators.get('p').tasks, 'b', 'orchestratorTask')
+    await work.checkSources(['p'])
     expect(b().step).toBe('ready')
 
     gate.open()
@@ -904,10 +905,13 @@ describe('merging into main', () => {
 
     await work.accept('p', 'b')
     expect(task().merge?.target).toBe('main')
-    expect(byId(orchestrators.get('p').tasks, 'b', 'orchestratorTask')).toMatchObject({
-      step: 'merged',
-      noChange: true
-    })
+    // Merging a sends b to test again in the background; it closes as done once that passes.
+    await vi.waitFor(() =>
+      expect(byId(orchestrators.get('p').tasks, 'b', 'orchestratorTask')).toMatchObject({
+        step: 'merged',
+        noChange: true
+      })
+    )
     expect(existsSync(molyTask.worktreePath)).toBe(false)
   })
 

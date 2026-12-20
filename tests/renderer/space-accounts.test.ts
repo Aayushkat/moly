@@ -411,6 +411,7 @@ it('keeps Linear and Higgsfield out of a project identity', () => {
     name: 'P',
     slug: 'p',
     repoPath: '/p',
+    secrets: [],
     overrides: {}
   }
   const { container } = render(

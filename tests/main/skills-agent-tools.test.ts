@@ -72,6 +72,7 @@ beforeEach(async () => {
       name: 'Project',
       slug: 'project',
       repoPath: join(root, 'repo'),
+      secrets: [],
       overrides: {}
     }
   ]

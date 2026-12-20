@@ -20,6 +20,7 @@ function oldState(spaces: OldSpace[], projectSpaces: string[]): AppState {
     name: `p${index}`,
     slug: `p${index}`,
     repoPath: `/repos/p${index}`,
+    secrets: [],
     overrides: {}
   }))
   return state

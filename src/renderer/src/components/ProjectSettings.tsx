@@ -8,6 +8,7 @@ import { hasOrchestrator, projectLocalMerge } from '../../../shared/local-merge'
 import type { AppState, Project, Space } from '../../../shared/types'
 import { IdentityEditor } from './IdentityEditor'
 import { McpAssignments } from './McpAssignments'
+import { ProjectSecrets } from './ProjectSecrets'
 
 export function ProjectSettings({
   state,
@@ -22,6 +23,7 @@ export function ProjectSettings({
     <>
       <IdentityEditor state={state} project={project} space={space} />
       <McpAssignments state={state} space={space} project={project} />
+      <ProjectSecrets key={project.id} project={project} />
       <MergeSection state={state} project={project} />
     </>
   )

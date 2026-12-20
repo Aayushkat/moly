@@ -15,6 +15,7 @@ import {
   agentReserves,
   limitsHint,
   limitsRow,
+  modelRows,
   windowCell,
   frozenTag,
   showsWeekSpend,
@@ -34,7 +35,7 @@ import {
   pauseText
 } from '../../src/renderer/src/limits'
 import { apply, useMoly } from '../../src/renderer/src/store'
-import type { AgentKind, LimitSnapshot, LimitWindow } from '../../src/shared/types'
+import type { AgentKind, LimitHit, LimitSnapshot, LimitWindow } from '../../src/shared/types'
 
 vi.mock('../../src/renderer/src/store', async (original) => {
   const actual = await original<typeof import('../../src/renderer/src/store')>()
@@ -76,18 +77,25 @@ it('receives limit snapshots independently of persisted state', () => {
 it('renders the persisted hit with auto-continue on and no alternate account', () => {
   const state = defaultState()
   useMoly.setState({ state, limits: [] })
-  const session = sessionOf('s', {
-    pausedUntil: '2026-11-08T14:05:00Z',
-    limitHit: {
-      limitId: 'default:claude',
-      window: 'fiveHour',
-      resetsAt: '2026-11-08T14:05:00Z',
-      estimated: false,
-      error: 'limit details'
-    }
-  })
+  const limitHit: LimitHit = {
+    limitId: 'default:claude',
+    at: '2030-01-01T00:00:00.000Z',
+    window: 'fiveHour',
+    resetsAt: '2026-11-08T14:05:00Z',
+    estimated: false,
+    error: 'limit details'
+  }
+  const session = sessionOf('s', { pausedUntil: '2026-11-08T14:05:00Z', limitHit })
   const html = renderToStaticMarkup(createElement(LimitCard, { session, space: state.spaces[0] }))
   expect(html).toContain('Claude hit its 5-hour limit. It resets at')
+  expect(
+    renderToStaticMarkup(
+      createElement(LimitCard, {
+        session: { ...session, limitHit: { ...limitHit, window: null, family: 'opus' } },
+        space: state.spaces[0]
+      })
+    )
+  ).toContain('Claude hit its Opus weekly limit.')
   expect(html).toContain(`${resetTime('2026-11-08T14:05:00Z')}</span>.</span>`)
   expect(
     renderToStaticMarkup(createElement(PausedStatus, { until: '2026-11-08T14:05:00Z' }))
@@ -116,6 +124,7 @@ it('lists a Grok row only with an account, reads Usage unavailable and offers no
     name: 'Repo',
     slug: 'repo',
     repoPath: '/repo',
+    secrets: [],
     overrides: {}
   })
   expect(boardAccounts(state, []).map(({ id }) => id)).not.toContain('g')
@@ -131,6 +140,7 @@ it('lists a Grok row only with an account, reads Usage unavailable and offers no
     pausedUntil: '2026-11-08T14:05:00Z',
     limitHit: {
       limitId: 'g',
+      at: '2030-01-01T00:00:00.000Z',
       window: null,
       resetsAt: '2026-11-08T14:05:00Z',
       estimated: true,
@@ -152,6 +162,7 @@ it('ranks board accounts by usage and retains accounts whose usage is unavailabl
     name: 'Repo',
     slug: 'repo',
     repoPath: '/repo',
+    secrets: [],
     overrides: {}
   })
   state.spaces[0].identity.claudeAccountIds = ['a', 'b']
@@ -200,6 +211,7 @@ it('offers only project-resolved alternate accounts in the switch control', () =
     name: 'Repo',
     slug: 'repo',
     repoPath: '/repo',
+    secrets: [],
     overrides: { claudeAccountIds: ['a', 'c'] }
   })
   state.tasks.push(taskOf('task', { projectId: 'p' }))
@@ -208,6 +220,7 @@ it('offers only project-resolved alternate accounts in the switch control', () =
     accountId: 'a',
     limitHit: {
       limitId: 'a',
+      at: '2030-01-01T00:00:00.000Z',
       window: 'weekly',
       resetsAt: '2026-11-12T14:00:00Z',
       estimated: false,
@@ -229,7 +242,14 @@ it('shows the reset day in the card and paused header only when it is not today'
     for (const until of ['2026-11-08T14:00:00Z', '2026-11-12T14:00:00Z']) {
       const expected = until.includes('11-08') ? clockTime(until) : dayClockTime(until)
       const session = sessionOf('s', {
-        limitHit: { limitId: 'a', window: 'weekly', resetsAt: until, estimated: false, error: '' }
+        limitHit: {
+          limitId: 'a',
+          at: '2030-01-01T00:00:00.000Z',
+          window: 'weekly',
+          resetsAt: until,
+          estimated: false,
+          error: ''
+        }
       })
       expect(
         renderToStaticMarkup(createElement(LimitCard, { session, space: state.spaces[0] }))
@@ -257,6 +277,7 @@ it('board limits resolve each project override and deduplicate shared accounts',
     name: id,
     slug: id,
     repoPath: '/' + id,
+    secrets: [],
     overrides: { claudeAccountIds: ['project'] }
   }))
   expect(
@@ -295,6 +316,7 @@ it.each(['claude', 'codex'] as const)('finds the owner of %s switch targets', (a
     name: 'Repo',
     slug: 'repo',
     repoPath: '/repo',
+    secrets: [],
     overrides: { claudeAccountIds: [], codexAccountIds: [] } as {
       claudeAccountIds: string[]
       codexAccountIds: string[]
@@ -711,6 +733,28 @@ it('gives a cell no reset line when the reset time is unknown or already past, a
     tone: 'full',
     reset: t('limits.reached')
   })
+})
+
+it('lists the live weekly window of each model in family order, with its tone and reset', () => {
+  const base = cellAccount(null, { usedPct: 62, resetsAt: localAt(19, 9) })
+  const account = {
+    ...base,
+    snapshot: base.snapshot && {
+      ...base.snapshot,
+      weeklyModels: [
+        { family: 'sonnet' as const, usedPct: 41.4, resetsAt: localAt(23, 9) },
+        { family: 'opus' as const, usedPct: 100, resetsAt: localAt(17, 11) },
+        { family: 'fable' as const, usedPct: 86, resetsAt: localAt(23, 9) },
+        { family: 'haiku' as const, usedPct: 100, resetsAt: localAt(16, 11) }
+      ]
+    }
+  }
+  expect(modelRows(account, MONDAY_NOON)).toEqual([
+    { family: 'fable', percent: 86, tone: 'near', reset: 'Mon 09:00' },
+    { family: 'opus', percent: 100, tone: 'full', reset: '⏸ back Tue 11:00' },
+    { family: 'sonnet', percent: 41, tone: 'room', reset: 'Mon 09:00' }
+  ])
+  expect(modelRows({ ...account, snapshot: undefined }, MONDAY_NOON)).toEqual([])
 })
 
 it('shows a Grok account its week spend until one of its limits is reached', () => {

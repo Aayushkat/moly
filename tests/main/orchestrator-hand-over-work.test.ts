@@ -33,6 +33,7 @@ beforeEach(async () => {
     name: 'Repo',
     slug: 'repo',
     repoPath: join(root, 'repo'),
+    secrets: [],
     overrides: {}
   })
   state.tasks.push(taskOf('w', { projectId: 'p', title: 'Dashboard', worktreePath: root }))

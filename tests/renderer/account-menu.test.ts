@@ -67,6 +67,7 @@ function setup(patch: Partial<Session> = {}): {
     name: 'Repo',
     slug: 'repo',
     repoPath: '/repo',
+    secrets: [],
     overrides: {}
   }
   const session = sessionOf('s', { accountId: 'a', context: { used: 40, size: 100 }, ...patch })

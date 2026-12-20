@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { sessionOf } from '../fixtures/session'
 import {
   attemptsAfterStability,
+  failedTurnAction,
   holdsForSignIn,
   RECOVERY_STABLE_MS,
   mayContinue,
@@ -18,6 +19,14 @@ it('holds only an ordinary Claude prompt that failed on sign-in', () => {
   expect(holdsForSignIn('claude', 'connection', ['user'])).toBe(false)
   expect(holdsForSignIn('claude', 'auth', ['compact'])).toBe(false)
   expect(holdsForSignIn('claude', 'auth', ['handoff'])).toBe(false)
+})
+
+it('offers Resend for a prompt never received, Continue after receipt, nothing for a summary or handover turn', () => {
+  expect(failedTurnAction({ received: false, origins: ['user'] })).toBe('resend')
+  expect(failedTurnAction({ received: true, origins: ['user', 'message'] })).toBe('continue')
+  expect(failedTurnAction({ received: false, origins: ['compact'] })).toBeNull()
+  expect(failedTurnAction({ received: true, origins: ['handoff'] })).toBeNull()
+  expect(failedTurnAction({ received: false, origins: ['handover'] })).toBeNull()
 })
 
 it('allows three attempts with growing pauses for errors other than connection', () => {

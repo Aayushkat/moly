@@ -54,6 +54,7 @@ beforeEach(async () => {
       name: 'Repo',
       slug: 'repo',
       repoPath: repo,
+      secrets: [],
       overrides: {}
     })
     s.githubAccounts.push({
@@ -85,6 +86,7 @@ beforeEach(async () => {
   ControlledAgent.reset()
   vi.stubEnv('MOLY_CLAUDE_BASE', join(root, 'claude'))
   sessions = new SessionManager({
+    nodeRunner: process.execPath,
     agentLogs: { target: async () => null, remove: async () => {} },
     store,
     images: new PromptImageStash(join(root, 'images')),

@@ -133,6 +133,14 @@ export function freesDependents(task: OrchestratorTask): boolean {
   return task.step === 'merged' || task.noChangeFound !== undefined
 }
 
+// The tasks a task depends on that have not freed it to go on.
+export function unfinishedDependencies(
+  state: OrchestratorState,
+  task: OrchestratorTask
+): OrchestratorTask[] {
+  return state.tasks.filter((one) => task.dependsOn.includes(one.id) && !freesDependents(one))
+}
+
 export function doneForDependents(state: OrchestratorState): Set<string> {
   return new Set(state.tasks.filter(freesDependents).map(({ id }) => id))
 }

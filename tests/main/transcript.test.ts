@@ -1,22 +1,44 @@
+import { randomUUID } from 'node:crypto'
 import { afterEach, expect, it, vi } from 'vitest'
 import { promptHash, TOOL_INPUT_STRING_LIMIT, Transcript } from '../../src/main/agents/transcript'
 import { plural, t, tEnglish } from '../../src/renderer/src/strings/t'
+import { textOf } from '../../src/shared/content'
 import { firstOutputLine, TOOL_OUTPUT_LIMIT } from '../../src/shared/tool-output'
 import type { ChatEvent, ChatItem } from '../../src/shared/types'
 
 afterEach(() => vi.useRealTimers())
 
+it('reads the images note of an answer as waiting until its queued entry goes out, and drops it when the entry leaves unsent', () => {
+  const transcript = new Transcript(() => {})
+  const noteOf = (id: string): unknown => {
+    const item = transcript.view().find((entry) => entry.id === id)
+    return item?.kind === 'user' ? item.answerImages : undefined
+  }
+  const first = transcript.injectUser([{ type: 'text', text: 'Yes' }])
+  const second = transcript.injectUser([{ type: 'text', text: 'No' }])
+  const third = transcript.injectUser([{ type: 'text', text: 'Maybe' }])
+  transcript.noteAnswerImages(first, 2, 'queued-1')
+  transcript.noteAnswerImages(second, 1, 'queued-2')
+  transcript.noteAnswerImages(third, 1, 'queued-3')
+  expect(noteOf(first)).toEqual({ count: 2, queuedEntryId: 'queued-1' })
+  transcript.answerImagesSent('queued-1')
+  transcript.dropWaitingAnswerImages(new Set(['queued-3']))
+  expect(noteOf(first)).toEqual({ count: 2 })
+  expect(noteOf(second)).toBeUndefined()
+  expect(noteOf(third)).toEqual({ count: 1, queuedEntryId: 'queued-3' })
+})
+
 it('collects only the current turn agent text in order with a blank line between messages', () => {
   const transcript = new Transcript(() => {})
   expect(transcript.turnText()).toBe('')
-  transcript.openTurn([{ type: 'text', text: 'Earlier prompt' }])
+  transcript.openTurn(randomUUID(), [{ type: 'text', text: 'Earlier prompt' }])
   transcript.apply({
     sessionUpdate: 'agent_message_chunk',
     content: { type: 'text', text: 'Earlier reply' }
   })
   transcript.closeTurn('end_turn')
   expect(transcript.turnText()).toBe('')
-  transcript.openTurn([{ type: 'text', text: 'Write the handover' }])
+  transcript.openTurn(randomUUID(), [{ type: 'text', text: 'Write the handover' }])
   for (const text of ['Handover: ', 'preserve context.']) {
     transcript.apply({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } })
   }
@@ -38,6 +60,90 @@ it('collects only the current turn agent text in order with a blank line between
   })
   expect(transcript.turnText()).toBe('Handover: preserve context.\n\nStatus: complete.')
   expect(transcript.finalMessage()).toBe('Status: complete.')
+})
+
+it('starts a new item when the agent names another message and keeps the id on agent and thought items', () => {
+  const transcript = new Transcript(() => {})
+  transcript.openTurn(randomUUID(), [{ type: 'text', text: 'Go' }])
+  const chunk = (
+    sessionUpdate: 'agent_message_chunk' | 'agent_thought_chunk',
+    text: string,
+    messageId?: string
+  ): void => transcript.apply({ sessionUpdate, content: { type: 'text', text }, messageId })
+  chunk('agent_thought_chunk', 'think ', 'm0')
+  chunk('agent_thought_chunk', 'more', 'm0')
+  chunk('agent_message_chunk', 'Hel', 'm1')
+  chunk('agent_message_chunk', 'lo', 'm1')
+  chunk('agent_message_chunk', ' world')
+  chunk('agent_message_chunk', 'Notice', 'm2')
+  chunk('agent_message_chunk', 'Back', 'm1')
+  const [, thought, ...replies] = transcript.snapshot()
+  expect(thought).toMatchObject({ kind: 'thought', messageId: 'm0' })
+  expect(replies.map((item) => [item.kind, item.kind === 'agent' && item.messageId])).toEqual([
+    ['agent', 'm1'],
+    ['agent', 'm2'],
+    ['agent', 'm1']
+  ])
+  expect(replies.map((item) => (item.kind === 'agent' ? textOf(item.content) : ''))).toEqual([
+    'Hello world',
+    'Notice',
+    'Back'
+  ])
+  expect(new Set(replies.map((item) => item.turnId)).size).toBe(1)
+})
+
+it('starts a new item when an id follows an item that has none, and still reads adjacent messages as one final reply', () => {
+  const transcript = new Transcript(() => {})
+  transcript.openTurn(randomUUID(), [{ type: 'text', text: 'Go' }])
+  const say = (text: string, messageId?: string): void =>
+    transcript.apply({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text },
+      messageId
+    })
+  say('Working. ')
+  say('Done.', 'final')
+  const replies = transcript.snapshot().flatMap((item) => (item.kind === 'agent' ? [item] : []))
+  expect(replies.map((item) => [textOf(item.content), item.messageId])).toEqual([
+    ['Working. ', undefined],
+    ['Done.', 'final']
+  ])
+  expect(transcript.finalMessage()).toBe('Working. Done.')
+  expect(transcript.turnText()).toBe('Working. Done.')
+})
+
+it('reads only the messages after a tool call as the final reply', () => {
+  const transcript = new Transcript(() => {})
+  transcript.openTurn(randomUUID(), [{ type: 'text', text: 'Go' }])
+  const say = (text: string, messageId: string): void =>
+    transcript.apply({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text },
+      messageId
+    })
+  say('Before.', 'a')
+  transcript.apply({
+    sessionUpdate: 'tool_call',
+    toolCallId: 't',
+    title: 'Run',
+    status: 'completed'
+  })
+  say('One. ', 'b')
+  say('Two.', 'c')
+  expect(transcript.finalMessage()).toBe('One. Two.')
+})
+
+it('leaves messageId off replies that arrive without one', () => {
+  const transcript = new Transcript(() => {})
+  transcript.apply({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'a' } })
+  transcript.apply({
+    sessionUpdate: 'agent_message_chunk',
+    content: { type: 'text', text: 'b' },
+    messageId: null
+  })
+  const [reply] = transcript.snapshot()
+  expect(reply).not.toHaveProperty('messageId')
+  expect(reply).toMatchObject({ content: [{ type: 'text', text: 'ab' }] })
 })
 
 it('retains tool identity and renders AIR command output when content is absent', () => {
@@ -70,7 +176,7 @@ it('retains tool identity and renders AIR command output when content is absent'
 it('a failed replay restores the previous transcript without publishing partial history', () => {
   const events: ChatEvent[] = []
   const transcript = new Transcript((event) => events.push(event))
-  transcript.openTurn([{ type: 'text', text: 'original' }])
+  transcript.openTurn(randomUUID(), [{ type: 'text', text: 'original' }])
   const original = transcript.snapshot()
   events.length = 0
   transcript.startReplay()
@@ -397,7 +503,7 @@ it('openTurn and injectUser show the blocks they are given', () => {
     { type: 'image' as const, mimeType: 'image/png', data: 'png' },
     { type: 'text' as const, text: 'look' }
   ]
-  transcript.openTurn(content)
+  transcript.openTurn(randomUUID(), content)
   transcript.injectUser(content)
   expect(transcript.snapshot()).toEqual([
     expect.objectContaining({ content }),
@@ -572,7 +678,7 @@ it.each(['writing', 'fallback', 'native', 'stopped', 'failed', 'written'] as con
 it('keeps Moly items and only appends notices received during replay', () => {
   const transcript = new Transcript(() => {})
   transcript.notice('existing')
-  transcript.openTurn([{ type: 'text', text: 'Moly prompt' }])
+  transcript.openTurn(randomUUID(), [{ type: 'text', text: 'Moly prompt' }])
   transcript.closeTurn('end_turn')
   const saved = transcript.snapshot()
   transcript.startReplay()
@@ -644,7 +750,7 @@ function replayTurn(
 
 it('appends replayed turns the saved chat lacks and keeps its notices', () => {
   const transcript = new Transcript(() => {})
-  transcript.openTurn([{ type: 'text', text: 'first' }])
+  transcript.openTurn(randomUUID(), [{ type: 'text', text: 'first' }])
   transcript.apply({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'one' } })
   transcript.closeTurn('end_turn')
   transcript.notice('Moly only')
@@ -672,7 +778,10 @@ it.each([
   }
 ])('recovers the unfinished reply with $name', ({ blocks, prompt }) => {
   const transcript = new Transcript(() => {})
-  transcript.openTurn(blocks.map((text) => ({ type: 'text', text })))
+  transcript.openTurn(
+    randomUUID(),
+    blocks.map((text) => ({ type: 'text', text }))
+  )
   transcript.startReplay()
   replayTurn(transcript, 'm1', prompt, 'Recovered reply')
   transcript.endReplay()
@@ -685,7 +794,7 @@ it.each([
 it('matches the last saved prompt by occurrence when prompts repeat', () => {
   const transcript = new Transcript(() => {})
   for (const reply of ['a', 'b']) {
-    transcript.openTurn([{ type: 'text', text: 'again' }])
+    transcript.openTurn(randomUUID(), [{ type: 'text', text: 'again' }])
     transcript.apply({
       sessionUpdate: 'agent_message_chunk',
       content: { type: 'text', text: reply }
@@ -705,7 +814,7 @@ it('matches the last saved prompt by occurrence when prompts repeat', () => {
 
 it('completes a turn the saved chat caught unfinished from the replay and keeps its notices', () => {
   const transcript = new Transcript(() => {})
-  transcript.openTurn([{ type: 'text', text: 'HOLD' }])
+  transcript.openTurn(randomUUID(), [{ type: 'text', text: 'HOLD' }])
   transcript.apply({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'par' } })
   transcript.notice('Moly only')
   transcript.startReplay()
@@ -726,7 +835,7 @@ it('completes a turn the saved chat caught unfinished from the replay and keeps 
 
 it('leaves the interrupted last turn open when completing it from the replay', () => {
   const transcript = new Transcript(() => {})
-  transcript.openTurn([{ type: 'text', text: 'HOLD' }])
+  transcript.openTurn(randomUUID(), [{ type: 'text', text: 'HOLD' }])
   transcript.apply({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'par' } })
   transcript.startReplay()
   replayTurn(transcript, 'm1', 'HOLD', 'partial and more')
@@ -740,10 +849,10 @@ it('replaces unanswered continue prompts and their turn endings', () => {
   const events: ChatEvent[] = []
   const transcript = new Transcript((event) => events.push(event))
   for (let i = 0; i < 2; i++) {
-    transcript.openTurn([{ type: 'text', text: 'continue' }], 'continue')
+    transcript.openTurn(randomUUID(), [{ type: 'text', text: 'continue' }], 'continue')
     transcript.closeTurn('error')
   }
-  transcript.openTurn([{ type: 'text', text: 'continue' }], 'continue')
+  transcript.openTurn(randomUUID(), [{ type: 'text', text: 'continue' }], 'continue')
   expect(transcript.snapshot()).toMatchObject([{ kind: 'user', origin: 'continue' }])
   expect(events.filter((event) => event.type === 'chat-replace')).toHaveLength(2)
 })
@@ -752,7 +861,7 @@ it.each(['agent', 'tool', 'notice'] as const)(
   'keeps continue prompts separated by %s output',
   (kind) => {
     const transcript = new Transcript(() => {})
-    transcript.openTurn([{ type: 'text', text: 'continue' }], 'continue')
+    transcript.openTurn(randomUUID(), [{ type: 'text', text: 'continue' }], 'continue')
     if (kind === 'notice') transcript.notice('notice')
     else if (kind === 'tool')
       transcript.apply({ sessionUpdate: 'tool_call', toolCallId: 'tool', title: 'Read' })
@@ -762,7 +871,7 @@ it.each(['agent', 'tool', 'notice'] as const)(
         content: { type: 'text', text: 'Working' }
       })
     transcript.closeTurn('error')
-    transcript.openTurn([{ type: 'text', text: 'continue' }], 'continue')
+    transcript.openTurn(randomUUID(), [{ type: 'text', text: 'continue' }], 'continue')
     expect(transcript.snapshot().filter((item) => item.kind === 'user')).toHaveLength(2)
   }
 )
@@ -783,7 +892,7 @@ function replayWork(transcript: Transcript): void {
 
 it('replaying the same history into a chat that holds it again changes nothing', () => {
   const transcript = new Transcript(() => {})
-  transcript.openTurn([{ type: 'text', text: 'work' }])
+  transcript.openTurn(randomUUID(), [{ type: 'text', text: 'work' }])
   transcript.apply({
     sessionUpdate: 'agent_message_chunk',
     content: { type: 'text', text: 'part' }
@@ -799,9 +908,9 @@ it('replaying the same history into a chat that holds it again changes nothing',
 
 it('replay drops continue prompts the agent recorded and never answered', () => {
   const transcript = new Transcript(() => {})
-  transcript.openTurn([{ type: 'text', text: 'work' }])
+  transcript.openTurn(randomUUID(), [{ type: 'text', text: 'work' }])
   transcript.closeTurn('error')
-  transcript.openTurn([{ type: 'text', text: t('prompts.continue') }], 'continue')
+  transcript.openTurn(randomUUID(), [{ type: 'text', text: t('prompts.continue') }], 'continue')
   transcript.closeTurn('error')
   transcript.startReplay()
   transcript.apply({
@@ -851,7 +960,7 @@ it('timestamps each live reply once and publishes the whole turn duration only o
   vi.setSystemTime(new Date('2026-11-15T10:30:00Z'))
   const events: ChatEvent[] = []
   const transcript = new Transcript((event) => events.push(event))
-  transcript.openTurn([{ type: 'text', text: 'hello' }])
+  transcript.openTurn(randomUUID(), [{ type: 'text', text: 'hello' }])
   vi.advanceTimersByTime(10_000)
   transcript.apply({
     sessionUpdate: 'agent_message_chunk',

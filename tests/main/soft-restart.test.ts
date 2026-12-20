@@ -31,8 +31,24 @@ it('lists turns, background commands and queued prompts across spaces, excluding
   const space = state.spaces[0]
   state.spaces.push({ ...space, id: 'other', name: 'Other space' })
   state.projects = [
-    { id: 'p', spaceId: space.id, name: 'Project', slug: 'p', overrides: {}, repoPath: '/repo' },
-    { id: 'q', spaceId: 'other', name: 'Other', slug: 'q', overrides: {}, repoPath: '/other' }
+    {
+      id: 'p',
+      spaceId: space.id,
+      name: 'Project',
+      slug: 'p',
+      secrets: [],
+      overrides: {},
+      repoPath: '/repo'
+    },
+    {
+      id: 'q',
+      spaceId: 'other',
+      name: 'Other',
+      slug: 'q',
+      secrets: [],
+      overrides: {},
+      repoPath: '/other'
+    }
   ]
   state.tasks = [taskOf('a', { projectId: 'p' }), taskOf('b', { projectId: 'q' })]
   state.sessions = [

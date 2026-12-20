@@ -93,6 +93,7 @@ it('the fake adapter cannot load another account history until it is shared', as
       kind: 'claude',
       cwd: root,
       pathValue: process.env['PATH'] ?? '',
+      nodeRunner: process.execPath,
       baseEnv: {
         PATH: process.env['PATH'],
         CLAUDE_CONFIG_DIR: configDir
@@ -202,6 +203,7 @@ async function sessionFixture(): Promise<{
       name: 'Repo',
       slug: 'repo',
       repoPath: root,
+      secrets: [],
       overrides: {}
     })
     d.tasks.push(taskOf('task', { title: 'Fix bug', worktreePath: root }))
@@ -214,6 +216,7 @@ async function sessionFixture(): Promise<{
       d.aiAccounts.push({ id, label: id, vendor: 'claude', configDir, email: null, createdAt: '' })
   })
   const manager = new SessionManager({
+    nodeRunner: process.execPath,
     agentLogs: { target: async () => null, remove: async () => {} },
     images: new PromptImageStash(join(root, 'prompt-images')),
     isOnline: () => true,
@@ -258,6 +261,7 @@ it("a paused session switches to B in place, loads A's chat through the shared b
       d.sessions[0].pausedUntil = '2099-01-01T00:00:00Z'
       d.sessions[0].limitHit = {
         limitId: 'default:claude',
+        at: '2030-01-01T00:00:00.000Z',
         window: null,
         resetsAt: '2099-01-01T00:00:00Z',
         estimated: false,

@@ -164,6 +164,15 @@ it('runs one installer per agent: a second click while it runs joins the first',
   expect(deps.installer).toHaveBeenCalledTimes(2)
 })
 
+it('says which agent has its installer running', async () => {
+  const { service } = serviceFor(['ok'], '2.1.0')
+  const running = service.install('claude')
+  expect(service.installing('claude')).toBe(true)
+  expect(service.installing('codex')).toBe(false)
+  await running
+  expect(service.installing('claude')).toBe(false)
+})
+
 it('runs installers for different agents side by side', async () => {
   const { service, deps, result } = serviceFor(['ok'], '2.1.0')
   await Promise.all([service.install('claude'), service.install('codex')])

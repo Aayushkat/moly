@@ -68,6 +68,7 @@ describe('linear tools over MCP', () => {
           name: 'Repo',
           slug: 'repo',
           repoPath: root,
+          secrets: [],
           overrides: {}
         }
       ]

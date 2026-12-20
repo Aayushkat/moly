@@ -24,6 +24,7 @@ import { exists, fileFailed, hasCode, isHeld, unlessCode } from './errno'
 import { branchTip, git, gitBytes, gitFailureReason, listWorktrees } from './git'
 import { paths } from './paths'
 import type { StateStore } from './store'
+import type { ProjectSecrets } from './secrets/project-secrets'
 import { below, isPlainName } from './path-check'
 import { splitLines } from '../shared/lines'
 import { removeWorktreeFolder } from './orchestrator/project-setup'
@@ -266,11 +267,15 @@ async function deleteLocked(d: DeletionDeps, task: Task, lock: TaskLock): Promis
   }
 }
 
+function assertNotGrown(state: AppState, projects: Project[]): void {
+  const grown = projects.find(({ id }) => state.tasks.some((task) => task.projectId === id))
+  if (grown) throw new Error(t('errors.delete.addedDuring', { name: grown.name }))
+}
+
 function dropProjects(d: DeletionDeps, projects: Project[]): void {
   const ids = new Set(projects.map(({ id }) => id))
   d.store.update((draft) => {
-    const grown = projects.find(({ id }) => draft.tasks.some((task) => task.projectId === id))
-    if (grown) throw new Error(t('errors.delete.addedDuring', { name: grown.name }))
+    assertNotGrown(draft, projects)
     draft.projects = draft.projects.filter(({ id }) => !ids.has(id))
   })
 }
@@ -370,7 +375,10 @@ function assertTarget(state: AppState, target: DeletionTarget): void {
 
 let deleting = false
 
-export async function deleteTarget(d: DeletionDeps, target: DeletionTarget): Promise<void> {
+export async function deleteTarget(
+  d: DeletionDeps & { secrets: Pick<ProjectSecrets, 'forgetProjects'> },
+  target: DeletionTarget
+): Promise<void> {
   const state = d.store.get()
   assertTarget(state, target)
   if (deleting) throw new Error(t('errors.delete.another'))
@@ -380,7 +388,12 @@ export async function deleteTarget(d: DeletionDeps, target: DeletionTarget): Pro
     locks = lockAll(d, deletionTasks(state, target))
     for (const [task, lock] of locks) await deleteLocked(d, task, lock)
     if (target.kind === 'task') return
-    dropProjects(d, deletionProjects(state, target))
+    const projects = deletionProjects(state, target)
+    // Checked before any value is deleted, so a project that already gained a task keeps its secrets.
+    assertNotGrown(d.store.get(), projects)
+    await d.secrets.forgetProjects(new Set(projects.map(({ id }) => id)), () =>
+      dropProjects(d, projects)
+    )
     if (target.kind === 'space') await deleteSpace(d, target.id)
   } finally {
     for (const [, lock] of locks) lock.unlock()

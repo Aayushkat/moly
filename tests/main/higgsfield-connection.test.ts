@@ -376,6 +376,7 @@ it('removes a connection: keychain items, assignments in every space and its too
     name: 'Fixture',
     slug: 'fixture',
     repoPath: '/fixture',
+    secrets: [],
     overrides: {}
   })
   await f.connection.list(f.space.id)

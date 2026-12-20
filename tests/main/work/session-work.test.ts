@@ -40,6 +40,7 @@ beforeEach(async () => {
       name: 'repo',
       slug: 'repo',
       repoPath: repo,
+      secrets: [],
       overrides: {}
     })
     draft.tasks.push(
@@ -56,6 +57,7 @@ beforeEach(async () => {
     )
   })
   manager = new SessionManager({
+    nodeRunner: process.execPath,
     store,
     images: new PromptImageStash(join(root, 'images')),
     agentLogs: { target: async () => null, remove: async () => {} },
@@ -68,7 +70,7 @@ beforeEach(async () => {
     launchDeps: {
       baseEnv: env,
       readSecret: async () => null,
-      configuredMcpNames: async () => ({ file: join(root, '.claude.json'), names: [] }),
+      readAccountConfig: async () => ({ file: join(root, '.claude.json'), names: [] }),
       hasRemote: async () => false,
       repoBaseRef: async () => 'refs/heads/main',
       provision: async () => {}

@@ -1,4 +1,4 @@
-import { addProjectOnFirstRun, launch, close } from './launch'
+import { addProjectOnFirstRun, launch, close, TURN } from './launch'
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { defaultState } from '../src/main/store'
@@ -270,6 +270,7 @@ test('strict own space: shared account refused, fresh account accepted', async (
       name: 'notes-app',
       slug: 'notes-app',
       repoPath: join(dir, 'notes-app'),
+      secrets: [],
       overrides: {}
     })
     await writeFile(join(dir, 'user-data', 'state.json'), JSON.stringify(state))
@@ -387,6 +388,18 @@ test('consolidated board: Allow across spaces', async () => {
     await expect(strip).toContainText('Pet task')
     await strip.getByRole('button', { name: /^Allow/ }).click()
     await expect(strip.getByRole('article')).toHaveCount(0)
+    // The e2e window is never active, so only opening the chat after its turn ended marks it seen.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            async (id) =>
+              (await window.moly.getState()).sessions.find((session) => session.id === id)?.unread,
+            ids.sessionId
+          ),
+        TURN
+      )
+      .toBe(true)
     await sidebar.getByRole('button', { name: 'Pet', exact: true }).click()
     await expect(
       page.getByRole('region', { name: t('chat.transcript') }).getByText('allow', { exact: true })

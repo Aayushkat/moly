@@ -15,9 +15,19 @@ import {
   accountLimits,
   decideSwitch,
   earliestReset,
+  noSwitchReason,
+  recentlyFailed,
   sessionSwitchInput,
+  type NoSwitchReason,
   type SwitchInput
 } from './switch-policy'
+
+const MAX_SWITCH_FAILURES = 3
+
+interface SwitchFailure {
+  at: number
+  count: number
+}
 
 function usedPct(input: SwitchInput): number {
   return Math.round(100 - (input.remaining(input.currentId) ?? 0))
@@ -26,8 +36,10 @@ function usedPct(input: SwitchInput): number {
 export class SwitchController {
   private readonly now: () => number
   private readonly switching = new Set<string>()
-  private readonly failed = new Map<string, Set<string>>()
+  private readonly failed = new Map<string, Map<string, SwitchFailure>>()
   private readonly offered = new Map<string, SwitchOffer & { dismissed: boolean }>()
+  // The limit hit each session was last told about, so one hit gets one reason line.
+  private readonly explained = new Map<string, string>()
 
   constructor(
     private readonly d: {
@@ -45,6 +57,7 @@ export class SwitchController {
         this.switching.delete(id)
         this.failed.delete(id)
         this.offered.delete(id)
+        this.explained.delete(id)
       }
     })
   }
@@ -72,19 +85,24 @@ export class SwitchController {
     const input = this.input(s, exhausted ? 'exhausted' : 'turn-end')
     const eligible = {
       ...input,
-      candidates: this.usable(s, input.candidates)
+      candidates: this.usable(s, input)
     }
     let decision = decideSwitch(eligible)
     if (decision.kind === 'none') decision = decideSwitch(input)
     if (!exhausted) void this.d.limits.refresh(input.currentId, { maxAgeMs: TURN_END_MAX_AGE_MS })
     if (decision.kind === 'switch') {
-      if (RESUME_MODE[s.agent] === 'handoff' || this.failed.get(s.id)?.has(decision.toAccountId)) {
+      if (RESUME_MODE[s.agent] === 'handoff' || this.heldBack(s, input, decision.toAccountId)) {
         if (!exhausted) this.offer(s, decision.toAccountId, usedPct(input))
       } else {
         this.startSwitch(s, decision.toAccountId, decision.thenContinue, input)
         return
       }
     } else if (decision.kind === 'offer') this.offer(s, decision.toAccountId, usedPct(input))
+    if (exhausted)
+      this.explain(
+        s,
+        noSwitchReason(input, (id) => this.heldBack(s, input, id))
+      )
     if (exhausted && input.settings.autoSwitchSameVendor && RESUME_MODE[s.agent] === 'load') {
       const earliest = earliestReset(
         [input.currentId, ...eligible.candidates.filter((id) => !input.needsSignIn(id))],
@@ -123,15 +141,23 @@ export class SwitchController {
     )
       return false
     const input = this.input(s, 'exhausted')
-    input.candidates = this.usable(s, input.candidates)
+    input.candidates = this.usable(s, input)
     const decision = decideSwitch(input)
     if (decision.kind !== 'switch') return false
     this.startSwitch(s, decision.toAccountId, true, input)
     return true
   }
 
-  private usable(s: Session, ids: string[]): string[] {
-    return ids.filter((id) => !this.failed.get(s.id)?.has(id))
+  private failure(s: Session, id: string): SwitchFailure | undefined {
+    return this.failed.get(s.id)?.get(id)
+  }
+
+  private heldBack(s: Session, input: SwitchInput, id: string): boolean {
+    return recentlyFailed(input, id) || (this.failure(s, id)?.count ?? 0) >= MAX_SWITCH_FAILURES
+  }
+
+  private usable(s: Session, input: SwitchInput): string[] {
+    return input.candidates.filter((id) => !this.heldBack(s, input, id))
   }
 
   private input(s: Session, trigger: SwitchInput['trigger']): SwitchInput {
@@ -141,7 +167,8 @@ export class SwitchController {
       this.now,
       s,
       trigger,
-      this.d.needsSignIn
+      this.d.needsSignIn,
+      (id) => this.failure(s, id)?.at ?? null
     )
   }
 
@@ -159,6 +186,16 @@ export class SwitchController {
     }
     this.offered.set(s.id, { ...offer, dismissed: false })
     this.d.emit({ type: 'switch-offer', sessionId: s.id, ...offer })
+  }
+
+  private explain(s: Session, reason: NoSwitchReason | null): void {
+    if (reason === null || s.limitHit === null) return
+    if (this.explained.get(s.id) === s.limitHit.at) return
+    this.explained.set(s.id, s.limitHit.at)
+    this.d.sessions.notice(
+      s.id,
+      t(`switching.notSwitched.${reason}`, { agent: t(`vendor.${s.agent}`) })
+    )
   }
 
   private startSwitch(s: Session, to: string, thenContinue: boolean, input: SwitchInput): void {
@@ -185,9 +222,11 @@ export class SwitchController {
         },
         () => {
           if (this.d.sessions.quitSignal.aborted) return
-          const failed = this.failed.get(s.id) ?? new Set<string>()
-          failed.add(to)
+          const failed = this.failed.get(s.id) ?? new Map<string, SwitchFailure>()
+          failed.set(to, { at: this.now(), count: (this.failure(s, to)?.count ?? 0) + 1 })
           this.failed.set(s.id, failed)
+          const current = this.d.store.get().sessions.find(({ id }) => id === s.id)
+          if (current) this.explain(current, 'failedRecently')
         }
       )
       .finally(() => {

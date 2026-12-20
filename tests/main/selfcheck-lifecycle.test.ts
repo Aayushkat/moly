@@ -81,6 +81,7 @@ it.each(['strict', 'own-config', 'strict and own-config'] as const)(
 
     const result = await check('limit-event').run({
       pathValue: '',
+      nodeRunner: process.execPath,
       tmpRoot: root,
       state: () => state
     })
@@ -119,6 +120,7 @@ it.each([false, true])(
 
     const result = await check('limit-event').run({
       pathValue: '',
+      nodeRunner: process.execPath,
       tmpRoot: root,
       state: () => state
     })
@@ -182,6 +184,7 @@ const isolatesAndRemoves = async (id: string, selected: boolean): Promise<void> 
   vi.spyOn(ControlledAgent.prototype, 'prompt').mockRejectedValue(new Error('probe failed'))
   await runSelfCheck({
     pathValue: '',
+    nodeRunner: process.execPath,
     state: () => state,
     checks: [check(id)],
     versions: async () => readable({ claude: 'test', codex: 'test', grok: null })
@@ -228,6 +231,7 @@ it('cancelling a check disposes a starting adapter, skips later checks and recor
   const record = vi.fn()
   const running = runSelfCheck({
     pathValue: '',
+    nodeRunner: process.execPath,
     state: defaultState,
     signal: abort.signal,
     record,
@@ -246,7 +250,12 @@ it('cancelling a check disposes a starting adapter, skips later checks and recor
 it('a deadline closes an adapter hung in session/new and clears its timer', async () => {
   vi.useFakeTimers()
   const gate = ControlledAgent.hold('session/new')
-  const running = SELF_CHECKS[0].run({ pathValue: '', tmpRoot: root, state: defaultState })
+  const running = SELF_CHECKS[0].run({
+    nodeRunner: process.execPath,
+    pathValue: '',
+    tmpRoot: root,
+    state: defaultState
+  })
   const rejection = expect(running).rejects.toThrow('did not finish within 3 min')
   await gate.reached.promise
   const dispose = vi.spyOn(ControlledAgent.instances[0], 'dispose')
@@ -268,7 +277,13 @@ it('cancellation waits for an in-flight spawn and disposes it before returning',
   })
   let done = false
   const running = SELF_CHECKS[0]
-    .run({ pathValue: '', tmpRoot: root, state: defaultState, signal: abort.signal })
+    .run({
+      nodeRunner: process.execPath,
+      pathValue: '',
+      tmpRoot: root,
+      state: defaultState,
+      signal: abort.signal
+    })
     .finally(() => {
       done = true
     })
@@ -281,6 +296,27 @@ it('cancellation waits for an in-flight spawn and disposes it before returning',
   release.resolve()
   await rejected
   expect(dispose).toHaveBeenCalled()
+})
+
+it('says a self-check is running from its start until it ends', async () => {
+  const runner = await import('../../src/main/selfcheck/run')
+  const { CliCheckService } = await import('../../src/main/selfcheck/service')
+  const { StateStore } = await import('../../src/main/store')
+  const pending = Promise.withResolvers<Awaited<ReturnType<typeof runner.runSelfCheck>>>()
+  vi.spyOn(runner, 'runSelfCheck').mockReturnValueOnce(pending.promise)
+  const service = new CliCheckService({
+    store: new StateStore(join(root, 'state.json')),
+    pathValue: async () => '',
+    nodeRunner: process.execPath,
+    freshPathValue: async () => '',
+    emit: () => {}
+  })
+  expect(service.isRunning()).toBe(false)
+  const run = service.run()
+  expect(service.isRunning()).toBe(true)
+  pending.reject(new Error('stopped'))
+  await expect(run).rejects.toThrow('stopped')
+  expect(service.isRunning()).toBe(false)
 })
 
 it('cancel rethrows only a termination failure of the run in progress', async () => {
@@ -297,6 +333,7 @@ it('cancel rethrows only a termination failure of the run in progress', async ()
     const service = new CliCheckService({
       store: new StateStore(join(root, 'state.json')),
       pathValue: async () => '',
+      nodeRunner: process.execPath,
       freshPathValue: async () => '',
       emit: () => {}
     })
@@ -327,6 +364,7 @@ it.each(['allowed', 'missing', 'unknown', 'cancelled'] as const)(
     })
     const running = check('limit-event').run({
       pathValue: '',
+      nodeRunner: process.execPath,
       tmpRoot: root,
       state: defaultState,
       signal: abort.signal
@@ -412,6 +450,7 @@ it.each([
     })
     const result = await check('list-agents-denied').run({
       pathValue: '',
+      nodeRunner: process.execPath,
       tmpRoot: root,
       state: defaultState
     })
@@ -477,6 +516,7 @@ it.each([
     })
     const result = await check('peer-refused').run({
       pathValue: '',
+      nodeRunner: process.execPath,
       tmpRoot: root,
       state: defaultState
     })
@@ -518,6 +558,7 @@ it('the removal probe deletes its unloaded Codex thread', async () => {
   })
   const result = await check('sessionRemoval').run({
     pathValue: dirname(process.execPath),
+    nodeRunner: process.execPath,
     tmpRoot: root,
     state: defaultState
   })
@@ -584,6 +625,7 @@ it.each([
   })
   const result = await check('peer-refused').run({
     pathValue: '',
+    nodeRunner: process.execPath,
     tmpRoot: root,
     state: () => state
   })
@@ -606,6 +648,7 @@ it('forwards process ownership callbacks to every self-check adapter', async () 
   const spawn = vi.spyOn(ControlledAgent, 'spawn')
   await runSelfCheck({
     pathValue: '',
+    nodeRunner: process.execPath,
     state: defaultState,
     onSpawn,
     onStopped,
@@ -643,6 +686,7 @@ it('wires self-check ownership callbacks to durable store records', async () => 
   await new CliCheckService({
     store,
     pathValue: async () => '',
+    nodeRunner: process.execPath,
     freshPathValue: async () => '',
     emit: () => {}
   }).run()

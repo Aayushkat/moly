@@ -5,9 +5,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { PromptImageStash } from '../../src/main/agents/prompt-images'
 import { SessionManager } from '../../src/main/agents/session-manager'
 import { FrontendBatches } from '../../src/main/frontend/batch'
-import { FrontendTurns } from '../../src/main/frontend/frontend-turns'
+import { AgentTurns } from '../../src/main/checkpoints/agent-turns'
 import { StateStore } from '../../src/main/store'
-import type { FrontendTurn } from '../../src/shared/frontend-mode'
+import type { AgentTurn } from '../../src/shared/checkpoint'
 import { ControlledAgent } from '../fixtures/controlled-agent'
 import { fixtureGitEnv, runGit } from '../fixtures/git'
 import { sessionOf, taskOf } from '../fixtures/session'
@@ -26,10 +26,10 @@ afterEach(async () => {
 async function setup(): Promise<{
   store: StateStore
   manager: SessionManager
-  turns: FrontendTurns
+  turns: AgentTurns
   batches: FrontendBatches
   tree: string
-  first: () => Promise<FrontendTurn>
+  first: () => Promise<AgentTurn>
   settle: (count: number) => Promise<void>
 }> {
   const root = await mkdtemp(join(tmpdir(), 'moly-revert-'))
@@ -48,6 +48,7 @@ async function setup(): Promise<{
       name: 'repo',
       slug: 'repo',
       repoPath: tree,
+      secrets: [],
       overrides: {}
     })
     draft.tasks.push(
@@ -61,6 +62,7 @@ async function setup(): Promise<{
     )
   })
   const manager = new SessionManager({
+    nodeRunner: process.execPath,
     agentLogs: { target: async () => null, remove: async () => {} },
     images: new PromptImageStash(join(root, 'images')),
     store,
@@ -75,13 +77,13 @@ async function setup(): Promise<{
     launchDeps: {
       baseEnv: { HOME: root },
       readSecret: async () => null,
-      configuredMcpNames: async () => ({ file: join(root, '.claude.json'), names: [] }),
+      readAccountConfig: async () => ({ file: join(root, '.claude.json'), names: [] }),
       hasRemote: async () => true,
       repoBaseRef: async () => 'refs/heads/main',
       provision: async () => {}
     }
   })
-  const turns = new FrontendTurns({
+  const turns = new AgentTurns({
     store,
     sessions: manager,
     checkpointsDir: join(root, 'checkpoints'),
@@ -111,18 +113,18 @@ async function setup(): Promise<{
   const settle = async (count: number): Promise<void> => {
     await vi.waitFor(() => {
       expect(ControlledAgent.sent).toHaveLength(count)
-      expect(store.get().frontendTurns.filter(({ endedAt }) => endedAt === null)).toEqual([])
+      expect(store.get().agentTurns.filter(({ endedAt }) => endedAt === null)).toEqual([])
       expect(store.get().sessions.some(({ id }) => manager.isWorking(id))).toBe(false)
     }, SETTLE)
   }
-  const first = async (): Promise<FrontendTurn> => {
+  const first = async (): Promise<AgentTurn> => {
     const gate = ControlledAgent.hold('prompt')
     await batches.sendText('front', 'Change a.txt')
     await gate.reached.promise
     await writeFile(join(tree, 'a.txt'), 'changed\n')
     gate.release.resolve()
     await settle(1)
-    const [turn] = store.get().frontendTurns
+    const [turn] = store.get().agentTurns
     expect(turn.files.map(({ path }) => path)).toEqual(['a.txt'])
     expect(ControlledAgent.sent[0].text).not.toContain('intentionally reverted')
     return turn
@@ -158,7 +160,7 @@ it('announces two reverts once each in the next batch', async () => {
   await writeFile(join(s.tree, 'b.txt'), 'second change\n')
   gate.release.resolve()
   await s.settle(2)
-  const second = s.store.get().frontendTurns[1]
+  const second = s.store.get().agentTurns[1]
   await s.turns.revert('task', first.id)
   await s.turns.revert('task', second.id)
   await s.batches.sendText('front', 'Keep going')
@@ -225,4 +227,18 @@ it('does not announce a sibling session revert even when both send visual batche
   await s.batches.sendText('front', 'Continue after restoring the session')
   await s.settle(4)
   expect(ControlledAgent.sent[3].text).toContain('intentionally reverted')
+})
+
+it("saves a normal chat's reply under the chat turn it belongs to, apart from frontend work", async () => {
+  const s = await setup()
+  const gate = ControlledAgent.hold('prompt')
+  await s.manager.sendPrompt('main', 'Edit a.txt')
+  await gate.reached.promise
+  await writeFile(join(s.tree, 'a.txt'), 'main edit\n')
+  gate.release.resolve()
+  await s.settle(1)
+  const prompt = s.manager.transcriptSnapshot('main').find(({ kind }) => kind === 'user')
+  const [turn] = s.store.get().agentTurns
+  expect(turn).toMatchObject({ id: prompt?.turnId, sessionId: 'main', frontend: false })
+  expect(turn.files.map(({ path }) => path)).toEqual(['a.txt'])
 })

@@ -30,6 +30,7 @@ import { AutoStartStatus, LimitRows, MonoText, ReadFailure } from './AccountLimi
 import { StatusGlyph } from './StatusGlyph'
 import { CliInstallThen } from './CliInstallControl'
 import { HiggsfieldAccounts } from './HiggsfieldAccounts'
+import { LimitHistoryChart } from './LimitHistoryChart'
 import { LimitsTable } from './LimitsTable'
 
 // Accounts added by pasting credentials that Moly checks, instead of a sign-in.
@@ -242,6 +243,9 @@ function AccountItem({
         )}
         {metered && needsSignIn && (
           <p className="ml-6 mt-1 text-xs text-muted">{t('accounts.usageNotRead')}</p>
+        )}
+        {metered && (
+          <LimitHistoryChart accountId={row.id} account={row.title} readAt={snapshot?.fetchedAt} />
         )}
         {metered && startsWindow(kind) && (
           <div className="ml-6 mt-1 flex items-start gap-2 text-xs">

@@ -1,4 +1,14 @@
-import type { AppState, Project, Session } from './types'
+import type { AgentKind, AppState, Project, Session, Task } from './types'
+
+// Chats whose replies save restore points: those in a task's worktree, not a planner or the
+// orchestrator's home.
+export const recordsTurns = (
+  task: Pick<Task, 'orchestratorHome'>,
+  session: Pick<Session, 'planner'>
+): boolean => !task.orchestratorHome && !session.planner
+
+// Grok's adapter cannot branch a conversation.
+export const canFork = (agent: AgentKind): boolean => agent !== 'grok'
 
 // The task-wide "another session is working here" rule: main raises the warning with it and the
 // renderer lists and clears it with it.

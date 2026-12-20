@@ -1,6 +1,6 @@
-import { FolderGit2, GitBranch, Search } from 'lucide-react'
+import { Archive, FolderGit2, GitBranch, Search } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { APPEARANCES, type AppState } from '../../../shared/types'
+import { APPEARANCES, type AppState, type ConversationSnippetSegment } from '../../../shared/types'
 import {
   sessionMark,
   sessionNeedsYou,
@@ -34,6 +34,20 @@ import { sessionGlyph, sessionGlyphLabel } from '../glyphs'
 import { NewSessionMenu } from './NewSessionMenu'
 
 type Row = PaletteRow | ConversationRow
+
+function Marked({ segments }: { segments: ConversationSnippetSegment[] }): React.JSX.Element {
+  return (
+    <>
+      {segments.map((segment, index) =>
+        segment.match ? (
+          <strong key={index}>{segment.text}</strong>
+        ) : (
+          <Fragment key={index}>{segment.text}</Fragment>
+        )
+      )}
+    </>
+  )
+}
 
 export function CommandPalette({ state }: { state: AppState }): React.JSX.Element {
   const [query, setQuery] = useState('')
@@ -247,20 +261,35 @@ export function CommandPalette({ state }: { state: AppState }): React.JSX.Elemen
                           )}
                         </span>
                         <span className="min-w-0 py-1">
-                          <span className="block truncate font-medium">{row.label}</span>
+                          {row.kind === 'session' ? (
+                            <>
+                              <span
+                                className={`block truncate [&_strong]:font-semibold ${row.text.untitled ? 'text-muted italic' : ''}`}
+                              >
+                                <Marked segments={row.text.title} />
+                              </span>
+                              <span className="block truncate text-xs text-muted [&_strong]:font-semibold [&_strong]:text-[var(--fg-2)]">
+                                <Marked segments={row.text.detail} />
+                              </span>
+                            </>
+                          ) : (
+                            <span className="block truncate font-medium">
+                              {row.kind === 'conversation' ? row.heading : row.label}
+                            </span>
+                          )}
                           {row.kind === 'conversation' && (
                             <span className="block truncate text-xs">
-                              {row.segments.map((segment, index) =>
-                                segment.match ? (
-                                  <strong key={index}>{segment.text}</strong>
-                                ) : (
-                                  <Fragment key={index}>{segment.text}</Fragment>
-                                )
-                              )}
+                              <Marked segments={row.segments} />
                             </span>
                           )}
                         </span>
                         <span className="row-acts text-xs text-muted">
+                          {session?.archivedAt && (
+                            <span className="flex flex-none items-center gap-1 whitespace-nowrap">
+                              <Archive className="lucide size-3.5" />
+                              {t('palette.archived')}
+                            </span>
+                          )}
                           {state.spaces.length > 1 && row.kind !== 'space' && space?.name}
                           {request && <PermissionActions request={request} />}
                           {n > 0 && n <= 9 && (

@@ -29,6 +29,7 @@ function fixture(): AppState {
       name: 'notes',
       slug: 'notes',
       repoPath: '/work/notes',
+      secrets: [],
       overrides: {}
     }
   ]

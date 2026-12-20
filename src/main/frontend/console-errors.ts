@@ -30,11 +30,11 @@ export class ConsoleErrors {
     }
   ) {
     this.unsubscribe = [
-      // FrontendTurns' beforeDispatch pushes the open turn, so it must subscribe first in main/index.ts.
+      // AgentTurns' beforeDispatch pushes the open turn, so it must subscribe first in main/index.ts.
       deps.sessions.beforeDispatch(async (sessionId) => {
         const state = deps.store.get()
-        const turn = state.frontendTurns.findLast(
-          (turn) => turn.sessionId === sessionId && turn.endedAt === null
+        const turn = state.agentTurns.findLast(
+          (turn) => turn.sessionId === sessionId && turn.frontend && turn.endedAt === null
         )
         if (!turn) return
         this.open(sessionId, { kind: 'batch', turnId: turn.id })

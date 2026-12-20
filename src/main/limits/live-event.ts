@@ -3,6 +3,7 @@ import { isRecord } from '../../shared/record'
 import { messageOf } from '../../shared/errors'
 import type { StopKind } from '../../shared/orchestrator/state'
 import { codeOf } from '../errno'
+import { MODEL_FAMILIES, type ModelFamily } from '../../shared/model-family'
 import { usedPct, parseResetsAt } from './usage'
 
 const WINDOW_KEYS = [
@@ -10,8 +11,16 @@ const WINDOW_KEYS = [
   ['seven_day', 'weekly']
 ] as const
 
+const MODEL_LIMIT_FAMILIES = new Map<string, ModelFamily | null>([
+  ...MODEL_FAMILIES.map((family) => [`seven_day_${family}`, family] as const),
+  ['seven_day_overage_included', null]
+])
+
 export interface LiveRateLimit {
   window: (typeof LIMIT_WINDOWS)[number] | null
+  // null: not a model-level limit. { family: null }: a model-level limit that names no family.
+  // A model-level limit has no window, so it is never recorded on the five-hour or weekly one.
+  model: { family: ModelFamily | null } | null
   status: 'allowed' | 'allowed_warning' | 'rejected' | 'unknown'
   windows: Partial<Record<(typeof LIMIT_WINDOWS)[number], LimitWindow>>
   resetsAt: string | null
@@ -26,6 +35,11 @@ export function parseClaudeRateLimit(meta: unknown): LiveRateLimit | null {
       ? value.status
       : 'unknown'
   const window = WINDOW_KEYS.find(([key]) => key === value.rateLimitType)?.[1] ?? null
+  const family =
+    typeof value.rateLimitType === 'string'
+      ? MODEL_LIMIT_FAMILIES.get(value.rateLimitType)
+      : undefined
+  const model = family === undefined ? null : { family }
   const windows: LiveRateLimit['windows'] = {}
   if (isRecord(value.unifiedWindows)) {
     for (const [key, name] of WINDOW_KEYS) {
@@ -40,20 +54,29 @@ export function parseClaudeRateLimit(meta: unknown): LiveRateLimit | null {
   }
   const resetsAt = (window && windows[window]?.resetsAt) ?? parseResetsAt(value.resetsAt)
   if (status === 'rejected' && window) windows[window] = { usedPct: 100, resetsAt }
-  return { window, status, windows, resetsAt }
+  return { window, model, status, windows, resetsAt }
 }
 
 export type TurnErrorKind = 'exhausted' | 'auth' | 'connection' | 'incompleteTool' | 'other'
 
 const FIELD_ERRORS: Record<
   Exclude<AgentKind, 'grok'>,
-  { field: string; exhausted: string; auth: string; incompleteTool?: string; authRequired?: true }
+  {
+    field: string
+    exhausted: string
+    auth: string
+    incompleteTool?: string
+    connection?: string
+    authRequired?: true
+  }
 > = {
   claude: {
     field: 'errorKind',
     exhausted: 'rate_limit',
     auth: 'authentication_failed',
     incompleteTool: 'incomplete_tool_call',
+    // Sent without the error's own text, which the connection pattern would otherwise read.
+    connection: 'transport_lost',
     authRequired: true
   },
   codex: { field: 'codexErrorInfo', exhausted: 'usageLimitExceeded', auth: 'unauthorized' }
@@ -88,11 +111,12 @@ export function classifyTurnError(agent: AgentKind, err: unknown): TurnErrorKind
     const classified = grokKind(err)
     if (classified !== 'other') return classified
   } else {
-    const { field, exhausted, auth, incompleteTool, authRequired } = FIELD_ERRORS[agent]
+    const { field, exhausted, auth, incompleteTool, connection, authRequired } = FIELD_ERRORS[agent]
     kind = isRecord(err.data) ? err.data[field] : undefined
     if (kind === exhausted) return 'exhausted'
     if (kind === auth || (authRequired && isAuthRequired(err))) return 'auth'
     if (incompleteTool !== undefined && kind === incompleteTool) return 'incompleteTool'
+    if (connection !== undefined && kind === connection) return 'connection'
   }
   const details = isRecord(err.data) ? err.data.details : ''
   return CONNECTION_ERROR.test(

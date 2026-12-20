@@ -1,5 +1,6 @@
 import { t } from '../renderer/src/strings/t'
 import { isAccountFrozen } from './account-freeze'
+import type { ModelFamily } from './model-family'
 import { resolveIdentity } from './overrides'
 import {
   accountIdsFor,
@@ -24,10 +25,12 @@ export function liveUsedPct(
 
 export function remainingPct(
   snapshot: LimitSnapshot | null | undefined,
-  now: number
+  now: number,
+  family: ModelFamily | null = null
 ): number | null {
   if (!snapshot) return null
-  const windows = [snapshot.fiveHour, snapshot.weekly]
+  const familyWindow = family && snapshot.weeklyModels?.find((w) => w.family === family)
+  const windows = [snapshot.fiveHour, snapshot.weekly, familyWindow]
     .map((window) => liveUsedPct(window, now))
     .filter((percent) => percent !== undefined)
   return windows.length ? 100 - Math.max(...windows) : null

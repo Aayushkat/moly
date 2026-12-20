@@ -2,8 +2,8 @@ import { t } from '../../renderer/src/strings/t'
 import { messageOf } from '../../shared/errors'
 import type { Platform } from '../../shared/platform'
 import type { AgentKind, CliCheck, CliInstallResult, MolyEvent } from '../../shared/types'
-import { spawnProcess, type ChildProcess } from '../process/spawn'
-import { stopProcessTree } from '../process/stop-tree'
+import { BoundedProcesses } from '../process/bounded-processes'
+import { OutputTail } from '../process/output-tail'
 import type { CliCommand } from './cli-command'
 import { installOutcome } from './cli-installers'
 
@@ -29,18 +29,12 @@ interface InstallerRun {
   stderr: string
 }
 
-interface RunningInstaller {
-  child: ChildProcess
-  startedAt: number
-  closed: Promise<void>
-}
-
 // Runs a vendor's installer, at most one per agent, then re-reads that CLI. Its progress and result reach
 // the app only as `cli-install` events. The output can hold paths under the user's home: it goes to the
 // renderer's Details only, never to a log.
 export class CliInstallService {
   private readonly running = new Map<AgentKind, Promise<void>>()
-  private readonly children = new Set<RunningInstaller>()
+  private readonly processes = new BoundedProcesses()
   private disposed = false
 
   constructor(private readonly deps: CliInstallServiceDeps) {}
@@ -57,14 +51,14 @@ export class CliInstallService {
     return run
   }
 
+  /** The vendor installer of `agent` is running. */
+  installing(agent: AgentKind): boolean {
+    return this.running.has(agent)
+  }
+
   async dispose(): Promise<void> {
     this.disposed = true
-    await Promise.all(
-      [...this.children].map(async ({ child, startedAt, closed }) => {
-        await stopProcessTree(child, startedAt)
-        await closed
-      })
-    )
+    await this.processes.dispose()
   }
 
   private async run(agent: AgentKind): Promise<void> {
@@ -96,74 +90,35 @@ export class CliInstallService {
   }
 
   private async runInstaller(cli: CliCommand): Promise<InstallerRun> {
-    // stopProcessTree stops a process group on macOS, so the child must lead one there.
-    const child = spawnProcess(cli.command, cli.args, {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: true
-    })
-    const closed = new Promise<void>((resolve) => child.once('close', () => resolve()))
-    const running = { child, startedAt: Date.now(), closed }
-    this.children.add(running)
     const output = new OutputTail(INSTALL_OUTPUT_LIMIT_BYTES)
     const stderr = new OutputTail(STDERR_LIMIT_BYTES)
-    child.stdout.on('data', (chunk: Buffer) => output.push(chunk))
-    child.stderr.on('data', (chunk: Buffer) => {
-      output.push(chunk)
-      stderr.push(chunk)
+    const end = await this.processes.run(cli, [], {
+      deadlineMs: INSTALL_DEADLINE_MS,
+      onStdout: (chunk) => output.push(chunk),
+      onStderr: (chunk) => {
+        output.push(chunk)
+        stderr.push(chunk)
+      }
     })
-    const ended = Promise.withResolvers<InstallerEnd | 'deadline'>()
-    child.once('error', (error) => ended.resolve({ reason: messageOf(error) }))
-    child.once('close', (code: number | null) =>
-      ended.resolve(code === null ? { reason: t('cliInstall.stopped') } : { code })
-    )
-    const timer = setTimeout(() => ended.resolve('deadline'), INSTALL_DEADLINE_MS)
-    const end = await ended.promise
-    clearTimeout(timer)
-    if (end !== 'deadline') {
-      this.children.delete(running)
-      return { end, output: output.text(), stderr: stderr.text() }
+    switch (end.kind) {
+      case 'exit':
+        return { end: { code: end.code }, output: output.text(), stderr: stderr.text() }
+      case 'error':
+        return { end: { reason: end.message }, output: output.text(), stderr: stderr.text() }
+      case 'killed':
+        return {
+          end: { reason: t('cliInstall.stopped') },
+          output: output.text(),
+          stderr: stderr.text()
+        }
+      case 'deadline': {
+        const shown = end.stopError === null ? output.text() : `${output.text()}\n${end.stopError}`
+        return { end: { reason: t('cliInstall.timedOut') }, output: shown, stderr: '' }
+      }
     }
-    const timedOut = { reason: t('cliInstall.timedOut') }
-    try {
-      await stopProcessTree(child, running.startedAt)
-      await closed
-    } catch (error) {
-      // Still held in `children`, so quitting tries to stop it again.
-      return { end: timedOut, output: `${output.text()}\n${messageOf(error)}`, stderr: '' }
-    }
-    this.children.delete(running)
-    return { end: timedOut, output: output.text(), stderr: '' }
   }
 }
 
 function failed(reason: string, output: string, folders: string[]): CliInstallResult {
   return { state: 'failed', reason, output, folders }
-}
-
-/** The last `limit` bytes written, decoded as UTF-8 with any invalid byte shown as U+FFFD. */
-class OutputTail {
-  private readonly chunks: Buffer[] = []
-  private kept = 0
-  private written = 0
-
-  constructor(private readonly limit: number) {}
-
-  push(chunk: Buffer): void {
-    this.chunks.push(chunk)
-    this.kept += chunk.length
-    this.written += chunk.length
-    let first = this.chunks[0]
-    while (first !== undefined && this.kept - first.length >= this.limit) {
-      this.chunks.shift()
-      this.kept -= first.length
-      first = this.chunks[0]
-    }
-  }
-
-  text(): string {
-    const tail = Buffer.concat(this.chunks)
-      .subarray(Math.max(0, this.kept - this.limit))
-      .toString('utf8')
-    return this.written > this.limit ? `…${tail}` : tail
-  }
 }

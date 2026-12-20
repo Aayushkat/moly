@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from 'react'
 import { DEFAULT_MCP_HEADER_NAME, type McpServerConfig } from '../../../shared/types'
-import { mcpServerInput, type McpFormState } from '../mcp-form'
+import { isAuthorizationHeader, mcpServerInput, type McpFormState } from '../mcp-form'
 import { errorMessage } from '../format'
 import { useMoly } from '../store'
 import { t } from '../strings/t'
@@ -126,6 +126,9 @@ export function McpForm({
                 value={header}
                 onChange={(event) => setHeader(event.target.value)}
               />
+              {isAuthorizationHeader(draft.headerName) && (
+                <p className="text-xs text-muted">{t('mcp.authorizationHint')}</p>
+              )}
               {server?.transport === 'http' && server.headerSecretRef && (
                 <>
                   <p className="text-xs">{presence(status?.header)}</p>

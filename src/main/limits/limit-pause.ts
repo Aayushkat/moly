@@ -5,15 +5,17 @@ import {
   type ContinueReason,
   type LimitHit,
   type LimitSnapshot,
+  type LimitWindow,
   type Session,
   type TurnEnd
 } from '../../shared/types'
-import { clockTime } from '../../renderer/src/format'
+import { clockTime, limitHitWindow } from '../../renderer/src/format'
 import { t } from '../../renderer/src/strings/t'
 import { CONTINUE_PROMPT, type SessionManager } from '../agents/session-manager'
 import { withStoppedWork } from '../accounts/switch-account'
 import { signInText } from '../accounts/sign-in'
 import { byId } from '../../shared/by-id'
+import { sessionModelFamily, type ModelFamily } from '../../shared/model-family'
 import type { Notifier } from '../notifier'
 import type { StateStore } from '../store'
 import { type LimitService, UNKNOWN_RESET_MS } from './limit-service'
@@ -22,15 +24,59 @@ import { classifyTurnError, type LiveRateLimit } from './live-event'
 export const PAUSE_TICK_MS = 60_000
 export const STILL_EXHAUSTED_RETRY_MS = 900_000
 
+// What a turn's limit hit used up, most certain first. With nothing known the whole account is held.
 export function exhaustedWindow(
   live: LiveRateLimit | null,
   snapshot: LimitSnapshot | null,
-  now: number
-): { window: LimitHit['window']; resetsAt: string | null } {
-  const window =
-    live?.window ?? LIMIT_WINDOWS.find((w) => (snapshot?.[w]?.usedPct ?? 0) >= 100) ?? null
-  const resetsAt = live?.resetsAt ?? (window ? snapshot?.[window]?.resetsAt : null) ?? null
-  return { window, resetsAt: resetsAt !== null && Date.parse(resetsAt) > now ? resetsAt : null }
+  now: number,
+  sessionFamily: ModelFamily | null = null
+): ExhaustedHit {
+  const hit = hitOf(live, snapshot, sessionFamily)
+  return {
+    ...hit,
+    resetsAt: hit.resetsAt !== null && Date.parse(hit.resetsAt) > now ? hit.resetsAt : null
+  }
+}
+
+type ExhaustedHit = {
+  window: LimitHit['window']
+  family: ModelFamily | null
+  resetsAt: string | null
+}
+
+function hitOf(
+  live: LiveRateLimit | null,
+  snapshot: LimitSnapshot | null,
+  sessionFamily: ModelFamily | null
+): ExhaustedHit {
+  const full = (w: LimitWindow | null | undefined): boolean => (w?.usedPct ?? 0) >= 100
+  // A model limit that names no family is the session model's.
+  const liveFamily = live?.model ? (live.model.family ?? sessionFamily) : null
+  if (live?.status === 'rejected' && liveFamily)
+    return { window: null, family: liveFamily, resetsAt: live.resetsAt }
+  if (live?.status === 'rejected' && live.window)
+    return { window: live.window, family: null, resetsAt: live.resetsAt }
+  const window = LIMIT_WINDOWS.find((w) => full(snapshot?.[w]))
+  if (window) return { window, family: null, resetsAt: snapshot?.[window]?.resetsAt ?? null }
+  const rows = snapshot?.weeklyModels?.filter(full) ?? []
+  const row = sessionFamily
+    ? rows.find(({ family }) => family === sessionFamily)
+    : rows.length === 1
+      ? rows[0]
+      : undefined
+  if (row) return { window: null, family: row.family, resetsAt: row.resetsAt }
+  // A model warning's window and reset belong to that model, not to the account.
+  const warned = live?.model ? null : live
+  if (warned?.window) return { window: warned.window, family: null, resetsAt: warned.resetsAt }
+  // Neither account reading is full here, so with both fresh the account still has room and the
+  // hit is the session model's.
+  if (sessionFamily && snapshot?.fiveHour && snapshot.weekly && !snapshot.stale)
+    return {
+      window: null,
+      family: sessionFamily,
+      resetsAt: live && liveFamily === sessionFamily ? live.resetsAt : null
+    }
+  return { window: null, family: null, resetsAt: warned?.resetsAt ?? null }
 }
 
 export class LimitPause {
@@ -62,16 +108,22 @@ export class LimitPause {
     const limitId = session.accountId ?? defaultLimitId(session.agent)
     const live = this.d.limits.lastLive(limitId)
     const snapshot = this.d.limits.snapshot(limitId)
-    const { window, resetsAt: knownReset } = exhaustedWindow(live, snapshot, this.now())
-    this.d.limits.markExhausted(limitId, knownReset)
+    const {
+      window,
+      family,
+      resetsAt: knownReset
+    } = exhaustedWindow(live, snapshot, this.now(), sessionModelFamily(session))
+    this.d.limits.markExhausted(limitId, knownReset, { window, family })
     const resetsAt = new Date(
-      this.d.limits.exhaustedUntil(limitId) ?? this.now() + UNKNOWN_RESET_MS
+      this.d.limits.exhaustedUntil(limitId, family) ?? this.now() + UNKNOWN_RESET_MS
     ).toISOString()
     this.d.store.update((draft) => {
       const current = byId(draft.sessions, session.id, 'session')
       current.limitHit = {
         limitId,
         window,
+        at: new Date(this.now()).toISOString(),
+        ...(family ? { family } : {}),
         resetsAt,
         estimated: knownReset === null,
         kind,
@@ -89,7 +141,7 @@ export class LimitPause {
           : 'limitPause.hitReset',
         {
           agent: t(`vendor.${session.agent}`),
-          window: t(`limitPause.${window ?? 'usage'}`),
+          window: limitHitWindow({ window, family }),
           time
         }
       )
@@ -131,9 +183,10 @@ export class LimitPause {
       const snapshot = await this.d.limits.refresh(limitId)
       const current = byId(this.d.store.get().sessions, sessionId, 'session')
       if (current.pausedUntil !== before.pausedUntil || !this.due(current)) return false
+      const family = before.limitHit?.family ?? null
       if (
-        this.d.limits.exhaustedUntil(limitId) !== null ||
-        remainingPct(snapshot, this.now()) === 0
+        this.d.limits.exhaustedUntil(limitId, family) !== null ||
+        remainingPct(snapshot, this.now(), family) === 0
       ) {
         this.d.store.update((draft) => {
           const session = byId(draft.sessions, sessionId, 'session')

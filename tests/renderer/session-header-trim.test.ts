@@ -42,6 +42,7 @@ function setup(): { state: AppState; project: Project; task: Task; session: Sess
     name: 'Repo',
     slug: 'repo',
     repoPath: '/repo',
+    secrets: [],
     overrides: {}
   }
   const task = taskOf('task', { projectId: 'p' })

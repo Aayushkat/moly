@@ -56,6 +56,7 @@ beforeEach(async () => {
       name: 'Repo',
       slug: `repo${i}`,
       repoPath: root,
+      secrets: [],
       overrides: {}
     }))
     state.tasks = [
@@ -73,9 +74,10 @@ beforeEach(async () => {
     hasRemote: async () => true,
     worktreeGitDirs: async () => null,
     repoBaseRef: async () => 'refs/heads/main',
-    configuredMcpNames: async () => ({ file: '', names: [] })
+    readAccountConfig: async () => ({ file: '', names: [] })
   }
   sessions = new SessionManager({
+    nodeRunner: process.execPath,
     agentLogs: { target: async () => null, remove: async () => {} },
     images: new PromptImageStash(join(root, 'prompt-images')),
     launchDeps,
@@ -193,6 +195,13 @@ it('read_session returns bounded transcript text without opening the session', a
     (await (await connect()).callTool({ name: 'read_session', arguments: { id: 'b', limit: 101 } }))
       .isError
   ).toBe(true)
+})
+it('read_session returns a long final message whole', async () => {
+  const text = 'x'.repeat(50_000)
+  vi.spyOn(sessions, 'transcriptSnapshot').mockReturnValue([
+    { kind: 'agent', id: '1', turnId: 'turn', content: [{ type: 'text', text }] }
+  ])
+  expect(await call('read_session', { id: 'b' })).toHaveProperty('lastAgentMessage', text)
 })
 it('read_session reports history that has not been loaded', async () => {
   store.update((state) => {
@@ -353,6 +362,7 @@ it('no agent-facing text mentions accounts or usage limits', async () => {
       pausedUntil: '2099-01-01T00:00:00Z',
       limitHit: {
         limitId: 'other',
+        at: '2030-01-01T00:00:00.000Z',
         window: null,
         resetsAt: '2099-01-01T00:00:00Z',
         estimated: false,
@@ -428,13 +438,13 @@ it('no agent-facing text mentions accounts or usage limits', async () => {
     .flatMap((session) => {
       const label = sessionLabel(store.get(), session.id)
       return [
-        turnEndReport(label, session.agent, {
+        turnEndReport(label, session.id, session.agent, {
           started: true,
           error: null,
           finalMessage: 'Parser updated'
         }),
         ...errors[session.agent].map((data) =>
-          turnEndReport(label, session.agent, {
+          turnEndReport(label, session.id, session.agent, {
             error: new RequestError(-32603, 'Account usage limit reached; resets at 18:00', data),
             started: true,
             finalMessage: ''
@@ -528,6 +538,10 @@ it('describes worktrees while keeping the taskId input', async () => {
     'in a worktree'
   )
   const createSession = tools.find(({ name }) => name === 'create_session')
+  for (const name of ['create_task', 'create_session'])
+    expect(tools.find((tool) => tool.name === name)?.description).toContain(
+      'longer than 12,000 characters'
+    )
   expect(createSession?.inputSchema.properties).toHaveProperty('taskId')
   expect(Object.keys(createSession?.inputSchema.properties ?? {}).sort()).toEqual([
     'agent',

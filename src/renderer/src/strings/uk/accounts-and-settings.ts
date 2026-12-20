@@ -96,6 +96,7 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
     rowMenu: 'Дії для {account}',
     moveSessions: 'Перемістити сесії',
     noSessionsToMove: 'Немає запущених сесій для переміщення',
+    openClaudeUsage: 'Відкрити використання Claude',
     grokSpend: '{cost} цього тижня',
     shortWindow: { fiveHour: '5 годин', weekly: 'Тиждень' },
     noPercent: '—',
@@ -119,6 +120,7 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
     hit: '{agent} вичерпав {window}. Скидання {time}.',
     estimated: ' (орієнтовно)',
     window: { fiveHour: '5-годинний ліміт', weekly: 'тижневий ліміт', usage: 'ліміт використання' },
+    modelWeeklyLimit: 'тижневий ліміт {model}',
     continue: 'Продовжити зараз',
     handoff: 'Передати іншому агенту',
     handoffTo: 'Передати {agent}',
@@ -139,6 +141,9 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
       countdown: 'через {time}',
       back: '⏸ з {time}'
     },
+    model: { fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' },
+    modelWeekly: '{model}: тиждень',
+    tone: { room: 'Запас', near: 'Майже', full: 'Вичерпано' },
     frozenTag: {
       until: '❄ до {time}',
       plain: '❄ заморожено'
@@ -173,6 +178,27 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
       moveTo: 'Перемістити на {label}',
       noOther: 'Немає іншого акаунта {vendor}, куди перемістити сесії. Вони залишаться на цьому.',
       moveFailed: 'Не вдалося перемістити всі сесії: {message}'
+    },
+    historyReadFailed:
+      'Не вдалося прочитати збережену історію лімітів ({code}). Нові показники зберігаються лише до перезапуску Moly; збережений файл залишається як є.',
+    historyWriteFailed: 'Не вдалося зберегти історію лімітів ({code}). Спробуємо ще раз.',
+    history: {
+      summary: {
+        one: '{account}: витрата лімітів за останній {count} день. {lines}',
+        few: '{account}: витрата лімітів за останні {count} дні. {lines}',
+        many: '{account}: витрата лімітів за останні {count} днів. {lines}'
+      },
+      empty: {
+        one: 'За останній {count} день ще немає показів.',
+        few: 'За останні {count} дні ще немає показів.',
+        many: 'За останні {count} днів ще немає показів.'
+      },
+      daysAgo: { one: '{count} день тому', few: '{count} дні тому', many: '{count} днів тому' },
+      line: '{label} {value}',
+      modelWeek: 'Тиждень · {model}',
+      end: 'зараз',
+      noValue: '–',
+      readFailed: 'Не вдалося прочитати історію лімітів: {message}'
     },
     short: { fiveHour: '5 год', weekly: 'Тиждень' },
     account: '{vendor} ({label})',
@@ -287,9 +313,6 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
       '{label}: потрібно ввійти знову. Промпт буде надіслано знову, щойно вхід буде виконано.',
     hitContinue: '{agent} вичерпав {window}. Продовжить о {time}.',
     hitReset: '{agent} вичерпав {window}. Скидання о {time}.',
-    fiveHour: '5-годинний ліміт',
-    weekly: 'тижневий ліміт',
-    usage: 'ліміт використання',
     resetNotice: 'Ліміт скинуто; продовжуємо.',
     resumed: '{agent} продовжує після скидання ліміту'
   },
@@ -331,7 +354,15 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
     stopFailed:
       'Не вдалося зупинити поточну роботу: {message}. Перемикання чекає, доки вона завершиться.',
     workingTitle: 'Ця сесія працює',
-    workingQuestion: 'Зупинити поточну роботу й продовжити на {label}?'
+    workingQuestion: 'Зупинити поточну роботу й продовжити на {label}?',
+    notSwitched: {
+      autoOff: 'Не перемкнено: автоматичне перемикання вимкнено (Налаштування).',
+      noOther: 'Не перемкнено: у цьому просторі немає іншого акаунта {agent}.',
+      allExhausted: 'Не перемкнено: інші акаунти {agent} теж досягли ліміту.',
+      frozen: 'Не перемкнено: акаунт {agent} із запасом заморожено.',
+      needSignIn: 'Не перемкнено: в акаунт {agent} із запасом треба увійти знову (Акаунти).',
+      failedRecently: 'Не перемкнено: перемикання на інший акаунт {agent} не вдалося.'
+    }
   },
   identity: {
     title: 'Профіль',
@@ -493,6 +524,20 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
     idleReaperHelp:
       'Зупиняє агентів після періоду бездіяльності, щоб звільнити пам’ять. Їхні чати лишаються доступними, а агенти знову підключаються, коли їх відкрити.',
     idleReaperInvalid: 'Введіть ціле число хвилин, більше за нуль.',
+    keepAgentsUpdated: 'Тримати Claude Code і Codex в актуальній версії',
+    keepAgentsUpdatedHelp:
+      'Moly Lab перевіряє версії раз на день і оновлює CLI, поки жодна її сесія не працює. Запущені сесії переходять на нову версію, щойно звільняються.',
+    cliUpdates: {
+      versions: 'Встановлена: {installed} · Остання: {latest}',
+      notFound: 'не знайдена',
+      unreadable: 'версію не вдалося прочитати',
+      notChecked: 'ще не перевірена',
+      checking: 'Перевірка…',
+      updated: 'Оновлено: {time}',
+      neverUpdated: 'Moly Lab її ще не оновлювала',
+      failed: 'Не вдалося оновити: {reason}',
+      checkNow: 'Перевірити зараз'
+    },
     tasksOnThisMac: 'Завдань одночасно на цьому Mac',
     machineStatus: {
       one: 'Цей Mac: {cores} ядро, {memoryGB} ГБ · зараз зайнято {busyPct}%',
@@ -751,5 +796,62 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
     back: 'назад',
     open: 'відпустіть, щоб відкрити',
     cancel: 'скасувати'
+  },
+  projectSecrets: {
+    badName:
+      'Назва секрету складається з латинських літер, цифр і підкреслень, до 128 знаків, і не починається з цифри.',
+    reservedName:
+      'Moly задає або захищає {name} у кожній сесії, тому це не може бути назвою секрету. Виберіть іншу назву.',
+    nameTaken: 'У проєкті вже є секрет {name}. Щоб змінити значення, використайте цю назву.',
+    emptyValue: 'Введіть значення секрету.',
+    multilineValue:
+      'Значення секрету має бути одним рядком, без розривів рядків і нульових символів.',
+    longValue: 'Значення секрету довше, ніж уміщує змінна середовища.',
+    unknown: 'У проєкті немає секрету {name}.',
+    saveFailed: 'Не вдалося зберегти секрет {name}: {reason}',
+    removeFailed: 'Не вдалося видалити секрет {name}: {reason}. Він лишається в проєкті.',
+    requestMissing: 'Цей запит секрету більше не чекає відповіді.',
+    notAsked: 'У цьому запиті не було {name}.',
+    valueRefused: '{name}: {reason}',
+    card: {
+      wants: {
+        one: '{agent} просить {count} секрет',
+        few: '{agent} просить {count} секрети',
+        many: '{agent} просить {count} секретів'
+      },
+      waiting: { one: 'Чекає на значення', few: 'Чекає на значення', many: 'Чекає на значення' },
+      show: 'Показати {name}',
+      decline: 'Відхилити',
+      keep: 'Кожне значення — один рядок, до {max} знаків. Агент дізнається назву і те, чи збережено значення, але не саме значення.',
+      saved: {
+        one: '{names}: збережено. Нові сесії в цьому проєкті отримають його; перезапустіть цю сесію, щоб передати його агенту.',
+        few: '{names}: збережено. Нові сесії в цьому проєкті отримають їх; перезапустіть цю сесію, щоб передати їх агенту.',
+        many: '{names}: збережено. Нові сесії в цьому проєкті отримають їх; перезапустіть цю сесію, щоб передати їх агенту.'
+      },
+      declined: 'Відхилено. Агенту сказали «ні» для {names}, і він продовжує без них.',
+      failed: 'Не вдалося відповісти на цей запит секрету.'
+    },
+    title: 'Секрети',
+    lead: 'Значення зберігаються у вашому Keychain. Кожна нова сесія в цьому проєкті отримує кожне з них як змінну середовища з цією назвою. Moly ніколи не показує значення, а агентам його не віддають у результатах інструментів.',
+    empty:
+      'Секретів поки немає. Додайте один, щоб його отримувала кожна нова сесія в цьому проєкті.',
+    add: 'Додати секрет',
+    test: 'Перевірити',
+    testing: 'Перевірка…',
+    notTested: 'Не перевірено',
+    tested: 'Щойно перевірено. Значення перевіряються, але не показуються.',
+    name: 'Назва',
+    value: 'Значення',
+    valueHint: 'Один рядок, до {max} знаків. Зберігається один раз і більше не показується.',
+    newValueFor: 'Нове значення для {name}',
+    replace: 'Замінити',
+    replaceName: 'Замінити {name}',
+    setValue: 'Задати значення',
+    setValueFor: 'Задати значення для {name}',
+    removeName: 'Видалити {name}',
+    removeAsk: 'Видалити {name}? Нові сесії його не отримають.',
+    restart: 'Запущені сесії зберігають попередній набір до перезапуску.',
+    save: 'Зберегти',
+    testFailed: 'Не вдалося перевірити секрети: {reason}'
   }
 }

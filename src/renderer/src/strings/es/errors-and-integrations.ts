@@ -98,7 +98,62 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
     onInProject: '{project} · activo en este proyecto',
     offInProject: '{project} · inactivo en este proyecto',
     spaceCount: { one: '{count} espacio', many: '{count} espacios' },
-    secretsMissing: { one: 'Falta {count} secreto', many: 'Faltan {count} secretos' }
+    secretsMissing: { one: 'Falta {count} secreto', many: 'Faltan {count} secretos' },
+    authorizationHint:
+      'Para Authorization, escribe el valor completo del encabezado: Bearer, un espacio y el token.',
+    import: {
+      open: 'Importar desde Claude Code y Codex',
+      title: 'Importar servidores MCP',
+      subtitle: 'Servidores encontrados en tus archivos de Claude Code y Codex',
+      target: 'Activar en',
+      targetHint: 'Los servidores importados se guardan una vez y solo se activan aquí.',
+      keychain: 'Los valores se copian al Llavero. Nada se guarda en texto plano.',
+      untouched: 'Tus archivos de Claude Code y Codex no se modifican. Moly Lab solo los lee.',
+      scanning: 'Leyendo tus archivos de Claude Code y Codex…',
+      summary:
+        '{found} encontrados · {fresh} nuevos · {added} ya añadidos · {refused} no se pueden importar',
+      selectAll: 'Seleccionar todos los nuevos',
+      clearAll: 'Quitar todos',
+      serverCount: { one: '{count} servidor', many: '{count} servidores' },
+      user: 'usuario',
+      project: 'proyecto',
+      inProject: 'proyecto {name}',
+      new: 'Nuevo',
+      added: 'Ya añadido',
+      refused: 'No se puede importar',
+      pick: 'Importar {name}',
+      needsValue: 'Falta un valor',
+      copied: '{names}: el valor se copia al Llavero.',
+      missing: 'El archivo no tiene valor para {names}. Lo añades después de importar.',
+      after:
+        'Todavía sin valor: {names}. Moly Lab los añade igualmente y marca el secreto como pendiente hasta que lo escribas en el campo oculto que se abre después de importar.',
+      confirm: { one: 'Importar {count} servidor', many: 'Importar {count} servidores' },
+      importing: 'Importando…',
+      empty: 'No se encontraron servidores',
+      emptyHint:
+        'Moly Lab buscó en tus archivos de Claude Code y Codex y en el .mcp.json de tus proyectos.',
+      rescan: 'Buscar de nuevo',
+      unreadable: 'No se pudo leer {file}: {reason}',
+      done: {
+        one: 'Se importó {count} servidor en {space}.',
+        many: 'Se importaron {count} servidores en {space}.'
+      },
+      skipped: 'Se omitió {name}: {reason}',
+      claudeUser: 'Claude Code · entradas de usuario y de proyectos',
+      mcpJson: 'Claude Code · archivo del proyecto',
+      codexFile: 'Codex',
+      nothingSelected: 'Nada seleccionado · Moly Lab vuelve a leer los archivos al importar',
+      selected: '{count} seleccionados · Moly Lab vuelve a leer los archivos al importar',
+      variable:
+        'El archivo nombra la variable {names}, no su valor. Añades el valor después de importar.',
+      sameName: 'Otra entrada también se llama {name}. Moly Lab importa solo una de ellas.',
+      needsSecret: '{name} necesita un secreto antes de que los agentes puedan usarlo.',
+      addSecret: 'Añadir secreto',
+      addSecretFor: 'Añadir secreto para {name}',
+      ready: 'Todo lo importado está listo.',
+      tag: 'Importado',
+      nothing: 'No se importó nada.'
+    }
   },
   comms: {
     statsLoadFailed:
@@ -304,6 +359,18 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
     output: 'Salida del instalador',
     noOutput: 'El instalador no mostró nada.',
     folders: 'Carpetas en las que buscó Moly Lab'
+  },
+  cliUpdate: {
+    npmPermission: 'npm no pudo escribir en {folder}: permiso denegado',
+    exitCode: 'La actualización se detuvo con el código de salida {code}',
+    lookupExitCode: 'La consulta de la última versión se detuvo con el código de salida {code}',
+    unreadableLatest: 'El canal de instalación no indicó ninguna versión que Moly Lab pueda leer',
+    belowMinimum:
+      'La actualización dejó la versión {version}; Moly Lab necesita {minimum} o posterior',
+    toolMissing: 'No se encontró {tool}',
+    timedOut: 'La actualización no terminó a tiempo',
+    stopped: 'La actualización se detuvo antes de terminar',
+    switchedOff: 'La actualización automática de Claude Code y Codex está desactivada'
   },
   cliCheck: {
     grokUnchecked: 'Grok {version} no se ha comprobado con Moly Lab (comprobadas: {checked}).'
@@ -523,6 +590,7 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
     conversationLimitInvalid: 'El número de resultados debe ser un número entero de al menos 1.',
     startLogFailed: 'No se pudo escribir el registro de inicio.',
     workInterrupted: 'La sesión se interrumpió.',
+    failedTurnGone: 'Este turno fallido ya se gestionó. Envía un mensaje nuevo.',
     grok: {
       noAccount: 'Primero añade una cuenta de Grok a este espacio',
       sandboxFileUnreadable:
@@ -534,6 +602,17 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
       keyEmpty: 'Pega una clave de API de Linear.',
       keyMalformed:
         'Pega una clave de API de Linear sin espacios, caracteres de control ni un prefijo Bearer repetido.'
+    },
+    fork: {
+      unsupported: '{agent} no puede bifurcar un chat.',
+      turnRunning:
+        'Esta respuesta aún se está escribiendo. Bifurca el chat cuando termine su turno.',
+      replyGone: 'Esta respuesta ya no está en el chat.',
+      noReply: 'Este turno no tiene una respuesta del agente desde la que bifurcar el chat.',
+      noMessageId:
+        'Esta respuesta la guardó una versión anterior de Moly Lab, así que no se puede bifurcar el chat desde ella.',
+      notStarted: 'El agente de este chat aún no ha empezado, así que no hay nada que bifurcar.',
+      failed: 'No se pudo bifurcar el chat: {message}'
     },
     archive: {
       busy: 'Espera a que terminen el turno, el trabajo en segundo plano, la compactación o el cambio de cuenta antes de archivar esta sesión.',
@@ -592,10 +671,15 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
       folderFailed:
         'No se pudo eliminar la carpeta {path} de este espacio: {message}. Sus proyectos ya no están; elimina el espacio de nuevo para terminar.',
       repoMissing: 'Falta la carpeta del repositorio {path}',
-      another: 'Hay otra eliminación en curso. Espera a que termine y vuelve a eliminar esto.'
+      another: 'Hay otra eliminación en curso. Espera a que termine y vuelve a eliminar esto.',
+      secretFailed:
+        'No se pudo eliminar el secreto {name} de {project}: {reason}. El proyecto se queda; elimínalo otra vez para terminar.',
+      secretsDeleted:
+        'Los secretos {names} de {project} ya se eliminaron; si el proyecto se queda, vuelve a guardarlos.'
     },
     permissions: {
       optionNotOffered: 'Esa opción no se ofrece para esta solicitud.',
+      otherSession: 'Esta solicitud pertenece a otra sesión.',
       unavailable:
         '{agent} no ofrece {mode} en esta sesión. Elige otro modo para este espacio en Ajustes.',
       failed: '{agent} no pudo cambiar a {mode}: {reason}',
@@ -689,6 +773,24 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
       commandRequired: 'Un servidor MCP stdio necesita un comando',
       envNameInvalid:
         'Los nombres de variables de entorno de MCP deben usar letras, dígitos y _, y no pueden empezar por un dígito',
+      importUnreadable: 'No se pudieron leer los servidores MCP de este archivo',
+      importSse:
+        'Usa SSE, que Moly Lab no admite. Si el servicio ofrece HTTP normal, añade ese servidor a mano.',
+      importTypeUnknown:
+        'Moly Lab no reconoce este tipo de servidor y no sabe cómo conectarse a él.',
+      importSubstitution:
+        'Usa variables ${…}, que Moly Lab no sustituye. Añádelo a mano con los valores escritos.',
+      importCredential:
+        'Parece que hay un secreto escrito en su dirección o en sus argumentos. Añádelo a mano y guarda el secreto en un encabezado o en una variable de entorno.',
+      importHeaders: 'Define más de un encabezado, y Moly Lab guarda uno por servidor.',
+      importHeaderHelper: 'Sus encabezados los genera un comando, y Moly Lab no ejecuta comandos.',
+      importWorkingDirectory: 'Define una carpeta de trabajo, y Moly Lab no puede establecerla.',
+      importFieldInvalid: 'Uno de sus campos no tiene un formato que Moly Lab pueda leer.',
+      importAdded: 'Ya está añadido a Moly Lab.',
+      importNameTaken: 'Moly Lab ya tiene otro servidor llamado {name}.',
+      importChanged: 'Cambió o ya no está en su archivo desde que se leyó la lista.',
+      importFieldsUnused:
+        'Define campos que su tipo de conexión no usa, así que Moly Lab perdería parte de la configuración.',
       nameCollision:
         'El servidor MCP “{name}” también está definido en {file}. Cámbiale el nombre en Ajustes → Servidores MCP.',
       migrationSaveFailed:
@@ -941,6 +1043,14 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
       noChangeNotReady:
         'La tarea {title} no está lista, así que no puede esperar sin cambios de código',
       noChangeNotWaiting: 'La tarea {title} no espera tu decisión por quedar sin cambios de código',
+      mergeBatch: {
+        running: 'Ya se están probando tareas juntas antes de fusionarlas',
+        none: 'No hay tareas probándose juntas antes de fusionarse',
+        members:
+          'Solo se pueden probar juntas tareas listas o que vuelven a ejecutar sus pruebas antes de fusionarse',
+        tooSmall: 'Una sola tarea no se puede dividir: la que queda es la que falló',
+        notLanded: 'No todas las tareas probadas juntas están ya en main'
+      },
       notMerged: 'La tarea {title} no está fusionada, así que no hay fusión que deshacer',
       fullRunGoing: 'Ya hay una ejecución completa de pruebas en curso',
       noFullRun: 'No hay ninguna ejecución completa de pruebas en curso',

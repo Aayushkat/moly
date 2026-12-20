@@ -12,6 +12,7 @@ function setup(): ReturnType<typeof defaultState> {
       name: 'Repo',
       slug: 'repo',
       repoPath: '/repo',
+      secrets: [],
       overrides: {}
     }
   ]

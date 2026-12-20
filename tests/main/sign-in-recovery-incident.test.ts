@@ -60,6 +60,7 @@ beforeEach(async () => {
       name: 'Repo',
       slug: 'repo',
       repoPath: root,
+      secrets: [],
       overrides: {}
     })
     for (const id of ['first', 'second']) {
@@ -90,6 +91,7 @@ beforeEach(async () => {
     isFocused: () => false
   })
   manager = new SessionManager({
+    nodeRunner: process.execPath,
     agentLogs: { target: async () => null, remove: async () => {} },
     images: new PromptImageStash(join(root, 'prompt-images')),
     isOnline: () => true,

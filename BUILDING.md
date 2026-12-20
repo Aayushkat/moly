@@ -43,7 +43,32 @@ On Windows there is no install command: `npm run package:win`, run on a Mac, wri
 certificate, notarized by Apple and stapled. It needs a **Developer ID Application** certificate in
 the login keychain (`CSC_NAME` picks one of several), a notarytool keychain profile named in
 `MOLY_NOTARY_PROFILE`, and a real `node_modules` from `npm ci`; it stops before building when any of
-them is missing.
+them is missing. Where no keychain profile can be stored, set `MOLY_NOTARY_KEY` (the path of an App
+Store Connect API key's `.p8` file), `MOLY_NOTARY_KEY_ID` and `MOLY_NOTARY_ISSUER` instead.
+
+`npm run package:win:release` writes the Windows installer signed through SSL.com eSigner: the app,
+its uninstaller and the installer, one signature each. It needs Java 11 or newer, SSL.com's
+CodeSignTool unpacked into the folder named in `CODE_SIGN_TOOL_PATH`, and the eSigner sign-in in
+`ES_USERNAME`, `ES_PASSWORD`, `ES_CREDENTIAL_ID` and `ES_TOTP_SECRET`.
+
+`node scripts/mac-sign-bundle.mjs <Moly Lab.app> <folder>` signs an app built elsewhere the same
+way, without npm: it signs the app with Developer ID, checks its entitlements and designated
+requirement, packs it into a `.dmg` (without the window layout `package:release` gives it) and
+signs, notarizes and staples that.
+
+The Release workflow (`.github/workflows/release.yml`) runs on GitHub for a `v*` tag that matches
+`package.json`'s version and opens a draft release with the `.dmg`, the installer and their
+checksums. Its secrets live in the `release` environment, whose reviewer approves each run and
+each re-run of failed jobs. The Mac app is built without secrets and signed by `mac-sign-bundle`
+in a separate job that runs no npm install and no build. The Windows installer is still signed
+while it is made, since its uninstaller is signed and packed inside it in the same step; it is then
+installed on a Windows runner to check that the installer, the app and its uninstaller are signed
+by the certificate whose SHA-256 fingerprint is in the repository variable `WINDOWS_SIGNER_SHA256`.
+Take that fingerprint from the certificate file downloaded from the SSL.com account (`openssl x509
+-in <file> -noout -fingerprint -sha256`, with `-inform DER` for a binary `.cer`), never from a
+signed file, and update it when the certificate is renewed. Build artifacts are kept for a week,
+so a run approved later than that is re-run in full. A re-run fills the draft an earlier attempt
+opened and stops without changes when the tag already has a published release.
 
 When the installed copy is such a release, `npm run app:install` signs the new build the same way,
 so macOS keeps the folder access it granted; without that certificate it stops and leaves the

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import type { LimitWindow, UsageFailureKind } from '../../shared/types'
+import type { LimitWindow, ModelWindow, UsageFailureKind } from '../../shared/types'
+import { MODEL_FAMILIES, modelFamily } from '../../shared/model-family'
 import { messageOf } from '../../shared/errors'
 import { claudeCredentials, type ClaudeCredentials } from '../secrets/claude-credentials'
 import { isRecord } from '../../shared/record'
@@ -47,6 +48,33 @@ export async function readClaudeAccessToken(
   return (await readClaudeSignIn(configDir, source, signal))?.accessToken ?? null
 }
 
+// These field names are undocumented and may change: unknown rows and fields are skipped rather
+// than failing the read.
+function parseWeeklyModels(body: Record<string, unknown>): ModelWindow[] {
+  const readings = new Map<ModelWindow['family'], LimitWindow>()
+  const keep = (family: ModelWindow['family'] | null, window: LimitWindow | null): void => {
+    if (family && window && window.usedPct > (readings.get(family)?.usedPct ?? -1)) {
+      readings.set(family, window)
+    }
+  }
+  if (Array.isArray(body.limits)) {
+    for (const row of body.limits) {
+      if (!isRecord(row) || row.kind !== 'weekly_scoped') continue
+      const model = isRecord(row.scope) && isRecord(row.scope.model) ? row.scope.model : null
+      const label = typeof model?.display_name === 'string' ? model.display_name : null
+      keep(modelFamily(label), usageWindow(row.percent, row.resets_at))
+    }
+  }
+  for (const family of MODEL_FAMILIES) {
+    const field = body[`seven_day_${family}`]
+    if (isRecord(field)) keep(family, usageWindow(field.utilization, field.resets_at))
+  }
+  return MODEL_FAMILIES.flatMap((family) => {
+    const window = readings.get(family)
+    return window ? [{ family, ...window }] : []
+  })
+}
+
 export async function fetchClaudeUsage(
   token: string,
   appVersion: string,
@@ -91,7 +119,13 @@ export async function fetchClaudeUsage(
     if (!isRecord(body)) return usageFailure('error')
     const map = (value: unknown): LimitWindow | null =>
       isRecord(value) ? usageWindow(value.utilization, value.resets_at) : null
-    return { ok: true, fiveHour: map(body.five_hour), weekly: map(body.seven_day) }
+    const weeklyModels = parseWeeklyModels(body)
+    return {
+      ok: true,
+      fiveHour: map(body.five_hour),
+      weekly: map(body.seven_day),
+      ...(weeklyModels.length > 0 && { weeklyModels })
+    }
   } catch {
     return usageFailure('error')
   } finally {

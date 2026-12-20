@@ -1,5 +1,5 @@
 import type { SpaceLookValue } from '../shared/space-look'
-import { DEFAULT_SPACE_ICON, firstSpaceColor } from '../shared/space-look'
+import { DEFAULT_SPACE_ICON, firstSpaceColor, SPACE_NAME_MAX_CHARS } from '../shared/space-look'
 import { basename } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
@@ -32,7 +32,7 @@ function spaceNameTaken(
 
 function spaceName(state: AppState, name: string, except?: string): string {
   const trimmed = name.normalize('NFC').trim()
-  if (!trimmed || trimmed.length > 40) throw new Error(t('space.invalidName'))
+  if (!trimmed || trimmed.length > SPACE_NAME_MAX_CHARS) throw new Error(t('space.invalidName'))
   if (
     !trimmed.replace(/[\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}\u2800]/gu, '') ||
     /\p{Bidi_Control}/u.test(trimmed)
@@ -134,6 +134,7 @@ export function addProject(draft: AppState, repoPath: string, spaceId: string): 
     spaceId,
     name,
     repoPath,
+    secrets: [],
     overrides: {},
     slug: projectSlug(
       name,

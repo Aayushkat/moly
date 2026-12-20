@@ -28,6 +28,7 @@
     "package:like": "node scripts/package-mac-like.mjs",
     "package:release": "node scripts/package-mac-release.mjs",
     "package:win": "npm run build && node scripts/package-win.mjs",
+    "package:win:release": "npm run build && node scripts/package-win.mjs --sign",
     "app:install": "npm run package:like -- \"/Applications/Moly Lab.app\" && rm -rf \"/Applications/Moly Lab.app\" && ditto \"dist/mac-arm64/Moly Lab.app\" \"/Applications/Moly Lab.app\" && (/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u \"dist/mac-arm64/Moly Lab.app\" || true) && /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f \"/Applications/Moly Lab.app\""
   },
   "devDependencies": {

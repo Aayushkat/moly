@@ -69,12 +69,20 @@ export const windowsFr: Translation<'fr'> = {
   spaceCommits: {
     fromMac: 'Depuis votre PC'
   },
+  projectSecrets: {
+    lead: 'Les valeurs restent dans le stockage chiffré de Moly Lab. Chaque nouvelle session de ce projet reçoit chacune d’elles comme variable d’environnement portant ce nom. Moly n’affiche jamais une valeur, et les agents n’en reçoivent jamais dans un résultat d’outil.'
+  },
   mcp: {
     lead: 'Configurez un serveur une fois, puis activez-le dans les espaces et projets qui l’utilisent. Les secrets restent dans le stockage chiffré de Moly Lab et parviennent aux sessions à leur démarrage.',
     stored: 'Enregistré chiffré',
     checking: 'Vérification du stockage chiffré',
     unread: 'Impossible de lire le stockage chiffré',
-    inKeychain: 'enregistré chiffré'
+    inKeychain: 'enregistré chiffré',
+    import: {
+      keychain:
+        'Les valeurs sont copiées dans le stockage chiffré de Moly Lab. Rien n’est gardé en clair.',
+      copied: '{names} : la valeur est copiée dans le stockage chiffré de Moly Lab.'
+    }
   },
   shortcuts: {
     help: 'Sélectionnez un raccourci, puis appuyez sur une nouvelle combinaison avec Ctrl ou Alt.',

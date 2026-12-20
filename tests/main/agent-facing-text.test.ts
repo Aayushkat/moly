@@ -86,7 +86,15 @@ function fixture(): {
   const state = defaultState()
   const ctx = { callerSessionId: 'a', spaceId: state.spaces[0].id, linear: false, jira: false }
   state.projects = [
-    { id: 'p', spaceId: ctx.spaceId, name: 'Repo', slug: 'repo', repoPath: '/repo', overrides: {} }
+    {
+      id: 'p',
+      spaceId: ctx.spaceId,
+      name: 'Repo',
+      slug: 'repo',
+      repoPath: '/repo',
+      secrets: [],
+      overrides: {}
+    }
   ]
   state.tasks = [taskOf('task', { projectId: 'p' })]
   state.sessions = [
@@ -164,6 +172,19 @@ it('reads only conversation items and status', () => {
     { kind: 'agent', text: 'Parser updated' },
     { kind: 'turn-end', text: 'end_turn' }
   ])
+})
+
+it('keeps the reason Moly did not switch out of read_session', () => {
+  const { state, ctx, items } = fixture()
+  const reasons = Object.values(en.switching.notSwitched).map((text) =>
+    text.replace('{agent}', 'Claude')
+  )
+  const withReasons: ChatItem[] = [
+    ...items,
+    ...reasons.map((text, i): ChatItem => ({ kind: 'notice', id: `why-${i}`, turnId: null, text }))
+  ]
+  const seen = JSON.stringify(readSession(state, withReasons, ctx, { id: 'b', limit: 50 }))
+  for (const reason of reasons) expect(seen).not.toContain(reason)
 })
 
 it('the linked-ticket rule mentions no account, usage or limit', () => {
@@ -331,8 +352,12 @@ describe('with Moly in another language', () => {
         state: 'Todo'
       }),
       envelope({ id: 'a', label: 'Fix parser', taskTitle: 'Fix parser' }, 'Hello'),
-      turnEndReport('Fix parser', 'claude', { error: null, finalMessage: 'Done', started: true }),
-      turnEndReport('Fix parser', 'claude', { error: null, finalMessage: '', started: false }),
+      turnEndReport('Fix parser', 'a', 'claude', {
+        error: null,
+        finalMessage: 'Done',
+        started: true
+      }),
+      turnEndReport('Fix parser', 'a', 'claude', { error: null, finalMessage: '', started: false }),
       readSession(
         { ...state, sessions: state.sessions.map((s) => ({ ...s, hasRunTurn: true })) },
         [],
@@ -478,7 +503,7 @@ describe('with Moly in another language', () => {
       explainTask(board, 'a', null, now, builds),
       orchestratorStatus(board, now, builds),
       explainTask(board, 'b', null, now, builds),
-      putAsideRefusal(findTask(board, 'a'), now),
+      putAsideRefusal(findTask(board, 'a'), now, board),
       checkPlan([draft, draft]),
       planDocument('Goal', board.tasks),
       fixGoalText(board, ['parser test'], null)

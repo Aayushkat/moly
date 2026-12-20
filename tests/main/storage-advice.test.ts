@@ -73,7 +73,15 @@ function stateWith(
   const state = defaultState()
   const spaceId = state.spaces[0].id
   state.projects = [
-    { id: 'project', spaceId, name: 'Repo', slug: 'repo', repoPath: '/repo', overrides: {} }
+    {
+      id: 'project',
+      spaceId,
+      name: 'Repo',
+      slug: 'repo',
+      repoPath: '/repo',
+      secrets: [],
+      overrides: {}
+    }
   ]
   state.tasks = tasks
   state.sessions = sessions

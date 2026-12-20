@@ -36,10 +36,11 @@ function setup(): {
 } {
   const state = defaultState()
   state.sessions.push(sessionOf('front', { taskId: 'task', frontend: true }), sessionOf('main'))
-  state.frontendTurns.push({
+  state.agentTurns.push({
     id: 'turn',
     taskId: 'task',
     sessionId: 'front',
+    frontend: true,
     startedAt: '',
     endedAt: null,
     before: 'before',
@@ -48,10 +49,13 @@ function setup(): {
     tooMany: null,
     notCovered: [],
     overlap: [],
+    alongside: [],
     reply: '',
     stopReason: null,
     error: null,
-    revertedAt: null
+    revertedAt: null,
+    revertedTo: null,
+    restore: null
   })
   const wc = Object.assign(new EventEmitter(), { isDestroyed: () => false })
   let dispatch: BeforeDispatchHandler = async () => {}
@@ -89,7 +93,7 @@ function setup(): {
     sendText,
     stopDispatch,
     stopWrite,
-    dispatch: (id = 'front') => dispatch(id, []),
+    dispatch: (id = 'front') => dispatch(id, [], 'turn'),
     write: (id = 'edit') => write('task', id),
     log: (message: string, level = 'error') => wc.emit('console-message', { level, message }),
     last: () => events.at(-1)
@@ -101,8 +105,8 @@ describe('console errors', () => {
     const s = setup()
     await s.dispatch()
     s.log('during')
-    s.state.frontendTurns[0].endedAt = 'done'
-    s.state.frontendTurns[0].reply = 'Edited.'
+    s.state.agentTurns[0].endedAt = 'done'
+    s.state.agentTurns[0].reply = 'Edited.'
     s.log('after reply')
     expect(s.last()).toEqual({
       sessionId: 'front',
@@ -162,7 +166,7 @@ describe('console errors', () => {
     const s = setup()
     await s.dispatch()
     s.log('during')
-    s.state.frontendTurns[0].endedAt = 'done'
+    s.state.agentTurns[0].endedAt = 'done'
     await vi.advanceTimersByTimeAsync(60_000)
     s.write()
     s.log('after-apply')
@@ -190,12 +194,12 @@ describe('console errors', () => {
 
   it('does not open a window without an open frontend turn', async () => {
     const s = setup()
-    s.state.frontendTurns[0].endedAt = 'done'
+    s.state.agentTurns[0].endedAt = 'done'
     await s.dispatch()
     s.log('closed turn')
     expect(s.events).toEqual([])
     expect(s.wc.listenerCount('console-message')).toBe(0)
-    s.state.frontendTurns = []
+    s.state.agentTurns = []
     await s.dispatch()
     s.log('no turn')
     expect(s.events).toEqual([])

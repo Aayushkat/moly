@@ -3,7 +3,7 @@ import { GitPullRequest, Plus } from 'lucide-react'
 import { shortcutLabel } from '../../../shared/shortcuts'
 import { currentPlatform } from '../platform'
 import type { AppState } from '../../../shared/types'
-import type { BoardCard } from '../board-model'
+import { bulkRefusal, pickReason, type BoardCard } from '../board-model'
 import type { BoardContent, RunningGroup } from '../board-menu'
 import { agentName, ageLabel } from '../format'
 import { sessionGlyph, sessionGlyphLabel } from '../glyphs'
@@ -16,6 +16,7 @@ import { AgentLogo } from './AgentLogo'
 import { LedRunning } from './BoardOrchestrators'
 import { BoardPage, BoardSection } from './BoardPage'
 import { PausedStatus } from './PausedStatus'
+import { PickBox } from './PickBox'
 import { NeedsYouList } from './NeedsYouList'
 import { SpaceTag } from './SpaceTag'
 import { StatusGlyph } from './StatusGlyph'
@@ -161,15 +162,26 @@ function Running({
       </h4>
       <ul>
         {group.cards.map((card) => (
-          <RunningRow key={card.sessionId} card={card} now={now} />
+          <RunningRow key={card.sessionId} card={card} worktree={group.lane.title} now={now} />
         ))}
       </ul>
     </section>
   )
 }
 
-function RunningRow({ card, now }: { card: BoardCard; now: Date }): React.JSX.Element {
+function RunningRow({
+  card,
+  worktree,
+  now
+}: {
+  card: BoardCard
+  worktree: string
+  now: Date
+}): React.JSX.Element {
   const session = useMoly((store) => store.state?.sessions.find(({ id }) => id === card.sessionId))
+  const task = useMoly((store) => store.state?.tasks.find(({ id }) => id === session?.taskId))
+  const refusal = bulkRefusal(session, task)
+  const reason = pickReason(refusal)
   const turnStartedAt = useMoly((store) => store.liveActivities[card.sessionId]?.turnStartedAt)
   const line =
     card.paused && session?.pausedUntil ? (
@@ -180,15 +192,19 @@ function RunningRow({ card, now }: { card: BoardCard; now: Date }): React.JSX.El
       card.lastLine
     )
   return (
-    <li className="row -mx-2 grid h-[34px] grid-cols-[14px_14px_96px_minmax(0,1fr)_44px] items-center gap-x-2.5 rounded-md px-2">
+    <li className="row -mx-2 grid h-[34px] grid-cols-[16px_14px_14px_96px_minmax(0,1fr)_44px] items-center gap-x-2.5 rounded-md px-2">
+      <PickBox sessionId={card.sessionId} name={card.name} worktree={worktree} refusal={refusal} />
       <StatusGlyph state={sessionGlyph(card)} label={sessionGlyphLabel(card)} />
       <AgentLogo agent={card.agent} />
       <span className="truncate font-medium">{card.name}</span>
-      <span
-        ref={card.status === 'running' ? pauseOffscreen : undefined}
-        className={`truncate text-xs text-muted ${card.status === 'running' ? 'caret' : ''}`}
-      >
-        {line}
+      <span className="flex min-w-0 gap-1 text-xs text-muted">
+        <span
+          ref={card.status === 'running' ? pauseOffscreen : undefined}
+          className={`truncate ${card.status === 'running' ? 'caret' : ''}`}
+        >
+          {line}
+        </span>
+        {reason && <span className="shrink-0">· {reason}</span>}
       </span>
       <span className="num text-right text-[11px] text-muted">
         {turnStartedAt && !card.paused ? ageLabel(turnStartedAt, now) : ''}

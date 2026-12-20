@@ -14,6 +14,9 @@ export const work: Pick<Translation<'fr'>, KeysOf<'work'>> = {
       'Des fichiers ont changé après ce point de contrôle : {paths}. Résolvez les conflits avant de revenir en arrière',
     unsafePath: 'Ce chemin n’est pas un fichier sûr dans le worktree',
     changed: 'Un fichier a changé pendant la capture du point de contrôle ; réessayez',
+    timedOut: 'L’enregistrement du point de contrôle a duré plus de {seconds} s et a été arrêté',
+    paused:
+      'Les points de contrôle sont suspendus dans ce worktree pendant {minutes} min après {count} enregistrements lents d’affilée',
     rollback:
       'Le retour en arrière a échoué et certains fichiers n’ont pas pu être restaurés ; leurs copies sont gardées à côté, en fichiers .moly-*'
   },
@@ -209,7 +212,8 @@ export const work: Pick<Translation<'fr'>, KeysOf<'work'>> = {
         'aucun agent ici ({agents}) ne voit la compétence {skill} ; rendez-la visible à l’un d’eux dans Skill Manager'
     },
     flow: {
-      invalid: 'Un préréglage de vérification demande au moins une compétence, chacune une seule fois.',
+      invalid:
+        'Un préréglage de vérification demande au moins une compétence, chacune une seule fois.',
       placeFailed:
         'Les compétences ajoutées n’ont pas toutes pu être placées dans l’espace de cette session, donc le préréglage de vérification reste inchangé. Les copies déjà placées restent dans l’espace.\n{reasons}',
       noSpace: 'Le projet de cette session n’a pas d’espace où placer les compétences ajoutées.'
@@ -306,6 +310,8 @@ export const work: Pick<Translation<'fr'>, KeysOf<'work'>> = {
       save: 'Enregistrer',
       saved: 'Enregistré sous « {name} » dans Skill Manager.',
       turnOff: 'Désactiver le préréglage de vérification pour cette session',
+      turnOffChecks: 'Désactiver les vérifications',
+      offHint: 'Aucune vérification ne sera lancée pour le nouveau travail dans cette session.',
       done: 'Terminés : {count}',
       empty:
         'Aucun élément de travail pour l’instant. L’agent en ouvre un pour chaque partie du travail.'

@@ -4,19 +4,13 @@ import type { KeysOf } from '../groups'
 export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
   localMerge: {
     locked: 'El trabajo de esta sesión se está fusionando en la carpeta local',
+    pulling: 'Los cambios nuevos de la carpeta local se están incorporando a esta rama',
     notOffered: 'Moly no lleva el trabajo de esta sesión a la carpeta local.',
+    askedToCommit: 'Se pidió a {sessions} hacer commit de los archivos aún no guardados en git.',
+    nothingToCommit: 'Ya no queda ningún archivo sin commit. Vuelve a intentar la fusión.',
     refused: {
-      mainDirty:
-        'La carpeta local tiene cambios sin guardar en git. Haz commit de ellos o guárdalos con stash y vuelve a fusionar. No se cambió nada.',
-      detached:
-        'La carpeta local no está en ninguna rama. Cámbiala a {target} y vuelve a fusionar. No se cambió nada.',
-      notOnTarget:
-        'La carpeta local está en {current}, no en {target}. Cámbiala a {target} y vuelve a fusionar. No se cambió nada.',
-      worktreeDirty:
-        'La sesión tiene cambios sin commit: {paths}. Pídele que haga commit y vuelve a fusionar. No se cambió nada.',
-      nothingToMerge: 'La rama {branch} no tiene commits que {target} no tenga ya',
-      untrackedDiffer:
-        'La carpeta local tiene archivos fuera de git que {branch} añade con otro contenido: {paths}. Muévelos o elimínalos y vuelve a fusionar. No se cambió nada.'
+      pullFailed:
+        'No se pudieron traer los cambios nuevos de {target} a {branch}: {reason}. No se fusionó nada en la carpeta local.'
     },
     undo: {
       none: 'Moly no ha fusionado este trabajo en la carpeta local, así que no hay nada que deshacer.',
@@ -55,16 +49,59 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
       inFolder: 'Este trabajo ya está en tu carpeta local.',
       undo: 'Deshacer',
       openFolder: 'Abrir carpeta',
-      unsaved:
-        'No fusionado: la carpeta local tiene cambios sin guardar en git. Haz commit de ellos o guárdalos con stash e inténtalo de nuevo. No se cambió nada.',
+      refused: {
+        unsaved: {
+          one: '{count} archivo de la carpeta local tiene cambios sin guardar en git, así que no se fusionó nada.',
+          many: '{count} archivos de la carpeta local tienen cambios sin guardar en git, así que no se fusionó nada.'
+        },
+        uncommitted: {
+          one: '{count} archivo aún no está guardado en git, así que no se fusionó nada.',
+          many: '{count} archivos aún no están guardados en git, así que no se fusionó nada.'
+        },
+        detached:
+          'La carpeta local no está en ninguna rama, así que no se fusionó nada. Cámbiala a {target} e inténtalo de nuevo.',
+        notOnTarget:
+          'La carpeta local está en {current}, no en {target}, así que no se fusionó nada. Cámbiala a {target} e inténtalo de nuevo.',
+        untrackedDiffer: {
+          one: '{count} archivo fuera de git en la carpeta local difiere de este trabajo, así que no se fusionó nada. Muévelo o elimínalo e inténtalo de nuevo.',
+          many: '{count} archivos fuera de git en la carpeta local difieren de este trabajo, así que no se fusionó nada. Muévelos o elimínalos e inténtalo de nuevo.'
+        }
+      },
+      waits: {
+        unsaved: {
+          one: '{count} archivo de la carpeta local tiene cambios sin guardar en git, así que no se fusionó nada. Se fusionará solo en cuanto se guarden los cambios.',
+          many: '{count} archivos de la carpeta local tienen cambios sin guardar en git, así que no se fusionó nada. Se fusionará solo en cuanto se guarden los cambios.'
+        },
+        uncommitted: {
+          one: '{count} archivo aún no está guardado en git, así que no se fusionó nada. Se fusionará solo en cuanto se guarde.',
+          many: '{count} archivos aún no están guardados en git, así que no se fusionó nada. Se fusionará solo en cuanto se guarden.'
+        },
+        detached:
+          'La carpeta local no está en ninguna rama, así que no se fusionó nada. Se fusionará solo en cuanto vuelva a {target}.',
+        notOnTarget:
+          'La carpeta local está en {current}, no en {target}, así que no se fusionó nada. Se fusionará solo en cuanto vuelva a {target}.',
+        untrackedDiffer: {
+          one: '{count} archivo fuera de git en la carpeta local difiere de este trabajo, así que no se fusionó nada. Se fusionará solo en cuanto se mueva o elimine.',
+          many: '{count} archivos fuera de git en la carpeta local difieren de este trabajo, así que no se fusionó nada. Se fusionará solo en cuanto se muevan o eliminen.'
+        }
+      },
       tryAgain: 'Reintentar',
       clash:
-        'No fusionado: este trabajo choca con cambios más recientes de la carpeta local. No se cambió nada.',
-      askFix: 'Pedir a la sesión que lo arregle',
+        'Tu carpeta cambió en los mismos lugares que este trabajo. La sesión no pudo combinarlos.',
+      fixIt: 'Arreglarlo',
+      askToCommit: 'Pedir que haga commit',
+      more: 'Más',
+      fileCount: { one: '{count} archivo', many: '{count} archivos' },
       given: 'Con el orquestador: número {place} en su cola de fusión.',
       openInOrchestrator: 'Abrir en el orquestador',
       files: 'Archivos',
+      showFiles: 'Mostrar archivos',
+      hideFiles: 'Ocultar archivos',
       savePatch: 'Guardar como parche'
+    },
+    fixing: {
+      text: 'Arreglando un conflicto con cambios más recientes',
+      stop: 'Detener'
     }
   },
   startGate: {
@@ -96,7 +133,31 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
     firstRunTitle: 'Añade un proyecto para empezar',
     firstRunBody:
       'Elige una carpeta de tu Mac y dile a un agente qué construir. Todo lo que te necesite aparecerá aquí.',
-    addProjectFolder: 'Añadir carpeta de proyecto'
+    addProjectFolder: 'Añadir carpeta de proyecto',
+    bulk: {
+      answers: 'Se tomará como la respuesta',
+      pick: 'Elegir «{name}» en «{worktree}» para responder a varias sesiones a la vez',
+      cannotPick: '«{name}» en «{worktree}» no se puede elegir: {reason}',
+      replyTo: { one: 'Responder a {count} sesión', many: 'Responder a {count} sesiones' },
+      clear: 'Borrar',
+      clearKey: 'Esc borra',
+      failure: 'No enviado a «{name}»: {message}',
+      to: { one: 'Para {count} sesión', many: 'Para {count} sesiones' },
+      message: 'Responder a todas las sesiones',
+      placeholder: 'Escribe una respuesta para todas las sesiones de arriba',
+      send: 'Enviar',
+      sending: 'Enviando…',
+      sendKey: 'Enter envía · Shift+Enter añade una línea',
+      remove: 'Quitar «{name}» en «{worktree}»',
+      partial:
+        'Enviado a {sent} de {total}. No se envió a las sesiones de abajo; tu texto se conserva.',
+      reason: {
+        gone: 'Ya no está disponible',
+        removing: 'Se está eliminando',
+        checker: 'Hace una revisión para otra sesión',
+        led: 'La dirige el orquestador'
+      }
+    }
   },
   needsYou: {
     allowKey: 'Y',
@@ -294,9 +355,13 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
       waitsUntil: 'Espera · sigue a las {time}',
       waitsConnection: 'Espera · a la conexión',
       waitsForSlot: 'Espera un hueco libre',
+      inMergeQueue: 'Lista · en la cola de fusión (n.º {place})',
+      readyAfter: 'Lista · espera a que se fusione {titles}',
       mergesOnItsOwn: 'Lista · se fusiona sola',
-      mergesNext: 'Se fusiona ahora · las demás esperan',
-      waitsForMerge: 'Espera a que se fusione {title}',
+      testedTogether: {
+        one: 'Lista · en la cola de fusión · se prueba junto con {count} más',
+        many: 'Lista · en la cola de fusión · se prueba junto con {count} más'
+      },
       doneAt: '{at} · se va {leaves}',
       answer: 'Responder',
       decide: 'Decidir'
@@ -405,6 +470,11 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
       agent: 'Agente',
       agentNotStarted: 'sin iniciar',
       waitsFor: 'Espera',
+      inMergeQueue: 'En la cola de fusión (n.º {place})',
+      testedTogether: {
+        one: 'En la cola de fusión · se prueba junto con {count} más',
+        many: 'En la cola de fusión · se prueba junto con {count} más'
+      },
       waits: {
         nothing: 'Nada',
         answer: 'Tu respuesta',
@@ -416,7 +486,6 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
         connection: 'La conexión; lo reintenta sola',
         after: '{titles}: hasta estar {where}',
         afterFirst: '{titles}: terminar antes',
-        merge: 'Que se fusione {title}',
         slotAuto:
           'Hueco para otra tarea · Auto ejecuta una tarea por núcleo, hasta el 90% de los núcleos de este equipo',
         slot: 'Un hueco libre · {count} a la vez',
@@ -1154,6 +1223,8 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
       autopilot: 'Fusionada sola'
     },
     autoMergeWaits: '{title} espera la fusión automática: {reason}',
+    mergeBatchAlone:
+      'Moly no pudo probar y fusionar {titles} juntas, así que la siguiente tarea se fusiona sola: {reason}',
     acceptAskedRefused:
       'Pediste aceptar {title} cuando terminaran sus agentes, pero no se aceptó: {reason}',
     acceptAskedBackToChecks: 'volvió a sus comprobaciones. Acéptala de nuevo cuando esté lista',
@@ -1212,8 +1283,10 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
         '{title} necesita primero {dependency}, y {dependency} aún no ha terminado. No se cambió nada.',
       mergeFailed: 'No se pudo fusionar {branch} en {target}: {reason}. No se cambió nada.'
     },
+    batchFailed:
+      'Las tareas {branches} no se pudieron poner en {target}: {reason}. No se cambió nada.',
     asideNotAdded:
-      'La rama {branch} se fusionó, pero git no pudo volver a incorporar los archivos que estaban fuera de git: {reason}. Si la carpeta del proyecto los muestra como cambiados, añádelos con git add.',
+      'Fusión de {branch} hecha, pero git no pudo volver a incorporar los archivos que estaban fuera de git: {reason}. Si la carpeta del proyecto los muestra como cambiados, añádelos con git add.',
     asideNotPutBack:
       'No se pudieron devolver los archivos fuera de git apartados para fusionar {branch}: {reason}. Están en {path}.',
     inTheWay: {

@@ -172,6 +172,7 @@ it('a hand-added Higgsfield server has no switch in a space or project', () => {
     name: 'P',
     slug: 'p',
     repoPath: '/repo',
+    secrets: [],
     overrides: {}
   }
   mockMoly({ listPlugins: async () => [] })

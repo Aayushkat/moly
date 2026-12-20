@@ -253,6 +253,23 @@ it('marks the strip’s question so the chat can show which task it asked about'
   ])
 })
 
+it('carries the images note of an answer into its message', () => {
+  const messages = threadConverter()([
+    {
+      kind: 'user',
+      id: 'answer',
+      turnId: 'turn',
+      content: [text('Yes, file it')],
+      answerImages: { count: 2, queuedEntryId: 'entry' }
+    },
+    { kind: 'user', id: 'plain', turnId: 'next', content: [text('Thanks')] }
+  ])
+  expect(messages.map((message) => message.metadata?.custom?.answerImages)).toEqual([
+    { count: 2, queuedEntryId: 'entry' },
+    undefined
+  ])
+})
+
 it('renders inter-session messages as notices rather than human prompts', () => {
   const messages = threadConverter()([
     {

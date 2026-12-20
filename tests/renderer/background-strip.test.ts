@@ -108,6 +108,7 @@ it('a finished spawned session leaves the strip but stays in the sidebar and in 
       name: 'Repo',
       slug: 'repo',
       repoPath: '/repo',
+      secrets: [],
       overrides: {}
     }
   ]

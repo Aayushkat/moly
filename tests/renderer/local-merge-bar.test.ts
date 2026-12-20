@@ -20,6 +20,7 @@ const api = {
   notNowLocalMerge: vi.fn(async () => {}),
   giveLocalMergeToOrchestrator: vi.fn(async () => {}),
   askSessionToFix: vi.fn(async () => {}),
+  askToCommit: vi.fn(async () => {}),
   saveLocalMergePatch: vi.fn(async () => {}),
   openProjectFolder: vi.fn(async () => {}),
   openOrchestrator: vi.fn(async () => ({ sessionId: 'home-chat', created: false })),
@@ -55,6 +56,12 @@ function glyph(container: HTMLElement): string | null | undefined {
 
 function buttons(container: HTMLElement): string[] {
   return [...container.querySelectorAll('button')].map((element) => element.textContent ?? '')
+}
+
+function menuItems(container: HTMLElement): string[] {
+  return [...container.querySelectorAll('[role="menuitem"]')].map(
+    (element) => element.textContent ?? ''
+  )
 }
 
 it('asks with the count of commits not in the folder and wires each choice', async () => {
@@ -122,11 +129,8 @@ it('leaves out Give to orchestrator where the project has no orchestrator', asyn
   const ask = await shown({ kind: 'ask', ahead: 2, orchestrator: false })
   expect(buttons(ask.container)).not.toContain('Give to orchestrator')
   const clash = await shown({ kind: 'clash', files: ['a.ts'], orchestrator: false })
-  expect(buttons(clash.container)).toEqual([
-    'Ask the session to fix it',
-    'Try again',
-    'Save as patch'
-  ])
+  await click(button(clash.container, 'More'))
+  expect(menuItems(clash.container)).toEqual(['Try again', 'Save as patch'])
 })
 
 it('after a merge offers Undo and Open folder under a check', async () => {
@@ -175,10 +179,10 @@ it('hides the merged bar through the task action and rereads the hidden record',
 it.each<Bar>([
   { kind: 'ask', ahead: 1, orchestrator: false },
   { kind: 'in-folder' },
-  { kind: 'unsaved', files: [] },
+  { kind: 'refused', reason: 'unsaved', files: [] },
   { kind: 'clash', files: [], orchestrator: false },
   { kind: 'given', place: 1 }
-])('does not offer Hide on the $kind bar', async (bar) => {
+])('does not offer Hide on the $kind bar', async (bar: Bar) => {
   const { container } = await shown(bar)
   expect(container.querySelector(`button[aria-label="${t('localMerge.bar.hide')}"]`)).toBeNull()
 })
@@ -192,35 +196,119 @@ it('says the work is in the folder already under a check and opens the folder', 
   expect(api.openProjectFolder).toHaveBeenCalledWith('p')
 })
 
-it('lists the unsaved files under a triangle and tries again', async () => {
-  const { container } = await shown({ kind: 'unsaved', files: ['src/app.ts', 'README.md'] })
-  expect(container.textContent).toContain(t('localMerge.bar.unsaved'))
+const fileList = (container: HTMLElement): (string | null)[] =>
+  [...container.querySelectorAll(`ul[aria-label="${t('localMerge.bar.files')}"] li`)].map(
+    (item) => item.textContent
+  )
+
+it('shows a refusal after Always merge in the bar, its files folded, with no error anywhere', async () => {
+  const state = stateOf()
+  const view = await shown({ kind: 'ask', ahead: 1, orchestrator: false }, state)
+  const refused: Bar = {
+    kind: 'refused',
+    reason: 'uncommitted',
+    files: ['src/app.ts', 'README.md'],
+    waits: true
+  }
+  api.readLocalMerge.mockResolvedValue(refused)
+  await click(button(view.container, 'Always merge'))
+  const after = stateOf(
+    {},
+    { localMerge: { refused: { kind: 'uncommitted', files: [], tip: 'a' } } }
+  )
+  view.rerender(
+    createElement(LocalMergeBar, { state: after, session: after.sessions[0], task: after.tasks[0] })
+  )
+  await flush()
+  const { container } = view
+  expect(container.textContent).toContain(
+    '2 files are not saved in git yet, so nothing was merged. Will merge on its own once the files are saved.'
+  )
+  expect(container.textContent).not.toContain('session')
   expect(glyph(container)).toBe(t('status.warning'))
-  const files = container.querySelector(`ul[aria-label="${t('localMerge.bar.files')}"]`)
-  expect([...(files?.querySelectorAll('li') ?? [])].map((item) => item.textContent)).toEqual([
-    'src/app.ts',
-    'README.md'
-  ])
+  expect(fileList(container)).toEqual([])
+  expect(buttons(container)).toEqual(['Show files', 'Ask to commit', 'Try again', 'Save as patch'])
+  await click(button(container, 'Show files'))
+  expect(fileList(container)).toEqual(['src/app.ts', 'README.md'])
+  await click(button(container, 'Hide files'))
+  expect(fileList(container)).toEqual([])
+  expect(useMoly.getState().actionErrors['s']).toBeUndefined()
+  expect(useMoly.getState().appError).toBeNull()
+  await click(button(container, 'Try again'))
+  expect(api.mergeIntoLocal).toHaveBeenLastCalledWith('s', false)
+  await click(button(container, 'Ask to commit'))
+  expect(api.askToCommit).toHaveBeenCalledWith('s')
+})
+
+it.each<[Bar, string]>([
+  [
+    { kind: 'refused', reason: 'unsaved', files: ['README.md'] },
+    '1 file in the local folder has changes not saved in git, so nothing was merged.'
+  ],
+  [
+    { kind: 'refused', reason: 'untrackedDiffer', files: ['a.txt', 'b.txt'] },
+    '2 files outside git in the local folder differ from this work, so nothing was merged.'
+  ],
+  [
+    { kind: 'refused', reason: 'detached', target: 'main' },
+    'The local folder is not on a branch, so nothing was merged. Switch it to main'
+  ],
+  [
+    { kind: 'refused', reason: 'notOnTarget', current: 'other', target: 'main' },
+    'The local folder is on other, not main, so nothing was merged.'
+  ],
+  [
+    { kind: 'refused', reason: 'unsaved', files: ['README.md'], waits: true },
+    '1 file in the local folder has changes not saved in git, so nothing was merged. Will merge on its own once the change is saved.'
+  ],
+  [
+    { kind: 'refused', reason: 'notOnTarget', current: 'other', target: 'main', waits: true },
+    'The local folder is on other, not main, so nothing was merged. Will merge on its own once it is back on main.'
+  ],
+  [
+    { kind: 'refused', reason: 'untrackedDiffer', files: ['a.txt'], waits: true },
+    'Will merge on its own once it is moved or deleted.'
+  ]
+])('says why the merge was refused in one line: %o', async (bar, text) => {
+  const { container } = await shown(bar)
+  expect(container.textContent).toContain(text)
+  expect(buttons(container).includes('Show files')).toBe('files' in bar)
+})
+
+it('on a clash offers Fix it, keeps the rest in More and folds the files behind their count', async () => {
+  const files = Array.from({ length: 12 }, (_, index) => `src/f${index}.ts`)
+  const { container } = await shown({ kind: 'clash', files, orchestrator: true })
+  expect(container.textContent).toContain(
+    'Your folder changed in the same places as this work. The session could not combine them.'
+  )
+  expect(glyph(container)).toBe(t('status.warning'))
+  expect(buttons(container)).toEqual(['Fix it', 'More', '12 files'])
+  expect(fileList(container)).toEqual([])
+  await click(button(container, '12 files'))
+  expect(fileList(container)).toEqual(files)
+  await click(button(container, 'Fix it'))
+  expect(api.askSessionToFix).toHaveBeenCalledWith('s')
+  await click(button(container, 'More'))
+  expect(menuItems(container)).toEqual(['Try again', 'Give to orchestrator', 'Save as patch'])
   await click(button(container, 'Try again'))
   expect(api.mergeIntoLocal).toHaveBeenCalledWith('s', false)
+  await click(button(container, 'More'))
+  await click(button(container, 'Give to orchestrator'))
+  await click(button(container, t('common.cancel')))
+  expect(api.giveLocalMergeToOrchestrator).not.toHaveBeenCalled()
+  await click(button(container, 'More'))
   await click(button(container, 'Save as patch'))
   expect(api.saveLocalMergePatch).toHaveBeenCalledWith('t')
 })
 
-it('names the clashing files; asks the session to fix them, tries again, gives or saves the work', async () => {
-  const { container } = await shown({ kind: 'clash', files: ['src/app.ts'], orchestrator: true })
-  expect(container.textContent).toContain(t('localMerge.bar.clash'))
-  expect(container.textContent).toContain('src/app.ts')
-  expect(glyph(container)).toBe(t('status.warning'))
-  await click(button(container, 'Ask the session to fix it'))
-  expect(api.askSessionToFix).toHaveBeenCalledWith('s')
-  await click(button(container, 'Try again'))
-  expect(api.mergeIntoLocal).toHaveBeenCalledWith('s', false)
-  await click(button(container, 'Give to orchestrator'))
-  await click(button(container, t('common.cancel')))
-  expect(api.giveLocalMergeToOrchestrator).not.toHaveBeenCalled()
+it('closes More after a choice', async () => {
+  const { container } = await shown({ kind: 'clash', files: ['a.ts'], orchestrator: false })
+  const more = button(container, 'More')
+  await click(more)
+  expect(more.getAttribute('aria-expanded')).toBe('true')
   await click(button(container, 'Save as patch'))
-  expect(api.saveLocalMergePatch).toHaveBeenCalledWith('t')
+  expect(container.querySelector('[role="menu"]')).toBeNull()
+  expect(more.getAttribute('aria-expanded')).toBe('false')
 })
 
 it('a clash git named no files for shows no file list', async () => {
@@ -285,4 +373,14 @@ it('reads again once the turn ends and hides the bar read before it', async () =
     createElement(LocalMergeBar, { state, session: state.sessions[0], task: state.tasks[0] })
   )
   expect(view.container.textContent).toBe('')
+})
+
+it('folds the file list again when the bar turns to another refusal', async () => {
+  const { container } = await shown({ kind: 'clash', files: ['a.ts'], orchestrator: false })
+  await click(button(container, '1 file'))
+  expect(fileList(container)).toEqual(['a.ts'])
+  api.readLocalMerge.mockResolvedValue({ kind: 'refused', reason: 'uncommitted', files: ['b.ts'] })
+  await act(async () => window.dispatchEvent(new Event('focus')))
+  expect(container.textContent).toContain('1 file is not saved in git yet')
+  expect(fileList(container)).toEqual([])
 })

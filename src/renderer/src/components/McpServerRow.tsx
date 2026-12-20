@@ -1,4 +1,5 @@
 import {
+  Check,
   ChevronDown,
   FolderGit2,
   Globe,
@@ -40,11 +41,13 @@ function summary(reachesAgents: boolean, view: McpServerView): ReactNode {
 export function McpServerRow({
   state,
   server,
+  imported = false,
   editing,
   onEditing
 }: {
   state: AppState
   server: McpServerConfig
+  imported?: boolean
   editing: boolean
   onEditing: (editing: boolean) => void
 }): React.JSX.Element {
@@ -57,9 +60,11 @@ export function McpServerRow({
   const view = mcpServerView(server, status, state.spaces, state.projects)
   const reachesAgents = givenToAgents(server)
   const Icon = server.transport === 'http' ? Globe : SquareTerminal
+  // An open form forces its row open.
+  const shown = open || editing
   const toggle = (): void => {
-    if (open && editing) onEditing(false)
-    setOpen(!open)
+    if (editing) onEditing(false)
+    setOpen(!shown)
   }
   const remove = (): void => {
     setBusy(true)
@@ -73,7 +78,7 @@ export function McpServerRow({
     <div>
       <button
         type="button"
-        aria-expanded={open}
+        aria-expanded={shown}
         aria-controls={bodyId}
         className="flex min-h-[52px] w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-fill focus-visible:outline-offset-[-2px]"
         onClick={toggle}
@@ -82,7 +87,15 @@ export function McpServerRow({
           <Icon aria-hidden="true" className="size-4" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block font-medium">{server.name}</span>
+          <span className="flex items-center gap-2 font-medium">
+            {server.name}
+            {imported && (
+              <span className="inline-flex items-center gap-1 rounded border border-line-strong px-1.5 text-[11px] font-normal text-fg-2">
+                <Check aria-hidden="true" className="size-[11px]" />
+                {t('mcp.import.tag')}
+              </span>
+            )}
+          </span>
           <span className="num block truncate text-xs text-muted">{commandLine(server)}</span>
         </span>
         <span className="shrink-0 text-xs whitespace-nowrap text-muted">
@@ -90,10 +103,10 @@ export function McpServerRow({
         </span>
         <ChevronDown
           aria-hidden="true"
-          className={`size-3.5 shrink-0 text-muted ${open ? 'rotate-180' : ''}`}
+          className={`size-3.5 shrink-0 text-muted ${shown ? 'rotate-180' : ''}`}
         />
       </button>
-      {open && (
+      {shown && (
         <div id={bodyId} className="grid gap-3 pt-0.5 pr-3.5 pb-3.5 pl-[54px]">
           <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[12.5px]">
             <dt className="text-muted">{t('mcp.connection')}</dt>
@@ -210,7 +223,15 @@ export function McpServerRow({
               {t('common.remove')}
             </button>
           </div>
-          {editing && <McpForm server={server} onClose={() => onEditing(false)} />}
+          {editing && (
+            <McpForm
+              server={server}
+              onClose={() => {
+                setOpen(true)
+                onEditing(false)
+              }}
+            />
+          )}
           {error && (
             <p role="alert" className="text-st-error">
               {error}

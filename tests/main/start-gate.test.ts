@@ -60,6 +60,7 @@ async function fixture(readUsedPct?: () => Promise<number | null>): Promise<{
       name: 'repo',
       slug: 'repo',
       repoPath: root,
+      secrets: [],
       overrides: {}
     })
     draft.tasks.push(taskOf('task', { worktreePath: root }))
@@ -68,6 +69,7 @@ async function fixture(readUsedPct?: () => Promise<number | null>): Promise<{
   let usedPct: number | null = 0
   const events: MolyEvent[] = []
   const deps: SessionManagerDeps = {
+    nodeRunner: process.execPath,
     agentLogs: { target: async () => null, remove: async () => {} },
     images: new PromptImageStash(join(root, 'prompt-images')),
     store,
@@ -84,7 +86,8 @@ async function fixture(readUsedPct?: () => Promise<number | null>): Promise<{
     launchDeps: {
       baseEnv: {},
       readSecret: async () => null,
-      configuredMcpNames: async () => ({ file: join(root, '.claude.json'), names: [] }),
+      readAccountConfig: async () => ({ file: join(root, '.claude.json'), names: [] }),
+      claudePrecomputeAllowed: async () => true,
       hasRemote: async () => true,
       worktreeGitDirs: async () => null,
       repoBaseRef: async () => 'refs/heads/main',

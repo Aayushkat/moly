@@ -23,6 +23,7 @@ it('a menu left open when the control turns disabled offers nothing to pick', as
     name: 'Repo',
     slug: 'repo',
     repoPath: '/repo',
+    secrets: [],
     overrides: {}
   })
   state.tasks.push(taskOf('t'))

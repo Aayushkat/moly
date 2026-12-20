@@ -48,6 +48,7 @@ describe('AcpSession', () => {
       onQuestion,
       cwd,
       pathValue: process.env['PATH'] ?? '',
+      nodeRunner: process.execPath,
       baseEnv: process.env,
       onPermission:
         onPermission ?? (() => Promise.reject(new Error('Unexpected permission request')))
@@ -286,6 +287,45 @@ describe('AcpSession', () => {
     ])
   })
 
+  it('forkSession opens a session holding the history up to the named message, with its _meta', async () => {
+    const first = await start()
+    const { sessionId } = await first.newSession()
+    const updates = collectUpdates(first)
+    await first.prompt('MESSAGE one')
+    await first.prompt('MESSAGE two')
+    const reply = updates.find((update) => update.sessionUpdate === 'agent_message_chunk')
+    const messageId = reply && 'messageId' in reply ? reply.messageId : undefined
+    const meta = {
+      jetbrains: {
+        air: {
+          fork: {
+            version: 1,
+            messageId: messageId ?? '',
+            messageFingerprint: '',
+            messageOccurrence: 1
+          }
+        }
+      }
+    } as const
+
+    const second = await start()
+    expect(second.canFork).toBe(true)
+    const forked = await second.forkSession(sessionId, meta, [], 'rules')
+
+    const third = await start()
+    const replayed = collectUpdates(third)
+    await third.loadSession(forked.sessionId)
+    expect(agentText(replayed)).toEqual(['one'])
+    const sent = collectUpdates(second)
+    await second.prompt('META')
+    expect(JSON.parse(agentText(sent).join(''))).toEqual(meta)
+  })
+
+  it('reports no fork capability for an agent that cannot fork', async () => {
+    vi.stubEnv('FAKE_AGENT_NO_FORK', '1')
+    expect((await start()).canFork).toBe(false)
+  })
+
   it('gives IMAGE tool calls unique ids across turns', async () => {
     const session = await start()
     await session.newSession()
@@ -296,6 +336,25 @@ describe('AcpSession', () => {
       update.sessionUpdate === 'tool_call' ? [update.toolCallId] : []
     )
     expect(new Set(ids).size).toBe(2)
+  })
+
+  it('RETRY sends the Codex retry error, holds on the release file, then writes a chunk', async () => {
+    const session = await start()
+    await session.newSession()
+    const updates = collectUpdates(session)
+    const retry = new Promise<SessionUpdate>((resolve) =>
+      session.on('update', ({ update }) => {
+        if (update.sessionUpdate === 'session_info_update') resolve(update)
+      })
+    )
+    const pending = session.prompt('RETRY 3/5')
+    expect(await retry).toMatchObject({
+      _meta: { codex: { error: { willRetry: true, message: 'Reconnecting... 3/5' } } }
+    })
+    expect(agentText(updates)).toEqual([])
+    writeFileSync(join(cwd, 'fake-release'), '')
+    await expect(pending).resolves.toEqual({ stopReason: 'end_turn' })
+    expect(agentText(updates)).toEqual(['retried'])
   })
 
   it('cancels a held turn without sending its remaining text', async () => {
@@ -383,6 +442,7 @@ describe('AcpSession', () => {
         kind: 'claude',
         cwd,
         pathValue: process.env['PATH'] ?? '',
+        nodeRunner: process.execPath,
         baseEnv,
         onPermission: () => Promise.reject(new Error('Unexpected permission request'))
       })
@@ -455,7 +515,8 @@ describe('AcpSession', () => {
             'asyncTasks',
             'nativeSubagentSessions',
             'loadReplayEnd',
-            'recommendedValue'
+            'recommendedValue',
+            'sessionFailure'
           ]
         }
       }
@@ -463,6 +524,68 @@ describe('AcpSession', () => {
     expect(session.initializeResponse?._meta).toMatchObject({
       steering: { supported: true },
       jetbrains: { air: { goal: { version: 1 } } }
+    })
+  })
+
+  it('declares typed failures only to Claude, so Codex keeps sending its error text', async () => {
+    vi.stubEnv('CODEX_HOME', cwd)
+    const codex = await start(undefined, 'codex')
+    await codex.newSession()
+    const updates = collectUpdates(codex)
+    await codex.prompt('CAPABILITIES')
+    expect(JSON.parse(agentText(updates).join(''))._meta.jetbrains.air.capabilities).not.toContain(
+      'sessionFailure'
+    )
+  })
+
+  describe('a Claude turn that ends with a typed failure', () => {
+    const LIMIT = "You've hit your limit · resets 3pm"
+    const command = (failure: Record<string, unknown>): string =>
+      `SESSION_FAILURE ${JSON.stringify({ id: 'turn:error', revision: 1, severity: 'error', ...failure })}`
+
+    it('rejects as Claude did before and shows the usage limit text as a reply', async () => {
+      const session = await start()
+      await session.newSession()
+      const updates = collectUpdates(session)
+      const failed = session.prompt(command({ category: 'limit', actions: [], title: LIMIT }))
+      await expect(failed).rejects.toMatchObject({
+        code: -32603,
+        message: `Internal error: ${LIMIT}`,
+        data: { errorKind: 'rate_limit' }
+      })
+      expect(agentText(updates)).toEqual([LIMIT])
+    })
+
+    it('a lost connection rejects as a connection cut with no reply', async () => {
+      const session = await start()
+      await session.newSession()
+      const updates = collectUpdates(session)
+      const title = 'The connection to Claude was lost.'
+      await expect(
+        session.prompt(command({ category: 'connection', actions: ['new_session'], title }))
+      ).rejects.toMatchObject({ data: { errorKind: 'transport_lost' } })
+      expect(agentText(updates)).toEqual([])
+    })
+
+    it('a session-scoped failure passes through live and replays as the reply it was', async () => {
+      const session = await start()
+      const { sessionId } = await session.newSession()
+      const updates = collectUpdates(session)
+      await expect(
+        session.prompt(command({ category: 'limit', actions: [], title: LIMIT, scope: 'session' }))
+      ).resolves.toMatchObject({ stopReason: 'end_turn' })
+      expect(agentText(updates)).toEqual([])
+      expect(updates.map(({ sessionUpdate }) => sessionUpdate)).toContain('session_info_update')
+
+      const loaded = await start()
+      const replayed = collectUpdates(loaded)
+      await loaded.loadSession(sessionId)
+      expect(agentText(replayed)).toContain(LIMIT)
+      const after = collectUpdates(loaded)
+      await loaded.prompt(
+        command({ category: 'limit', actions: [], title: LIMIT, scope: 'session' })
+      )
+      expect(agentText(after)).toEqual([])
     })
   })
 

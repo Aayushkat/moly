@@ -60,6 +60,9 @@ const windowsTranslations: { [L in DictionaryLanguage]: Translation<L> } = {
 
 let language: StringsLanguage = 'en'
 
+export const listNames = (names: readonly string[]): string =>
+  new Intl.ListFormat(language, { type: 'conjunction' }).format(names)
+
 export function setLanguage(next: StringsLanguage): void {
   language = next
 }
@@ -104,6 +107,15 @@ export type PluralBase<Key> = Key extends `${infer Base}.one`
 function pluralForm(of: StringsLanguage, count: number): PluralForm {
   const category = new Intl.PluralRules(of).select(count)
   return category === 'one' || category === 'few' ? category : 'many'
+}
+
+// plural split around the named variables, like tAround.
+export function pluralAround(
+  key: PluralBase<StringKey>,
+  count: number,
+  names: readonly string[]
+): string[] {
+  return plural(key, count, Object.fromEntries(names.map((name) => [name, MARK]))).split(MARK)
 }
 
 export function plural(key: PluralBase<StringKey>, count: number, vars: Vars = {}): string {

@@ -96,6 +96,7 @@ export const accountsAndSettings: Pick<Translation<'fr'>, KeysOf<'accounts-and-s
     rowMenu: 'Actions : {account}',
     moveSessions: 'Déplacer les sessions',
     noSessionsToMove: 'Aucune session en cours à déplacer',
+    openClaudeUsage: "Ouvrir l'utilisation de Claude",
     grokSpend: '{cost} cette semaine',
     shortWindow: {
       fiveHour: '5 heures',
@@ -126,6 +127,7 @@ export const accountsAndSettings: Pick<Translation<'fr'>, KeysOf<'accounts-and-s
       weekly: 'limite hebdomadaire',
       usage: 'limite d’utilisation'
     },
+    modelWeeklyLimit: 'limite hebdomadaire {model}',
     continue: 'Continuer maintenant',
     handoff: 'Passer la main à un autre agent',
     handoffTo: 'Passer la main à {agent}',
@@ -146,6 +148,9 @@ export const accountsAndSettings: Pick<Translation<'fr'>, KeysOf<'accounts-and-s
       countdown: 'dans {time}',
       back: '⏸ retour à {time}'
     },
+    model: { fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' },
+    modelWeekly: '{model} · semaine',
+    tone: { room: 'Marge', near: 'Presque', full: 'Épuisé' },
     frozenTag: {
       until: '❄ jusqu’à {time}',
       plain: '❄ gelé'
@@ -179,6 +184,26 @@ export const accountsAndSettings: Pick<Translation<'fr'>, KeysOf<'accounts-and-s
       noOther:
         'Aucun autre compte {vendor} vers lequel déplacer les sessions. Elles restent sur celui-ci.',
       moveFailed: 'Impossible de déplacer toutes les sessions : {message}'
+    },
+    historyReadFailed:
+      'Impossible de lire l’historique des limites enregistré ({code}). Les nouvelles mesures ne sont conservées que jusqu’au redémarrage de Moly ; le fichier enregistré reste inchangé.',
+    historyWriteFailed:
+      'Impossible d’enregistrer l’historique des limites ({code}). Nouvel essai à venir.',
+    history: {
+      summary: {
+        one: '{account} : utilisation des limites sur le dernier {count} jour. {lines}',
+        many: '{account} : utilisation des limites sur les {count} derniers jours. {lines}'
+      },
+      empty: {
+        one: 'Aucune lecture sur le dernier {count} jour pour l’instant.',
+        many: 'Aucune lecture sur les {count} derniers jours pour l’instant.'
+      },
+      daysAgo: { one: 'il y a {count} jour', many: 'il y a {count} jours' },
+      line: '{label} {value}',
+      modelWeek: 'Semaine · {model}',
+      end: 'maintenant',
+      noValue: '–',
+      readFailed: 'Impossible de lire l’historique des limites : {message}'
     },
     short: {
       fiveHour: '5 h',
@@ -328,9 +353,6 @@ export const accountsAndSettings: Pick<Translation<'fr'>, KeysOf<'accounts-and-s
       '{label} doit se reconnecter. Le prompt sera renvoyé une fois la connexion faite.',
     hitContinue: '{agent} a atteint sa {window}. Reprise à {time}.',
     hitReset: '{agent} a atteint sa {window}. Réinitialisation à {time}.',
-    fiveHour: 'limite de 5 heures',
-    weekly: 'limite hebdomadaire',
-    usage: 'limite d’utilisation',
     resetNotice: 'Limite réinitialisée ; le travail reprend.',
     resumed: '{agent} reprend après la réinitialisation de la limite'
   },
@@ -370,7 +392,16 @@ export const accountsAndSettings: Pick<Translation<'fr'>, KeysOf<'accounts-and-s
     stopFailed:
       'Impossible d’arrêter le travail en cours : {message}. Le changement attend qu’il se termine.',
     workingTitle: 'Cette session travaille',
-    workingQuestion: 'Arrêter le travail en cours et continuer sur {label} ?'
+    workingQuestion: 'Arrêter le travail en cours et continuer sur {label} ?',
+    notSwitched: {
+      autoOff: 'Pas de changement : le changement automatique est désactivé (Réglages).',
+      noOther: 'Pas de changement : aucun autre compte {agent} dans cet espace.',
+      allExhausted: 'Pas de changement : les autres comptes {agent} sont aussi à leur limite.',
+      frozen: 'Pas de changement : un compte {agent} avec de la marge est gelé.',
+      needSignIn:
+        'Pas de changement : un compte {agent} avec de la marge doit se reconnecter (Comptes).',
+      failedRecently: 'Pas de changement : le passage sur un autre compte {agent} a échoué.'
+    }
   },
   identity: {
     title: 'Identité',
@@ -567,6 +598,20 @@ export const accountsAndSettings: Pick<Translation<'fr'>, KeysOf<'accounts-and-s
     idleReaperHelp:
       'Arrête les agents après une période d’inactivité pour libérer de la mémoire. Leurs chats restent disponibles et les agents se reconnectent à l’ouverture.',
     idleReaperInvalid: 'Saisissez un nombre entier de minutes supérieur à zéro.',
+    keepAgentsUpdated: 'Garder Claude Code et Codex à jour',
+    keepAgentsUpdatedHelp:
+      'Moly Lab vérifie une fois par jour et met à jour une CLI tant qu’aucune de ses sessions ne travaille. Les sessions en cours redémarrent sur la nouvelle version dès qu’elles sont inactives.',
+    cliUpdates: {
+      versions: 'Installée : {installed} · Dernière : {latest}',
+      notFound: 'introuvable',
+      unreadable: 'version illisible',
+      notChecked: 'pas encore vérifiée',
+      checking: 'Vérification…',
+      updated: 'Mise à jour : {time}',
+      neverUpdated: 'Pas encore mise à jour par Moly Lab',
+      failed: 'Échec de la mise à jour : {reason}',
+      checkNow: 'Vérifier maintenant'
+    },
     tasksOnThisMac: 'Tâches simultanées sur ce Mac',
     machineStatus: {
       one: 'Ce Mac : {cores} cœur, {memoryGB} Go · occupé à {busyPct} % en ce moment',
@@ -764,5 +809,58 @@ export const accountsAndSettings: Pick<Translation<'fr'>, KeysOf<'accounts-and-s
     },
     settings: 'Renommer, retirer, choisir les espaces et les comptes GitHub ou Linear :',
     openSettings: 'Réglages'
+  },
+  projectSecrets: {
+    badName:
+      'Un nom de secret utilise des lettres, des chiffres et des tirets bas, jusqu’à 128, et ne commence pas par un chiffre.',
+    reservedName:
+      'Moly définit ou protège {name} pour chaque session, ce ne peut donc pas être un nom de secret. Choisissez un autre nom.',
+    nameTaken: 'Ce projet a déjà un secret nommé {name}. Utilisez ce nom pour changer sa valeur.',
+    emptyValue: 'Saisissez une valeur pour le secret.',
+    multilineValue:
+      'La valeur d’un secret doit tenir sur une ligne, sans saut de ligne ni caractère nul.',
+    longValue: 'Cette valeur est plus longue que ce qu’une variable d’environnement peut contenir.',
+    unknown: 'Ce projet n’a aucun secret nommé {name}.',
+    saveFailed: 'Impossible d’enregistrer le secret {name} : {reason}',
+    removeFailed: 'Impossible de supprimer le secret {name} : {reason}. Il reste dans le projet.',
+    requestMissing: 'Cette demande de secret n’attend plus de réponse.',
+    notAsked: 'Cette demande ne portait pas sur {name}.',
+    valueRefused: '{name} : {reason}',
+    card: {
+      wants: { one: '{agent} demande {count} secret', many: '{agent} demande {count} secrets' },
+      waiting: { one: 'En attente de la valeur', many: 'En attente des valeurs' },
+      show: 'Afficher {name}',
+      decline: 'Refuser',
+      keep: 'Une ligne par valeur, {max} caractères au plus. L’agent apprend le nom et si la valeur a été enregistrée, jamais la valeur.',
+      saved: {
+        one: '{names} enregistré. Les nouvelles sessions de ce projet le reçoivent ; redémarrez cette session pour le transmettre.',
+        many: '{names} enregistrés. Les nouvelles sessions de ce projet les reçoivent ; redémarrez cette session pour les transmettre.'
+      },
+      declined: 'Refusé. L’agent a reçu un non pour {names} et continue.',
+      failed: 'Impossible de répondre à cette demande de secret.'
+    },
+    title: 'Secrets',
+    lead: 'Les valeurs restent dans votre Trousseau. Chaque nouvelle session de ce projet reçoit chacune d’elles comme variable d’environnement portant ce nom. Moly n’affiche jamais une valeur, et les agents n’en reçoivent jamais dans un résultat d’outil.',
+    empty:
+      'Aucun secret pour l’instant. Ajoutez-en un pour que chaque nouvelle session de ce projet le reçoive.',
+    add: 'Ajouter un secret',
+    test: 'Tester',
+    testing: 'Test…',
+    notTested: 'Non testé',
+    tested: 'Testé à l’instant. Les valeurs sont vérifiées, jamais affichées.',
+    name: 'Nom',
+    value: 'Valeur',
+    valueHint:
+      'Une seule ligne, jusqu’à {max} caractères. Enregistrée une fois, jamais réaffichée.',
+    newValueFor: 'Nouvelle valeur pour {name}',
+    replace: 'Remplacer',
+    replaceName: 'Remplacer {name}',
+    setValue: 'Définir la valeur',
+    setValueFor: 'Définir la valeur de {name}',
+    removeName: 'Retirer {name}',
+    removeAsk: 'Retirer {name} ? Les nouvelles sessions ne le recevront pas.',
+    restart: 'Les sessions en cours gardent l’ancien jeu jusqu’à leur redémarrage.',
+    save: 'Enregistrer',
+    testFailed: 'Impossible de vérifier les secrets : {reason}'
   }
 }

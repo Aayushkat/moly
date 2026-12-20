@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
-import { X } from 'lucide-react'
+import { ChevronDown, X } from 'lucide-react'
 import { offersLocalMerge, queuePlace } from '../../../shared/local-merge'
 import type { AppState, LocalMergeBar as Bar, Session, Task } from '../../../shared/types'
 import type { GlyphState } from '../glyphs'
 import { openOrchestratorTask, run, useMoly } from '../store'
 import { plural, t } from '../strings/t'
+import { Disclosure } from './Disclosure'
 import { HandOverDialog } from './HandOverDialog'
+import { RowMenu } from './RowMenu'
 import { StatusGlyph } from './StatusGlyph'
 
 const GLYPH: Record<Exclude<Bar['kind'], 'none'>, GlyphState> = {
@@ -13,8 +15,21 @@ const GLYPH: Record<Exclude<Bar['kind'], 'none'>, GlyphState> = {
   given: 'info',
   merged: 'done',
   'in-folder': 'done',
-  unsaved: 'warning',
+  refused: 'warning',
   clash: 'warning'
+}
+
+// Under Merge on its own the line says the merge waits instead of asking to try again.
+function refusedText(bar: Extract<Bar, { kind: 'refused' }>): string {
+  const line = bar.waits ? 'waits' : 'refused'
+  switch (bar.reason) {
+    case 'detached':
+      return t(`localMerge.bar.${line}.detached`, { target: bar.target })
+    case 'notOnTarget':
+      return t(`localMerge.bar.${line}.notOnTarget`, { current: bar.current, target: bar.target })
+    default:
+      return plural(`localMerge.bar.${line}.${bar.reason}`, bar.files.length)
+  }
 }
 
 // Under the chat of a finished session in a project without a remote: its work and the local
@@ -40,6 +55,8 @@ export function LocalMergeBar({
   })
   const [busy, setBusy] = useState(false)
   const [handing, setHanding] = useState(false)
+  // The bar whose files are shown, so a list opened on one refusal is folded on the next.
+  const [filesShownOn, setFilesShownOn] = useState<string | null>(null)
   const [rechecks, setRechecks] = useState(0)
   const [latest, setLatest] = useState<{ readFor: string; bar: Bar } | null>(null)
   const readFor = [
@@ -96,28 +113,50 @@ export function LocalMergeBar({
       {label}
     </button>
   )
-  const give = 'orchestrator' in bar && bar.orchestrator && (
-    <button type="button" className="btn" disabled={busy} onClick={() => setHanding(true)}>
+  const handOver = (): void => setHanding(true)
+  const offersGive = 'orchestrator' in bar && bar.orchestrator
+  const give = offersGive && (
+    <button type="button" className="btn" disabled={busy} onClick={handOver}>
       {t('localMerge.bar.give')}
     </button>
   )
-  const savePatch = button(t('localMerge.bar.savePatch'), () =>
-    window.moly.saveLocalMergePatch(task.id)
+  const menuItem = (label: string, choose: () => void): React.JSX.Element => (
+    <button type="button" role="menuitem" className="menu-item" onClick={choose}>
+      {label}
+    </button>
   )
+  const savePatchAction = (): Promise<void> => window.moly.saveLocalMergePatch(task.id)
+  const savePatch = button(t('localMerge.bar.savePatch'), savePatchAction)
   const openFolder = button(
     t('localMerge.bar.openFolder'),
     () => window.moly.openProjectFolder(task.projectId),
     'ghost'
   )
-  const tryAgain = button(t('localMerge.bar.tryAgain'), () =>
-    window.moly.mergeIntoLocal(session.id, false)
+  const tryAgainAction = (): Promise<void> => window.moly.mergeIntoLocal(session.id, false)
+  const tryAgain = button(t('localMerge.bar.tryAgain'), tryAgainAction)
+  const askToCommit =
+    bar.kind === 'refused' &&
+    bar.reason === 'uncommitted' &&
+    button(t('localMerge.bar.askToCommit'), () => window.moly.askToCommit(session.id))
+  const listed = 'files' in bar ? bar.files : []
+  const shownOn = bar.kind === 'refused' ? bar.reason : bar.kind
+  const filesShown = filesShownOn === shownOn
+  const filesToggle = listed.length > 0 && (
+    <button
+      type="button"
+      className="btn btn-ghost"
+      aria-expanded={filesShown}
+      onClick={() => setFilesShownOn(filesShown ? null : shownOn)}
+    >
+      {t(filesShown ? 'localMerge.bar.hideFiles' : 'localMerge.bar.showFiles')}
+    </button>
   )
-  const files = 'files' in bar && bar.files.length > 0 && (
+  const fileList = (
     <ul
       aria-label={t('localMerge.bar.files')}
       className="max-h-24 w-full overflow-y-auto pl-[1.375rem] font-mono text-muted"
     >
-      {bar.files.map((file) => (
+      {listed.map((file) => (
         <li key={file} className="truncate" title={file}>
           {file}
         </li>
@@ -125,7 +164,7 @@ export function LocalMergeBar({
     </ul>
   )
 
-  const content = ((): { text: string; actions: React.ReactNode } => {
+  const content = ((): { text: string; actions: React.ReactNode; below?: React.ReactNode } => {
     switch (bar.kind) {
       case 'ask':
         return {
@@ -172,26 +211,57 @@ export function LocalMergeBar({
         }
       case 'in-folder':
         return { text: t('localMerge.bar.inFolder'), actions: openFolder }
-      case 'unsaved':
+      case 'refused':
         return {
-          text: t('localMerge.bar.unsaved'),
+          text: refusedText(bar),
           actions: (
             <>
+              {filesToggle}
+              {askToCommit}
               {tryAgain}
               {savePatch}
             </>
-          )
+          ),
+          below: filesShown && listed.length > 0 && fileList
         }
       case 'clash':
         return {
           text: t('localMerge.bar.clash'),
           actions: (
             <>
-              {button(t('localMerge.bar.askFix'), () => window.moly.askSessionToFix(session.id))}
-              {tryAgain}
-              {give}
-              {savePatch}
+              {button(
+                t('localMerge.bar.fixIt'),
+                () => window.moly.askSessionToFix(session.id),
+                'primary'
+              )}
+              <RowMenu
+                label={t('localMerge.bar.more')}
+                className=""
+                width={200}
+                disabled={busy}
+                trigger={
+                  <>
+                    {t('localMerge.bar.more')}
+                    <ChevronDown className="lucide size-3 text-muted" aria-hidden="true" />
+                  </>
+                }
+              >
+                {menuItem(t('localMerge.bar.tryAgain'), () => perform(tryAgainAction))}
+                {offersGive && menuItem(t('localMerge.bar.give'), handOver)}
+                {menuItem(t('localMerge.bar.savePatch'), () => perform(savePatchAction))}
+              </RowMenu>
             </>
+          ),
+          below: listed.length > 0 && (
+            <div className="w-full">
+              <Disclosure
+                label={plural('localMerge.bar.fileCount', listed.length)}
+                expanded={filesShown}
+                onExpandedChange={(open) => setFilesShownOn(open ? shownOn : null)}
+              >
+                {fileList}
+              </Disclosure>
+            </div>
           )
         }
       case 'given':
@@ -216,7 +286,7 @@ export function LocalMergeBar({
         <span>{content.text}</span>
       </p>
       {content.actions}
-      {files}
+      {content.below}
       {handing && (
         <HandOverDialog
           sessionId={session.id}

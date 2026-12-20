@@ -4,19 +4,15 @@ import type { KeysOf } from '../groups'
 export const orchestrator: Pick<Translation<'fr'>, KeysOf<'orchestrator'>> = {
   localMerge: {
     locked: 'Le travail de cette session est en cours de fusion dans le dossier local',
+    pulling:
+      'Les changements récents du dossier local sont en cours d’intégration dans cette branche',
     notOffered: 'Moly n’apporte pas le travail de cette session dans le dossier local.',
+    askedToCommit:
+      'Demandé à {sessions} de committer les fichiers pas encore enregistrés dans git.',
+    nothingToCommit: 'Tous les fichiers sont déjà committés. Relancez la fusion.',
     refused: {
-      mainDirty:
-        'Le dossier local a des changements non enregistrés dans git. Faites-en un commit ou mettez-les de côté avec stash, puis fusionnez à nouveau. Rien n’a été modifié.',
-      detached:
-        'Le dossier local n’est sur aucune branche. Passez-le sur {target}, puis fusionnez à nouveau. Rien n’a été modifié.',
-      notOnTarget:
-        'Le dossier local est sur {current}, pas sur {target}. Passez-le sur {target}, puis fusionnez à nouveau. Rien n’a été modifié.',
-      worktreeDirty:
-        'La session a des changements sans commit : {paths}. Demandez-lui d’en faire un commit, puis fusionnez à nouveau. Rien n’a été modifié.',
-      nothingToMerge: 'La branche {branch} n’a aucun commit que {target} n’a pas déjà',
-      untrackedDiffer:
-        'Le dossier local a des fichiers hors de git que {branch} ajoute avec un autre contenu : {paths}. Déplacez-les ou supprimez-les, puis fusionnez à nouveau. Rien n’a été modifié.'
+      pullFailed:
+        'Impossible d’apporter les nouveaux changements de {target} dans {branch} : {reason}. Rien n’a été fusionné dans le dossier local.'
     },
     undo: {
       none: 'Moly n’a pas fusionné ce travail dans le dossier local, il n’y a donc rien à annuler.',
@@ -56,16 +52,59 @@ export const orchestrator: Pick<Translation<'fr'>, KeysOf<'orchestrator'>> = {
       inFolder: 'Ce travail est déjà dans votre dossier local.',
       undo: 'Annuler',
       openFolder: 'Ouvrir le dossier',
-      unsaved:
-        'Non fusionné : le dossier local a des changements non enregistrés dans git. Faites-en un commit ou mettez-les de côté avec stash, puis réessayez. Rien n’a été modifié.',
+      refused: {
+        unsaved: {
+          one: '{count} fichier du dossier local a des changements non enregistrés dans git, donc rien n’a été fusionné.',
+          many: '{count} fichiers du dossier local ont des changements non enregistrés dans git, donc rien n’a été fusionné.'
+        },
+        uncommitted: {
+          one: '{count} fichier n’est pas encore enregistré dans git, donc rien n’a été fusionné.',
+          many: '{count} fichiers ne sont pas encore enregistrés dans git, donc rien n’a été fusionné.'
+        },
+        detached:
+          'Le dossier local n’est sur aucune branche, donc rien n’a été fusionné. Passez-le sur {target}, puis réessayez.',
+        notOnTarget:
+          'Le dossier local est sur {current}, pas sur {target}, donc rien n’a été fusionné. Passez-le sur {target}, puis réessayez.',
+        untrackedDiffer: {
+          one: '{count} fichier hors de git dans le dossier local diffère de ce travail, donc rien n’a été fusionné. Déplacez-le ou supprimez-le, puis réessayez.',
+          many: '{count} fichiers hors de git dans le dossier local diffèrent de ce travail, donc rien n’a été fusionné. Déplacez-les ou supprimez-les, puis réessayez.'
+        }
+      },
+      waits: {
+        unsaved: {
+          one: '{count} fichier du dossier local a des changements non enregistrés dans git, donc rien n’a été fusionné. La fusion se fera d’elle-même dès qu’ils seront enregistrés.',
+          many: '{count} fichiers du dossier local ont des changements non enregistrés dans git, donc rien n’a été fusionné. La fusion se fera d’elle-même dès qu’ils seront enregistrés.'
+        },
+        uncommitted: {
+          one: '{count} fichier n’est pas encore enregistré dans git, donc rien n’a été fusionné. La fusion se fera d’elle-même dès qu’il sera enregistré.',
+          many: '{count} fichiers ne sont pas encore enregistrés dans git, donc rien n’a été fusionné. La fusion se fera d’elle-même dès qu’ils seront enregistrés.'
+        },
+        detached:
+          'Le dossier local n’est sur aucune branche, donc rien n’a été fusionné. La fusion se fera d’elle-même dès qu’il sera de retour sur {target}.',
+        notOnTarget:
+          'Le dossier local est sur {current}, pas sur {target}, donc rien n’a été fusionné. La fusion se fera d’elle-même dès qu’il sera de retour sur {target}.',
+        untrackedDiffer: {
+          one: '{count} fichier hors de git dans le dossier local diffère de ce travail, donc rien n’a été fusionné. La fusion se fera d’elle-même dès qu’il sera déplacé ou supprimé.',
+          many: '{count} fichiers hors de git dans le dossier local diffèrent de ce travail, donc rien n’a été fusionné. La fusion se fera d’elle-même dès qu’ils seront déplacés ou supprimés.'
+        }
+      },
       tryAgain: 'Réessayer',
       clash:
-        'Non fusionné : ce travail entre en conflit avec des changements plus récents du dossier local. Rien n’a été modifié.',
-      askFix: 'Demander à la session de corriger',
+        'Votre dossier a changé aux mêmes endroits que ce travail. La session n’a pas pu les combiner.',
+      fixIt: 'Corriger',
+      askToCommit: 'Demander de committer',
+      more: 'Plus',
+      fileCount: { one: '{count} fichier', many: '{count} fichiers' },
       given: 'Chez l’orchestrateur : position {place} dans sa file de fusion.',
       openInOrchestrator: 'Ouvrir dans l’orchestrateur',
       files: 'Fichiers',
+      showFiles: 'Afficher les fichiers',
+      hideFiles: 'Masquer les fichiers',
       savePatch: 'Enregistrer comme patch'
+    },
+    fixing: {
+      text: 'Correction d’un conflit avec des changements plus récents',
+      stop: 'Arrêter'
     }
   },
   startGate: {
@@ -97,7 +136,31 @@ export const orchestrator: Pick<Translation<'fr'>, KeysOf<'orchestrator'>> = {
     firstRunTitle: 'Ajoutez un projet pour commencer',
     firstRunBody:
       'Choisissez un dossier sur votre Mac, puis dites à un agent quoi construire. Tout ce qui vous attend s’affiche ici.',
-    addProjectFolder: 'Ajouter un dossier de projet'
+    addProjectFolder: 'Ajouter un dossier de projet',
+    bulk: {
+      answers: 'Sera pris comme la réponse',
+      pick: 'Choisir « {name} » dans « {worktree} » pour répondre à plusieurs sessions à la fois',
+      cannotPick: '« {name} » dans « {worktree} » ne peut pas être choisie : {reason}',
+      replyTo: { one: 'Répondre à {count} session', many: 'Répondre à {count} sessions' },
+      clear: 'Effacer',
+      clearKey: 'Échap efface',
+      failure: 'Non envoyé à « {name} » : {message}',
+      to: { one: 'À {count} session', many: 'À {count} sessions' },
+      message: 'Répondre à toutes les sessions',
+      placeholder: 'Écrivez une réponse pour toutes les sessions ci-dessus',
+      send: 'Envoyer',
+      sending: 'Envoi…',
+      sendKey: 'Entrée envoie · Maj+Entrée ajoute une ligne',
+      remove: 'Retirer « {name} » dans « {worktree} »',
+      partial:
+        'Envoyé à {sent} sur {total}. Non envoyé aux sessions ci-dessous ; votre texte est conservé.',
+      reason: {
+        gone: 'N’est plus disponible',
+        removing: 'En cours de suppression',
+        checker: 'Fait une vérification pour une autre session',
+        led: 'Dirigée par l’orchestrateur'
+      }
+    }
   },
   needsYou: {
     allowKey: 'Y',
@@ -298,9 +361,13 @@ export const orchestrator: Pick<Translation<'fr'>, KeysOf<'orchestrator'>> = {
       waitsUntil: 'Attend · reprend à {time}',
       waitsConnection: 'Attend · la connexion',
       waitsForSlot: 'Attend une place libre',
+      inMergeQueue: 'Prête · dans la file de fusion (n° {place})',
+      readyAfter: 'Prête · attend la fusion de {titles}',
       mergesOnItsOwn: 'Prête · fusionne seule',
-      mergesNext: 'Prochaine à fusionner · les autres attendent',
-      waitsForMerge: 'Attend la fusion : {title}',
+      testedTogether: {
+        one: 'Prête · dans la file de fusion · testée avec {count} autre',
+        many: 'Prête · dans la file de fusion · testée avec {count} autres'
+      },
       doneAt: '{at} · départ {leaves}',
       answer: 'Répondre',
       decide: 'Décider'
@@ -409,6 +476,11 @@ export const orchestrator: Pick<Translation<'fr'>, KeysOf<'orchestrator'>> = {
       agent: 'Agent',
       agentNotStarted: 'non démarré',
       waitsFor: 'Attend',
+      inMergeQueue: 'Dans la file de fusion (n° {place})',
+      testedTogether: {
+        one: 'Dans la file de fusion · testée avec {count} autre',
+        many: 'Dans la file de fusion · testée avec {count} autres'
+      },
       waits: {
         nothing: 'Rien',
         answer: 'Votre réponse',
@@ -420,7 +492,6 @@ export const orchestrator: Pick<Translation<'fr'>, KeysOf<'orchestrator'>> = {
         connection: 'La connexion ; nouvel essai automatique',
         after: '{titles} : d’abord {where}',
         afterFirst: '{titles} : finir d’abord',
-        merge: 'Fusion : {title}',
         slotAuto:
           'Place pour une autre tâche · Auto exécute une tâche par cœur, jusqu’à 90 % des cœurs de cet ordinateur',
         slot: 'Une place libre · {count} à la fois',
@@ -1165,6 +1236,8 @@ export const orchestrator: Pick<Translation<'fr'>, KeysOf<'orchestrator'>> = {
       autopilot: 'Fusionnée seule'
     },
     autoMergeWaits: '{title} attend la fusion automatique : {reason}',
+    mergeBatchAlone:
+      'Moly n’a pas pu tester et fusionner {titles} ensemble, la prochaine tâche fusionne donc seule : {reason}',
     acceptAskedRefused:
       'Vous avez demandé d’accepter {title} une fois ses agents terminés, mais il n’a pas été accepté : {reason}',
     acceptAskedBackToChecks:
@@ -1227,8 +1300,10 @@ export const orchestrator: Pick<Translation<'fr'>, KeysOf<'orchestrator'>> = {
       mergeFailed:
         'Impossible de fusionner {branch} dans {target} : {reason}. Rien n’a été modifié.'
     },
+    batchFailed:
+      'Les tâches {branches} n’ont pas pu être placées sur {target} : {reason}. Rien n’a été modifié.',
     asideNotAdded:
-      'La branche {branch} est fusionnée, mais git n’a pas pu reprendre les fichiers qui étaient hors de git : {reason}. Si le dossier du projet les montre comme modifiés, ajoutez-les avec git add.',
+      'Fusion de {branch} faite, mais git n’a pas pu reprendre les fichiers qui étaient hors de git : {reason}. Si le dossier du projet les montre comme modifiés, ajoutez-les avec git add.',
     asideNotPutBack:
       'Les fichiers hors de git mis de côté pour fusionner {branch} n’ont pas pu être remis en place : {reason}. Ils sont dans {path}.',
     inTheWay: {

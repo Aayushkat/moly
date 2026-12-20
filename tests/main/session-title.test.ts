@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { defaultState, normalizeState } from '../../src/main/store'
-import { defaultSessionName, manualName } from '../../src/main/session-names'
+import { defaultSessionName, forkName, manualName } from '../../src/main/session-names'
 import {
   cleanTitle,
   fallbackTitle,
@@ -10,6 +10,7 @@ import {
   titleModel,
   titlePrompt
 } from '../../src/main/agents/session-title'
+import { SESSION_NAME_MAX_CHARS } from '../../src/shared/sessions'
 import { sessionOf } from '../fixtures/session'
 
 it('numbers the default name when it is taken in the same task only', () => {
@@ -188,5 +189,16 @@ it('disables command execution for auxiliary model requests', () => {
       'features.shell_tool=false',
       'features.unified_exec=false'
     ])
+  )
+})
+
+it('names a fork of a long chat within the limit, cut at a word and never through a character', () => {
+  const name = forkName(`${'word '.repeat(14)}😀😀 tail`)
+  expect(name.length).toBeLessThanOrEqual(SESSION_NAME_MAX_CHARS)
+  expect(name).toMatch(/^Fork of word( word)*…$/)
+  expect(name.isWellFormed()).toBe(true)
+  // U+0958 is excluded from composition: NFC turns each into two code units.
+  expect(forkName('\u0958'.repeat(60)).normalize('NFC').length).toBeLessThanOrEqual(
+    SESSION_NAME_MAX_CHARS
   )
 })

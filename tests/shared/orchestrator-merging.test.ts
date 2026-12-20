@@ -11,7 +11,8 @@ import {
   MAX_MERGE_ATTEMPTS,
   mergeStuckReason,
   mergeQueue,
-  mergeRetesting
+  mergeTesting,
+  mergeQueuePlace
 } from '../../src/shared/orchestrator/merge-queue'
 import { doneForDependents, freeSlots } from '../../src/shared/orchestrator/queue'
 import { reduceOrchestrator } from '../../src/shared/orchestrator/reducer'
@@ -318,7 +319,64 @@ describe('merge queue', () => {
       check: { phase: 'tests', mergeRetest: { target: 'main' } }
     })
     expect(freeSlots(state, 3)).toBe(1)
-    expect(mergeRetesting(state)?.id).toBe('d')
+    expect(ids(mergeTesting(state))).toEqual(['d'])
+  })
+
+  it('merges a task that just passed its tests on main ahead of an urgent goal, until it leaves ready', () => {
+    const updated: OrchestratorEvent = {
+      type: 'task-updated-for-merge',
+      at,
+      taskId: 'a',
+      target: 'main'
+    }
+    const state = onItsOwn(
+      orchestrator(
+        started('d'),
+        readyAt('d', 1),
+        { type: 'goal-urgency-set', at, goalId: 'g2', urgent: true },
+        started('a'),
+        readyAt('a', 2),
+        updated,
+        readyAt('a', 3)
+      )
+    )
+    expect(state.tasks[0]).toMatchObject({ step: 'ready', retestPassed: true })
+    expect(ids(mergeQueue(state))).toEqual(['a', 'd'])
+    const putAside = reduceOrchestrator(state, { type: 'task-put-aside', at, taskId: 'a' })
+    expect(putAside.tasks[0].retestPassed).toBeUndefined()
+    const otherMerged = reduceOrchestrator(state, merged('d'))
+    expect(otherMerged.tasks[0].retestPassed).toBeUndefined()
+    const sentBack = reduceOrchestrator(state, conflict('a'))
+    expect(sentBack.tasks[0].retestPassed).toBeUndefined()
+    expect(ids(mergeQueue(reduceOrchestrator(sentBack, readyAt('a', 4))))).toEqual(['d', 'a'])
+  })
+
+  it('numbers the queue as it merges: the retesting task first, a green task before the goal order', () => {
+    const updated = (taskId: string): OrchestratorEvent => ({
+      type: 'task-updated-for-merge',
+      at,
+      taskId,
+      target: 'main'
+    })
+    const state = onItsOwn(
+      orchestrator(
+        started('d'),
+        readyAt('d', 1),
+        { type: 'goal-urgency-set', at, goalId: 'g2', urgent: true },
+        started('a'),
+        readyAt('a', 2),
+        updated('a'),
+        readyAt('a', 3)
+      )
+    )
+    const place = (of: OrchestratorState, taskId: string): number | null => {
+      const task = of.tasks.find(({ id }) => id === taskId)
+      if (!task) throw new Error(`no task ${taskId}`)
+      return mergeQueuePlace(of, task)
+    }
+    expect([place(state, 'a'), place(state, 'd'), place(state, 'b')]).toEqual([1, 2, null])
+    const retesting = reduceOrchestrator(state, updated('d'))
+    expect([place(retesting, 'd'), place(retesting, 'a')]).toEqual([1, 2])
   })
 
   it('counts tests that taking main in broke as a failed try, and names them once out of tries', () => {
@@ -333,7 +391,7 @@ describe('merge queue', () => {
       check: { phase: 'fixing', fixingTests: true },
       mergeAttempts: { count: 2, target: 'main', failure: 'tests' }
     })
-    expect(mergeRetesting(state)).toBeUndefined()
+    expect(mergeTesting(state)).toEqual([])
     const stuck = [ready('d'), ...retestFails].reduce(reduceOrchestrator, state)
     expect(stuck.tasks[3]).toMatchObject({ status: 'stuck', stop: { kind: 'tests-failed' } })
     expect(mergeStuckReason(stuck.tasks[3])).toBe(

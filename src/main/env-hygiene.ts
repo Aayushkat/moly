@@ -36,7 +36,7 @@ export const AMBIENT_AUTH_KEYS: readonly string[] = [
   'GIT_SSH_COMMAND'
 ]
 
-const AMBIENT_AUTH_PREFIXES = [
+export const AMBIENT_AUTH_PREFIXES: readonly string[] = [
   'CLAUDE_CODE_OAUTH_',
   'ANTHROPIC_',
   'GIT_CONFIG_KEY_',

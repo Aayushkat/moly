@@ -1,5 +1,9 @@
 import { expect, it } from 'vitest'
-import { backgroundLimitError, classifyTurnError } from '../../src/main/limits/live-event'
+import {
+  backgroundLimitError,
+  classifyTurnError,
+  parseClaudeRateLimit
+} from '../../src/main/limits/live-event'
 
 it.each([
   [{ code: -32603, message: 'Rate limit exceeded' }, 'exhausted'],
@@ -97,3 +101,25 @@ it('decides a Grok limit before the cannot-reach text', () => {
     classifyTurnError('grok', { code: -32603, message: `Rate limit exceeded. ${CANT_REACH}` })
   ).toBe('exhausted')
 })
+
+it.each([
+  ['seven_day_opus', { family: 'opus' }],
+  ['seven_day_sonnet', { family: 'sonnet' }],
+  ['seven_day_fable', { family: 'fable' }],
+  ['seven_day_overage_included', { family: null }]
+])('reads a rejected %s event as the model limit %j with no window', (rateLimitType, model) => {
+  const event = parseClaudeRateLimit({
+    '_claude/rateLimit': { status: 'rejected', rateLimitType, resetsAt: 1798000000 }
+  })
+  expect(event).toMatchObject({ model, window: null, windows: {} })
+})
+
+it.each(['five_hour', 'seven_day', 'overage', 'constructor', 'toString'])(
+  'reads a %s event as no model limit',
+  (rateLimitType) => {
+    const event = parseClaudeRateLimit({
+      '_claude/rateLimit': { status: 'rejected', rateLimitType, resetsAt: 1798000000 }
+    })
+    expect(event?.model).toBeNull()
+  }
+)

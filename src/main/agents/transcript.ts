@@ -11,7 +11,7 @@ import type {
   CompactOutcome,
   ContinueReason
 } from '../../shared/types'
-import { textOf } from '../../shared/content'
+import { lastReplyText, replyTexts, textOf } from '../../shared/content'
 import { higgsfieldToolMedia, type HiggsfieldMedia } from '../../shared/higgsfield'
 import { plural, tEnglish, t } from '../../renderer/src/strings/t'
 import { imageItem, mcpItems, textItem } from '../../shared/mcp-content'
@@ -116,17 +116,12 @@ export class Transcript {
   }
 
   finalMessage(): string {
-    if (!this.turnId) return ''
-    const last = this.items.findLast((item) => item.kind === 'agent' && item.turnId === this.turnId)
-    return last?.kind === 'agent' ? textOf(last.content) : ''
+    return this.turnId ? lastReplyText(this.items, this.turnId) : ''
   }
 
   turnText(): string {
     if (!this.turnId) return ''
-    return this.items
-      .flatMap((item) =>
-        item.kind === 'agent' && item.turnId === this.turnId ? [textOf(item.content)] : []
-      )
+    return replyTexts(this.items, this.turnId)
       .filter((text) => text !== '')
       .join('\n\n')
   }
@@ -213,6 +208,7 @@ export class Transcript {
   }
 
   openTurn(
+    turnId: string,
     content: ContentBlock[],
     origin?: TurnOrigin,
     process?: CompactProcess,
@@ -227,7 +223,7 @@ export class Transcript {
         this.onChange({ type: 'chat-replace', items: this.snapshot() })
       }
     }
-    this.turnId = randomUUID()
+    this.turnId = turnId
     this.turnStartedAt = Date.now()
     const item: Extract<ChatItem, { kind: 'user' }> = {
       kind: 'user',
@@ -244,14 +240,41 @@ export class Transcript {
     this.add(item)
   }
 
-  injectUser(content: ContentBlock[]): void {
+  injectUser(content: ContentBlock[]): string {
+    const id = randomUUID()
     this.add({
       kind: 'user',
-      id: randomUUID(),
+      id,
       turnId: this.currentTurn(),
       content,
       createdAt: new Date().toISOString()
     })
+    return id
+  }
+
+  noteAnswerImages(answerId: string, count: number, queuedEntryId: string): void {
+    const item = this.items.find(({ id }) => id === answerId)
+    if (item?.kind !== 'user') return
+    item.answerImages = { count, queuedEntryId }
+    this.changed(item)
+  }
+
+  answerImagesSent(entryId: string): void {
+    for (const item of this.items) {
+      if (item.kind !== 'user' || item.answerImages?.queuedEntryId !== entryId) continue
+      item.answerImages = { count: item.answerImages.count }
+      this.changed(item)
+    }
+  }
+
+  // An entry that left the queue unsent takes its waiting note with it.
+  dropWaitingAnswerImages(queued: ReadonlySet<string>): void {
+    for (const item of this.items) {
+      const entryId = item.kind === 'user' ? item.answerImages?.queuedEntryId : undefined
+      if (item.kind !== 'user' || entryId === undefined || queued.has(entryId)) continue
+      delete item.answerImages
+      this.changed(item)
+    }
   }
 
   beginAutonomousTurn(): void {
@@ -359,6 +382,15 @@ export class Transcript {
     }
   }
 
+  // A compaction the agent starts on its own, between Moly's turns: its item is a turn of its own,
+  // closed at once, so a prompt sent meanwhile opens a separate turn.
+  addAgentCompaction(update: ToolUpdate): void {
+    const isNew = !this.tools.has(update.toolCallId)
+    const turnId = randomUUID()
+    this.upsertTool(update, turnId)
+    if (isNew) this.add({ kind: 'turn-end', id: randomUUID(), turnId, stopReason: 'end_turn' })
+  }
+
   apply(
     update: SessionUpdate,
     { stopCause = 'operator' }: { stopCause?: TaskStopCause } = {}
@@ -372,10 +404,10 @@ export class Transcript {
         if (this.replaying) this.replayUserChunk(update)
         return
       case 'agent_message_chunk':
-        this.chunk('agent', update.content)
+        this.chunk('agent', update.content, update.messageId)
         return
       case 'agent_thought_chunk':
-        this.chunk('thought', update.content)
+        this.chunk('thought', update.content, update.messageId)
         return
       case 'tool_call':
       case 'tool_call_update':
@@ -397,30 +429,40 @@ export class Transcript {
     if (item?.kind === 'user' && messageId) this.replayMessageIds.set(item.id, messageId)
   }
 
-  private chunk(kind: MessageKind, block: ContentBlock): void {
+  // The agent's id for a message splits items: a chunk naming another message starts a new item,
+  // one without an id continues the open item.
+  private chunk(kind: MessageKind, block: ContentBlock, messageId?: string | null): void {
     const turnId = this.currentTurn()
     const last = this.items.at(-1)
-    if (last?.kind !== kind || last.turnId !== turnId) {
+    const id = messageId || undefined
+    const open =
+      last?.kind === kind &&
+      last.turnId === turnId &&
+      (!id || (last.kind !== 'user' && last.messageId === id))
+        ? last
+        : undefined
+    if (!open) {
       this.add({
         kind,
         id: randomUUID(),
         turnId,
         content: [block],
+        ...(id ? { messageId: id } : {}),
         ...(this.replaying ? {} : { createdAt: new Date().toISOString() })
       })
       return
     }
-    const tail = last.content.at(-1)
+    const tail = open.content.at(-1)
     if (tail?.type === 'text' && block.type === 'text') {
-      last.content[last.content.length - 1] = { ...tail, text: tail.text + block.text }
-      if (!this.replaying) this.onChange({ type: 'chat-append', itemId: last.id, text: block.text })
+      open.content[open.content.length - 1] = { ...tail, text: tail.text + block.text }
+      if (!this.replaying) this.onChange({ type: 'chat-append', itemId: open.id, text: block.text })
       return
     }
-    last.content.push(block)
-    this.changed(last)
+    open.content.push(block)
+    this.changed(open)
   }
 
-  private upsertTool(update: ToolUpdate): void {
+  private upsertTool(update: ToolUpdate, turnId?: string): void {
     const script = molyScriptTool(update)
     const toolName = toolNameOf(update._meta) ?? (script ? (update.title ?? script) : null)
     const existing = this.tools.get(update.toolCallId)
@@ -428,7 +470,7 @@ export class Transcript {
       const tool: ToolItem = {
         kind: 'tool',
         id: update.toolCallId,
-        turnId: this.currentTurn(),
+        turnId: turnId ?? this.currentTurn(),
         title:
           (script ? scriptDescription(update.rawInput) : null) ??
           commandTitle(update._meta) ??

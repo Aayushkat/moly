@@ -7,7 +7,7 @@
 import WebSocket from 'ws'
 import { exec, execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -159,8 +159,13 @@ function update(sessionId, sessionUpdate) {
   send({ method: 'session/update', params: { sessionId, update: sessionUpdate } })
 }
 
+// A reply's chunks share one message id, as the adapters send them, so a fork can name it.
 function say(sessionId, text) {
-  update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } })
+  update(sessionId, {
+    sessionUpdate: 'agent_message_chunk',
+    messageId: sessions.get(sessionId)?.replyId,
+    content: { type: 'text', text }
+  })
 }
 
 function openSession(sessionId, params) {
@@ -347,18 +352,18 @@ async function previewPrompt(session, word, args) {
 }
 
 // A HOLD, a batch's too, also ends when the file fake-release appears in the working folder, so
-// its turn ends as a finished one rather than a cancelled one.
+// its turn ends as a finished one rather than a cancelled one. The file is polled: a folder watch
+// can start after the file was written and then never fires.
 function releasableHold(session, turn) {
   const release = join(session.cwd, 'fake-release')
   return new Promise((resolve) => {
-    const watcher = watch(session.cwd, () => {
+    const poll = setInterval(() => {
       if (existsSync(release)) turn.release()
-    })
+    }, 20)
     turn.release = () => {
-      watcher.close()
+      clearInterval(poll)
       resolve()
     }
-    if (existsSync(release)) turn.release()
   })
 }
 
@@ -369,6 +374,7 @@ async function prompt({ sessionId, prompt: blocks }) {
     .map((block) => block.text)
     .join('')
   const messageId = randomUUID()
+  session.replyId = randomUUID()
   for (const block of blocks)
     record(sessionId, {
       sessionUpdate: 'user_message_chunk',
@@ -794,6 +800,9 @@ async function prompt({ sessionId, prompt: blocks }) {
     case 'ENV':
       say(sessionId, `env:${args[0]}=${process.env[args[0]] ?? 'unset'}`)
       break
+    case 'ENVSET':
+      say(sessionId, `envset:${args[0]}=${process.env[args[0]] ? 'set' : 'unset'}`)
+      break
     case 'RULES':
       say(sessionId, `rules:${session.rules ?? 'none'}`)
       break
@@ -826,6 +835,38 @@ async function prompt({ sessionId, prompt: blocks }) {
       say(sessionId, `frontend-batch: pins=${pins} images=${images}${after}`)
       break
     }
+    case 'SESSION_FAILURE': {
+      // A failure ends the turn in _meta; a session-scoped one arrives as its own update.
+      const { scope, ...failure } = JSON.parse(args.join(' '))
+      const _meta = { jetbrains: { air: { version: 1, sessionFailure: failure } } }
+      if (scope !== 'session') return { stopReason: 'end_turn', _meta }
+      update(sessionId, { sessionUpdate: 'session_info_update', _meta })
+      break
+    }
+    case 'RETRY':
+      update(sessionId, {
+        sessionUpdate: 'session_info_update',
+        _meta: {
+          codex: {
+            error: {
+              message: `Reconnecting... ${args[0] ?? '2/5'}`,
+              codexErrorInfo: 'serverOverloaded',
+              willRetry: true
+            }
+          }
+        }
+      })
+      await releasableHold(session, turn)
+      if (turn.cancelled) return { stopReason: 'cancelled' }
+      say(sessionId, 'retried')
+      break
+    case 'MESSAGE':
+      update(sessionId, {
+        sessionUpdate: 'agent_message_chunk',
+        messageId: randomUUID(),
+        content: { type: 'text', text: args.join(' ') }
+      })
+      break
     case 'OPERATOR_WAIT':
       for (let iteration = 1; iteration <= 4; iteration++) {
         update(sessionId, {
@@ -923,7 +964,10 @@ const handlers = {
       agentCapabilities: {
         loadSession: true,
         promptCapabilities: { image: !process.env.FAKE_AGENT_NO_IMAGE },
-        sessionCapabilities: process.env.FAKE_AGENT_NO_SYSTEM_PROMPT ? {} : { systemPrompt: {} }
+        sessionCapabilities: {
+          ...(process.env.FAKE_AGENT_NO_SYSTEM_PROMPT ? {} : { systemPrompt: {} }),
+          ...(process.env.FAKE_AGENT_NO_FORK ? {} : { fork: {} })
+        }
       },
       authMethods: [],
       _meta: { steering: { supported: true }, jetbrains: { air: { goal: { version: 1 } } } }
@@ -955,6 +999,21 @@ const handlers = {
     if (order === 'marker-first') await replayGate(params.sessionId)
     return { modes: MODES, configOptions: configOptions(DEFAULT_OPTIONS) }
   },
+  // Copies the source's history up to the end of the message the fork names, as both adapters do.
+  'session/fork': (params) => {
+    const messageId = params._meta?.jetbrains?.air?.fork?.messageId
+    const history = readLog(params.sessionId)
+    const at = history.findLastIndex((entry) => entry.messageId === messageId)
+    if (at < 0)
+      throw Object.assign(new Error(`Fork point message ${messageId} was not found`), {
+        code: -32602
+      })
+    const sessionId = randomUUID()
+    openSession(sessionId, params)
+    mkdirSync(dirname(logFile(sessionId)), { recursive: true })
+    writeFileSync(logFile(sessionId), JSON.stringify(history.slice(0, at + 1)))
+    return { sessionId, modes: MODES, configOptions: configOptions(DEFAULT_OPTIONS) }
+  },
   'session/set_mode': ({ sessionId, modeId }) => {
     sessions.get(sessionId).modeId = modeId
     return {}
@@ -978,10 +1037,13 @@ const handlers = {
     }
   },
   '_session/goal': () => ({}),
-  '_session/steering': ({ sessionId }) =>
-    sessions.get(sessionId)?.turn
+  '_session/steering': async ({ sessionId }) => {
+    // Lines read together run in one loop; input before the steer must end the turn first.
+    await new Promise(setImmediate)
+    return sessions.get(sessionId)?.turn
       ? { outcome: 'injected' }
-      : { outcome: 'promptRequired', reason: 'noRunningTurn' },
+      : { outcome: 'promptRequired', reason: 'noRunningTurn' }
+  },
   '_session/async_task/stop': () => ({ stopped: true }),
   'session/prompt': prompt
 }

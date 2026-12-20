@@ -44,6 +44,7 @@ beforeEach(async () => {
       name: 'Repo',
       slug: 'repo',
       repoPath: root,
+      secrets: [],
       overrides: {}
     })
     s.tasks.push(taskOf('task', { projectId: 'p', worktreePath: root }))
@@ -54,6 +55,7 @@ beforeEach(async () => {
   })
   const notifier = new Notifier({ store, show, setBadge: () => {}, isFocused: () => false })
   sessions = new SessionManager({
+    nodeRunner: process.execPath,
     agentLogs: { target: async () => null, remove: async () => {} },
     images: new PromptImageStash(join(root, 'prompt-images')),
     store,
@@ -72,7 +74,7 @@ beforeEach(async () => {
       hasRemote: async () => true,
       worktreeGitDirs: async () => null,
       repoBaseRef: async () => 'refs/heads/main',
-      configuredMcpNames: async () => ({ file: '', names: [] })
+      readAccountConfig: async () => ({ file: '', names: [] })
     }
   })
   sessions.onTurnEnd((e) => notifier.onTurnEnd(e))
@@ -641,7 +643,7 @@ it('does not report intermediate retries to the creator or notify them', async (
 
 it('includes connection failure text in a final stopped report', () => {
   expect(
-    turnEndReport('Builder', 'codex', {
+    turnEndReport('Builder', 'a', 'codex', {
       started: true,
       error: new Error('Connection reset'),
       finalMessage: ''

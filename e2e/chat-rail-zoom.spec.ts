@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { t } from '../src/renderer/src/strings/t'
-import { close, launch, openSpace, seedStartAccount } from './launch'
+import { boxOf, close, launch, openSpace, seedStartAccount } from './launch'
 import { modBinding } from '../src/shared/shortcuts'
 import { hostPlatform } from '../tests/test-home'
 
@@ -43,6 +43,12 @@ test('at 130% chat text the rail hovers, jumps to and marks the message under th
     await tick.hover()
     await expect(page.locator('[data-turn-card]')).toContainText(
       t('chat.railPlace', { index: targetIndex + 1, count: TURNS })
+    )
+    const cardBox = await boxOf(page.locator('[data-turn-card]'))
+    const tickBox = await boxOf(tick)
+    expect(cardBox.x).toBeGreaterThanOrEqual(tickBox.x + tickBox.width)
+    expect(cardBox.x + cardBox.width).toBeLessThanOrEqual(
+      await page.evaluate(() => window.innerWidth)
     )
 
     await tick.click()

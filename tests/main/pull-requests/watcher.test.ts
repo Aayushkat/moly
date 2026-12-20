@@ -20,6 +20,7 @@ function state(): AppState {
     name: 'Shop',
     slug: 'shop',
     repoPath: '/repos/shop',
+    secrets: [],
     overrides: {}
   })
   base.tasks.push(taskOf('task', { projectId: 'shop', branch: 'moly/checkout' }))

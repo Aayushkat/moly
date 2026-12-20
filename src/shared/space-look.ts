@@ -1,4 +1,6 @@
 import type { Space } from './types'
+
+export const SPACE_NAME_MAX_CHARS = 40
 export const SPACE_ICONS = [
   'briefcase',
   'paw',

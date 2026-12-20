@@ -155,7 +155,7 @@ export function Sidebar({ state }: { state: AppState }): React.JSX.Element {
           aria-label={t('sidebar.rail')}
           className={`flex min-h-0 flex-col pt-2 ${moving ? 'overflow-hidden' : ''}`}
         >
-          <div className="flex min-h-0 flex-1 flex-col items-center gap-2 overflow-y-auto pb-2">
+          <div className="flex min-h-0 flex-1 flex-col items-center gap-2 overflow-y-auto overflow-x-hidden pb-2">
             <button
               type="button"
               className="rail-item"
@@ -200,7 +200,7 @@ export function Sidebar({ state }: { state: AppState }): React.JSX.Element {
                 >
                   <SpaceMark space={item} />
                   {dragProps['data-drop'] === 'refused' && (
-                    <RefusedMoveTooltip className="left-full top-0 w-48" />
+                    <RefusedMoveTooltip fixed className="w-48" />
                   )}
                   {needsAttention(status) && (
                     <span className="rail-mark [&>svg]:size-4">
@@ -296,7 +296,7 @@ export function Sidebar({ state }: { state: AppState }): React.JSX.Element {
             <BoardMenu state={state} />
           ) : (
             <>
-              <div className="min-h-0 flex-1 overflow-auto pb-2">
+              <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-2">
                 <div className="mx-4 mt-3.5 mb-1 flex items-center justify-between">
                   <h2 className="text-[11px] font-semibold text-muted">{t('sidebar.projects')}</h2>
                   <button
@@ -581,7 +581,7 @@ function FoldedLine({
       <li>
         <button
           type="button"
-          className="side-row h-[26px] w-full pl-10 text-left text-muted"
+          className="side-row h-[26px] w-[calc(100%-16px)] pl-10 text-left text-muted"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
@@ -594,7 +594,7 @@ function FoldedLine({
         <li>
           <button
             type="button"
-            className="side-row h-[26px] w-full pl-14 text-left text-xs text-muted"
+            className="side-row h-[26px] w-[calc(100%-16px)] pl-14 text-left text-xs text-muted"
             onClick={() => run(openOrchestratorTasksPanel(firstHidden.orchestratorProjectId))}
           >
             <span className="truncate">

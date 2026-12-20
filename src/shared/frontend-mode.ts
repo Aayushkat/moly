@@ -1,4 +1,3 @@
-import type { FileChange } from './checkpoint'
 import type { AppState, PromptImage } from './types'
 
 export const PICKER_MODES = ['element', 'draw-arrow', 'draw-outline'] as const
@@ -139,31 +138,13 @@ export function hasFrontendWork(state: AppState, sessionId: string): boolean {
   return (
     state.sessions.some((session) => session.id === sessionId && session.frontend) ||
     state.pendingPrompts.some(
-      (prompt) => prompt.sessionId === sessionId && prompt.text.startsWith(FRONTEND_BATCH_OPEN)
+      (prompt) =>
+        prompt.sessionId === sessionId &&
+        prompt.status !== 'failed' &&
+        prompt.text.startsWith(FRONTEND_BATCH_OPEN)
     ) ||
-    state.frontendTurns.some((turn) => turn.sessionId === sessionId && turn.endedAt === null)
+    state.agentTurns.some(
+      (turn) => turn.sessionId === sessionId && turn.frontend && turn.endedAt === null
+    )
   )
-}
-
-export const MAX_TURN_FILES = 200
-export const MAX_TURNS_PER_TASK = 20
-
-export interface FrontendTurn {
-  id: string
-  taskId: string
-  sessionId: string
-  startedAt: string
-  endedAt: string | null
-  // Manifest ids in the task's checkpoint directory.
-  before: string
-  after: string | null
-  files: FileChange[]
-  tooMany: number | null
-  notCovered: string[]
-  // Labels of the sessions that wrote to the task during the batch.
-  overlap: string[]
-  reply: string
-  stopReason: string | null
-  error: string | null
-  revertedAt: string | null
 }

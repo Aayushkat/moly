@@ -89,6 +89,7 @@ beforeEach(async () => {
       name: 'Repo',
       slug: 'repo',
       repoPath: root,
+      secrets: [],
       overrides: {}
     })
     d.tasks.push(taskOf('task', { title: 'Fix bug', worktreePath: root }))
@@ -111,6 +112,7 @@ beforeEach(async () => {
     readCodex: async () => ({ ok: true, fiveHour: null, weekly: null })
   })
   manager = new SessionManager({
+    nodeRunner: process.execPath,
     agentLogs: { target: async () => null, remove: async () => {} },
     images: new PromptImageStash(join(root, 'prompt-images')),
     isOnline: () => true,

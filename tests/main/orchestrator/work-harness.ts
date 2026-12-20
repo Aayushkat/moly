@@ -425,6 +425,7 @@ export function withWorkHarness(): void {
       name: 'Repo',
       slug: 'repo',
       repoPath: repo,
+      secrets: [],
       overrides: {}
     })
     reported = []

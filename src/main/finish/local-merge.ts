@@ -2,24 +2,40 @@ import { existsSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { byId } from '../../shared/by-id'
 import {
+  clashFixer,
+  clashNextFor,
+  clashTrail,
+  commitAsks,
   hasOrchestrator,
   hideLocalMergeOnTurnStart,
   localMergeToHide,
   localMergeBar,
   localMergeTask,
   mergesOwnWork,
+  notReadyFor,
   offersLocalMerge,
   projectLocalMerge,
   queuePlace,
+  refusalCleared,
   turnEndAction,
-  endedCleanly
+  endedCleanly,
+  type TurnEndAction
 } from '../../shared/local-merge'
 import { sessionWorking } from '../../shared/background'
+import { isLiveSession } from '../../shared/sessions'
 import type { HandOverWay } from '../../shared/orchestrator/hand-over'
 import { folderRefusal } from '../../shared/orchestrator/merging'
-import type { LocalMergeBar, LocalMergeRecord, Session, Task, TurnEnd } from '../../shared/types'
+import type {
+  AppState,
+  LocalMergeBar,
+  LocalMergeRecord,
+  LocalMergeRefusal,
+  Session,
+  Task,
+  TurnEnd
+} from '../../shared/types'
 import { messageOf } from '../../shared/errors'
-import { t, tEnglish } from '../../renderer/src/strings/t'
+import { listNames, t, tEnglish } from '../../renderer/src/strings/t'
 import type { SessionManager, TaskLock } from '../agents/session-manager'
 import {
   branchTip,
@@ -30,14 +46,17 @@ import {
   gitOutputOf,
   hasRemote
 } from '../git'
-import { pathList, porcelainPaths } from '../../shared/git-paths'
-import { acceptRefusal } from '../orchestrator/flow'
+import { porcelainPaths } from '../../shared/git-paths'
 import { splitLines } from '../../shared/lines'
 import {
+  gitPathExists,
+  isAncestor,
   mergeIntoFolder,
   readAcceptFacts,
   readUndoFacts,
-  takeOut
+  takeOut,
+  uncommittedPaths,
+  updateFrom
 } from '../orchestrator/local-merge'
 import type { Orchestrators } from '../orchestrator/orchestrators'
 import type { KeyedQueue } from '../keyed-queue'
@@ -49,7 +68,10 @@ import { defaultBranchOf } from './merge-policy'
 
 export interface LocalMergeDeps {
   store: Pick<StateStore, 'get' | 'update'>
-  sessions: Pick<SessionManager, 'lockTask' | 'sendPrompt' | 'transition'>
+  sessions: Pick<
+    SessionManager,
+    'lockTask' | 'sendPrompt' | 'transition' | 'cancel' | 'transcriptSnapshot' | 'notice'
+  >
   orchestrators: Pick<Orchestrators, 'get'>
   // Gives the commit one session's work was taken from, or null when the whole branch went.
   handOver: (sessionId: string, way: HandOverWay, built: boolean) => Promise<string | null>
@@ -68,34 +90,65 @@ interface LocalTask {
   env: NodeJS.ProcessEnv
 }
 
-type LocalFacts = Awaited<ReturnType<typeof readAcceptFacts>> & { inFolder: boolean }
+type LocalFacts = Awaited<ReturnType<typeof readAcceptFacts>> & {
+  inFolder: boolean
+  inTheWay: string[]
+}
+type Offered = { local: LocalTask; facts: LocalFacts }
 
 // Null where the session's work is not offered: see offersLocalMerge and localTask.
-async function readOffered(
-  d: LocalMergeDeps,
-  session: Session
-): Promise<{ local: LocalTask; facts: LocalFacts } | null> {
+async function readOffered(d: LocalMergeDeps, session: Session): Promise<Offered | null> {
   const state = d.store.get()
   const task = byId(state.tasks, session.taskId, 'task')
   if (!offersLocalMerge(state, session) || !existsSync(task.worktreePath)) return null
   const local = await localTask(d, task)
   if (!local) return null
   const facts = await readAcceptFacts(local.repoPath, task, local.target, local.env)
-  return { local, facts: { ...facts, inFolder: facts.ahead > 0 && (await workInFolder(local)) } }
+  const inFolder = facts.ahead > 0 && (await workInFolder(local))
+  return { local, facts: { ...facts, inFolder, inTheWay: await inTheWay(local) } }
+}
+
+// Of the files outside git a refusal found in the folder's way, those still there and still
+// outside git: one moved, deleted, added to git or ignored is out of the way, as git's merge
+// overwrites ignored files.
+async function inTheWay({ task, repoPath, env }: LocalTask): Promise<string[]> {
+  const refused = task.localMerge?.refused
+  if (refused?.kind !== 'untrackedDiffer' || refused.files.length === 0) return []
+  const args = [
+    'ls-files',
+    '--others',
+    '--exclude-standard',
+    '-z',
+    '--',
+    ...refused.files.map((file) => `:(literal)${file}`)
+  ]
+  return (await git(repoPath, args, env)).split('\0').filter(Boolean)
 }
 
 // Through the task's queue, so a bar read while a turn end merges shows the merge, not the question.
+// On Merge on its own it also makes a merge that waited on a refusal whose cause is now gone, as the
+// author may have cleaned the worktree or the folder by hand with no turn to end.
 export function readLocalMerge(d: LocalMergeDeps, sessionId: string): Promise<LocalMergeBar> {
   const session = byId(d.store.get().sessions, sessionId, 'session')
-  return d.queue.run(session.taskId, () => readBar(d, session))
+  return d.queue.run(session.taskId, async () => {
+    const offered = await readOffered(d, session)
+    if (!offered) return { kind: 'none' }
+    if (!(await mergeOnceCleared(d, session, offered))) return barOf(d, session, offered)
+    const after = await readOffered(d, session)
+    return after ? barOf(d, session, after) : { kind: 'none' }
+  })
 }
 
-async function readBar(d: LocalMergeDeps, session: Session): Promise<LocalMergeBar> {
-  const offered = await readOffered(d, session)
-  if (!offered) return { kind: 'none' }
+async function barOf(
+  d: LocalMergeDeps,
+  session: Session,
+  offered: Offered
+): Promise<LocalMergeBar> {
   const state = d.store.get()
   const { task } = offered.local
   const { facts } = offered
+  const { repoPath, env } = offered.local
+  const fixer = clashFixer(state.sessions, task.id, task.localMerge?.refused?.clash?.sessionId)
   return localMergeBar(
     session.id,
     projectLocalMerge(state, task.projectId),
@@ -103,17 +156,49 @@ async function readBar(d: LocalMergeDeps, session: Session): Promise<LocalMergeB
       tip: facts.tip,
       ahead: facts.ahead,
       inFolder: facts.inFolder,
+      uncommitted: facts.uncommitted,
+      target: facts.target,
       targetTip: facts.targetTip,
-      mainDirty: facts.mainDirty,
+      current: facts.current,
+      unsaved: facts.mainDirty ? await unsavedFiles(repoPath, env) : [],
+      inTheWay: facts.inTheWay,
       orchestrator: hasOrchestrator(state, task.projectId),
-      queuePlace: queuePlace(d.orchestrators.get(task.projectId), task.id)
+      queuePlace: queuePlace(d.orchestrators.get(task.projectId), task.id),
+      clashSession: fixer.sessionId,
+      fixerGone: fixer.gone
     },
     task.localMerge
   )
 }
 
-// Merges only cleanly: unsaved changes in the folder or a clash with its newer changes are recorded
-// for the bar with nothing changed. always: the project merges on its own from now on.
+// Problems go to report, so the bar still shows.
+async function mergeOnceCleared(
+  d: LocalMergeDeps,
+  session: Session,
+  { local, facts }: Offered
+): Promise<boolean> {
+  const { task, target } = local
+  if (!refusalCleared(task.localMerge?.refused, facts, target)) return false
+  if (followAction(d.store.get(), task, facts) !== 'merge') return false
+  try {
+    return await tryMerge(d, local, session.id)
+  } catch (error) {
+    d.report(messageOf(error))
+    return true
+  }
+}
+
+function followAction(state: AppState, task: Task, facts: LocalFacts): TurnEndAction {
+  return turnEndAction(
+    projectLocalMerge(state, task.projectId),
+    facts,
+    othersWorking(state, task.id),
+    task.localMerge
+  )
+}
+
+// Merges only cleanly: a folder or worktree not ready, a clash or files in the way are recorded for
+// the bar with nothing changed. always: the project merges on its own from now on, refused or not.
 export function mergeIntoLocal(
   d: LocalMergeDeps,
   sessionId: string,
@@ -127,6 +212,7 @@ export function mergeIntoLocal(
         byId(draft.projects, local.task.projectId, 'project').overrides.localMerge = 'merge'
       })
     await mergeTask(d, local, lockMerge(d, taskId), sessionId)
+    await askToFixClash(d, local)
   })
 }
 
@@ -136,43 +222,56 @@ function lockMerge(d: LocalMergeDeps, taskId: string): TaskLock {
 
 async function mergeTask(
   d: LocalMergeDeps,
-  { task, repoPath, target, env }: LocalTask,
+  local: LocalTask,
   lock: TaskLock,
   sessionId: string
 ): Promise<void> {
+  const { task, repoPath, target, env } = local
   const taskId = task.id
   try {
     const facts = await readAcceptFacts(repoPath, task, target, env)
-    record(d, taskId, (local) => {
-      local.triedAt = facts.tip
-    })
-    if (facts.mainDirty) {
-      const files = await unsavedFiles(repoPath, env)
-      record(d, taskId, (local) => {
-        local.refused = { kind: 'unsaved', files, tip: facts.tip }
-      })
+    // Not tried yet: a turn end or a bar read once the cause is gone tries again.
+    const notReady = notReadyFor(facts, target)
+    if (notReady) {
+      refuse(d, taskId, notReady, [], facts.tip)
       return
     }
-    const refusal = acceptRefusal(facts, 'main', 'localMerge.refused')
-    if (refusal) throw new Error(refusal)
+    // A race: the branch was merged meanwhile, and the bar read anew says so.
+    if (facts.ahead === 0) return
+    // A refusal made before this try is dropped, so a try that fails is not made again at this tip.
+    // One carrying a clash trail stays for its fix count and is tried again until it is replaced.
+    record(d, taskId, (local) => {
+      local.triedAt = facts.tip
+      if (local.refused && local.refused.kind !== 'clash' && !local.refused.clash)
+        delete local.refused
+    })
+    const clash = (files: string[], tip: string): Promise<void> =>
+      refuseClash(d, local, files, { tip, targetTip: facts.targetTip }, sessionId)
+    const pulled = await pullFolderBranch(task, target, facts.targetTip, env)
+    if (pulled.kind === 'clash') {
+      await clash(pulled.files, facts.tip)
+      return
+    }
+    const { tip: workTip } = pulled
+    if (workTip !== facts.tip)
+      record(d, taskId, (local) => {
+        local.triedAt = workTip
+      })
     const clashing = await clashingFiles(repoPath, task.branch, target, env)
     if (clashing.length > 0) {
-      refuseClash(d, taskId, clashing, facts.tip)
+      await clash(clashing, workTip)
       return
     }
     const merged = await mergeIntoFolder(repoPath, task.branch, target, env, d.report)
     // The folder moved on after the clash check and git's own merge conflicted: check again.
     if (merged.kind === 'conflict') {
-      refuseClash(d, taskId, await clashingFiles(repoPath, task.branch, target, env), facts.tip)
+      await clash(await clashingFiles(repoPath, task.branch, target, env), workTip)
       return
     }
-    if (merged.kind === 'in-the-way')
-      throw new Error(
-        t('localMerge.refused.untrackedDiffer', {
-          branch: task.branch,
-          paths: pathList(merged.differing)
-        })
-      )
+    if (merged.kind === 'in-the-way') {
+      refuse(d, taskId, 'untrackedDiffer', merged.differing, workTip)
+      return
+    }
     const { commit } = merged
     // Read from the merge itself: the folder's branch or the session's may have moved since the facts.
     const [before, tip] = splitLines(
@@ -294,56 +393,227 @@ export async function localMergeAtTurnEnd(d: LocalMergeDeps, turn: TurnEnd): Pro
   const session = d.store.get().sessions.find(({ id }) => id === turn.sessionId)
   // A planner or checker merges nothing; a checker is also removed once its turn ends, so a step
   // queued for it would only find it gone.
-  if (!endedCleanly(turn) || !session || !mergesOwnWork(session)) return
+  if (!session || !mergesOwnWork(session)) return
+  const clean = endedCleanly(turn)
+  if (!clean && !fixingClash(d.store.get(), session)) return
   try {
-    await d.queue.run(session.taskId, () => followProjectChoice(d, session.id))
+    await d.queue.run(session.taskId, async () => {
+      if (await endClashFix(d, session, turn)) return
+      if (clean) await followProjectChoice(d, session.id)
+    })
   } catch (error) {
     d.report(messageOf(error))
   }
 }
 
 async function followProjectChoice(d: LocalMergeDeps, sessionId: string): Promise<void> {
-  // The session's status is saved by the step that runs the turn end handlers; that step refuses
-  // to follow a session being removed or a locked task.
-  const settled = await d.sessions.transition(sessionId, () => true).catch(() => false)
-  const session = d.store.get().sessions.find(({ id }) => id === sessionId)
-  if (!settled || !session) return
-  const offered = await readOffered(d, session)
+  const offered = await settledOffer(d, sessionId)
   if (!offered) return
   const { local, facts } = offered
-  const state = d.store.get()
   const { task } = local
-  const othersWorking = state.sessions.some(
-    (other) => other.taskId === task.id && sessionWorking(other)
-  )
-  const action = turnEndAction(
-    projectLocalMerge(state, task.projectId),
-    facts,
-    othersWorking,
-    task.localMerge
-  )
-  if (action === 'merge') {
-    let lock: TaskLock
-    try {
-      lock = lockMerge(d, task.id)
-    } catch {
-      // A turn started meanwhile; its own end tries again.
-      return
-    }
-    await mergeTask(d, local, lock, session.id)
-  } else if (action === 'hand-over') {
+  const action = followAction(d.store.get(), task, facts)
+  if (action === 'merge') await tryMerge(d, local, sessionId)
+  else if (action === 'hand-over') {
     // Kept when the hand-over fails too, so the bar asks instead of trying again at every turn end.
     record(d, task.id, (kept) => {
       kept.triedAt = facts.tip
     })
-    await give(d, session.id, 'branch', true, true)
+    await give(d, sessionId, 'branch', true, true)
   }
 }
 
-export async function askSessionToFix(d: LocalMergeDeps, sessionId: string): Promise<void> {
+// The session's status is saved by the step that runs the turn end handlers; that step refuses to
+// follow a session being removed or a locked task.
+async function settledOffer(d: LocalMergeDeps, sessionId: string): Promise<Offered | null> {
+  const settled = await d.sessions.transition(sessionId, () => true).catch(() => false)
+  const session = d.store.get().sessions.find(({ id }) => id === sessionId)
+  if (!settled || !session) return null
+  return readOffered(d, session)
+}
+
+function othersWorking(state: AppState, taskId: string): boolean {
+  return state.sessions.some((other) => other.taskId === taskId && sessionWorking(other))
+}
+
+// False when a turn started meanwhile and took the task; its own end tries again.
+async function tryMerge(d: LocalMergeDeps, local: LocalTask, sessionId: string): Promise<boolean> {
+  let lock: TaskLock
+  try {
+    lock = lockMerge(d, local.task.id)
+  } catch {
+    return false
+  }
+  await mergeTask(d, local, lock, sessionId)
+  await askToFixClash(d, local)
+  return true
+}
+
+// A fix turn ends in a merge whatever the project's choice, as Fix it is asked for on Ask me too.
+async function mergeAfterFix(d: LocalMergeDeps, sessionId: string): Promise<boolean> {
+  const offered = await settledOffer(d, sessionId)
+  if (!offered) return false
+  const { local, facts } = offered
+  if (facts.ahead === 0 || facts.inFolder || othersWorking(d.store.get(), local.task.id))
+    return false
+  return tryMerge(d, local, sessionId)
+}
+
+// Only the session that was asked: another session of the task never inherits the mark.
+function fixingClash(state: AppState, session: Session): boolean {
+  const trail = byId(state.tasks, session.taskId, 'task').localMerge?.refused?.clash
+  return trail?.fixing === true && trail.sessionId === session.id
+}
+
+// A fix turn's end: merges again after a clean one, asks again after one that failed or left a merge
+// open or files uncommitted, and leaves the author to the bar after a Stop. False when the turn was
+// not a fix turn; a turn that is only being retried, or that Moly's restart cut off, is not its end. A fix turn whose end could not be
+// followed, as another session works, the task is locked or a step failed, also ends the fix: no
+// later turn end is certain to come.
+async function endClashFix(d: LocalMergeDeps, session: Session, turn: TurnEnd): Promise<boolean> {
+  if (!fixingClash(d.store.get(), session)) return false
+  if (turn.retrying || turn.shutdown) return true
+  const task = byId(d.store.get().tasks, session.taskId, 'task')
+  if (turn.stopReason === 'cancelled') {
+    stopFix(d, task.id)
+    return true
+  }
+  record(d, task.id, (local) => {
+    delete local.refused?.clash?.fixing
+  })
+  let followed = false
+  try {
+    const local = await localTask(d, task)
+    if (!local) return true
+    if (endedCleanly(turn) && !(await leftUnfinished(local)))
+      followed = await mergeAfterFix(d, session.id)
+    else {
+      await askToFixClash(d, local)
+      followed = true
+    }
+  } finally {
+    if (!followed) stopFix(d, task.id)
+  }
+  return true
+}
+
+// A merge still open (MERGE_HEAD) or files not committed, untracked ones too: the merge would refuse
+// them, and a pull would abort the session's own merge.
+async function leftUnfinished({ task, env }: LocalTask): Promise<boolean> {
+  if (await gitPathExists(task.worktreePath, 'MERGE_HEAD', env)) return true
+  const status = await git(
+    task.worktreePath,
+    ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all'],
+    env
+  )
+  return status.length > 0
+}
+
+function stopFix(d: LocalMergeDeps, taskId: string): void {
+  record(d, taskId, (local) => {
+    const clash = local.refused?.clash
+    if (!clash) return
+    delete clash.fixing
+    clash.stopped = true
+  })
+}
+
+// After a clash was refused, under Merge on its own the session that did the work is asked to fix
+// it, twice at most; the prompt is sent once the merge has let go of the task.
+async function askToFixClash(d: LocalMergeDeps, local: LocalTask): Promise<void> {
+  const { task } = local
+  const state = d.store.get()
+  const refused = byId(state.tasks, task.id, 'task').localMerge?.refused
+  if (refused?.kind !== 'clash' || !refused.clash || refused.clash.fixing) return
+  const trail = refused.clash
+  const fixer = clashFixer(state.sessions, task.id, trail.sessionId)
+  const next = clashNextFor(projectLocalMerge(state, task.projectId), trail, fixer.gone)
+  if (next !== 'ask-session' || fixer.sessionId === null) return
+  const sessionId = fixer.sessionId
+  record(d, task.id, (kept) => {
+    if (kept.refused?.clash) kept.refused.clash.fixTurns += 1
+  })
+  await sendFix(d, local, sessionId, refused.files)
+}
+
+// Marks the clash as being fixed by the session, so its turn end merges again.
+async function sendFix(
+  d: LocalMergeDeps,
+  { task, target }: LocalTask,
+  sessionId: string,
+  files: string[]
+): Promise<void> {
+  record(d, task.id, (kept) => {
+    const clash = kept.refused?.clash
+    if (!clash) return
+    clash.sessionId = sessionId
+    clash.fixing = true
+  })
+  try {
+    await d.sessions.sendPrompt(
+      sessionId,
+      tEnglish('localMerge.agent.fixClash', { target, files: files.join(', ') })
+    )
+  } catch (error) {
+    stopFix(d, task.id)
+    throw error
+  }
+}
+
+// Fix it on the bar: through the task's queue, so the prompt goes once no merge holds the task.
+export function askSessionToFix(d: LocalMergeDeps, sessionId: string): Promise<void> {
   const { taskId } = byId(d.store.get().sessions, sessionId, 'session')
-  const { target } = await offeredTask(d, taskId)
-  await d.sessions.sendPrompt(sessionId, tEnglish('localMerge.agent.fixClash', { target }))
+  return d.queue.run(taskId, async () => {
+    const local = await offeredTask(d, taskId)
+    const refused = local.task.localMerge?.refused
+    if (refused?.kind !== 'clash') throw new Error(t('localMerge.notOffered'))
+    await sendFix(d, local, sessionId, refused.files)
+  })
+}
+
+// Ask to commit on the bar: each live session of the task is asked to commit the files now
+// uncommitted that it last edited, and the bar's session those no session is known to have edited.
+// The bar's chat notes who was asked, also when a later ask fails, as the bar hides while its own
+// session works.
+export function askToCommit(d: LocalMergeDeps, sessionId: string): Promise<void> {
+  const { taskId } = byId(d.store.get().sessions, sessionId, 'session')
+  return d.queue.run(taskId, async () => {
+    const { task, env } = await offeredTask(d, taskId)
+    if (task.localMerge?.refused?.kind !== 'uncommitted')
+      throw new Error(t('localMerge.notOffered'))
+    const files = await uncommittedPaths(task.worktreePath, env)
+    if (files.length === 0) throw new Error(t('localMerge.nothingToCommit'))
+    const sessions = d.store.get().sessions
+    const transcripts = sessions
+      .filter((session) => session.taskId === taskId && isLiveSession(session))
+      .map(({ id }) => ({ sessionId: id, items: d.sessions.transcriptSnapshot(id) }))
+    const asked: string[] = []
+    try {
+      for (const ask of commitAsks(files, transcripts, task.worktreePath, sessionId)) {
+        await d.sessions.sendPrompt(
+          ask.sessionId,
+          tEnglish('localMerge.agent.commit', { files: ask.files.join('\n') })
+        )
+        asked.push(byId(sessions, ask.sessionId, 'session').name)
+      }
+    } finally {
+      if (asked.length > 0)
+        d.sessions.notice(sessionId, t('localMerge.askedToCommit', { sessions: listNames(asked) }))
+    }
+  })
+}
+
+// Stop on the fixing line: no more automatic fix, the bar shows, and the fix turn is cancelled.
+// Through the task's queue, so it follows a fix prompt being sent; the cancelled turn's own end is
+// not awaited by the cancel, so it cannot wait on the queue.
+export function stopLocalMergeFix(d: LocalMergeDeps, taskId: string): Promise<void> {
+  return d.queue.run(taskId, async () => {
+    const state = d.store.get()
+    const trail = byId(state.tasks, taskId, 'task').localMerge?.refused?.clash
+    if (!trail?.fixing) return
+    stopFix(d, taskId)
+    const fixer = state.sessions.find(({ id }) => id === trail.sessionId)
+    if (fixer && sessionWorking(fixer)) await d.sessions.cancel(fixer.id)
+  })
 }
 
 // choosePath answers null when the author cancels.
@@ -384,7 +654,7 @@ async function offeredTask(d: LocalMergeDeps, taskId: string): Promise<LocalTask
 }
 
 // Null for a task whose work the bar does not handle, and in a project with a remote.
-async function localTask(d: LocalMergeDeps, task: Task): Promise<LocalTask | null> {
+export async function localTask(d: LocalMergeDeps, task: Task): Promise<LocalTask | null> {
   if (!localMergeTask(task)) return null
   const { repoPath } = byId(d.store.get().projects, task.projectId, 'project')
   const env = await d.gitEnv(task.projectId)
@@ -428,7 +698,7 @@ async function workInFolder(local: LocalTask): Promise<boolean> {
   }
 }
 
-function record(
+export function record(
   d: LocalMergeDeps,
   taskId: string,
   change: (local: LocalMergeRecord) => void
@@ -438,10 +708,63 @@ function record(
   })
 }
 
-function refuseClash(d: LocalMergeDeps, taskId: string, files: string[], tip: string): void {
-  record(d, taskId, (local) => {
-    local.refused = { kind: 'clash', files, tip }
+// Keeps the trail of the clash before it, so its fix count holds through a refusal of another kind.
+function refuse(
+  d: LocalMergeDeps,
+  taskId: string,
+  kind: Exclude<LocalMergeRefusal, 'clash'>,
+  files: string[],
+  tip: string
+): void {
+  record(d, taskId, (kept) => {
+    const { clash, targetTip } = kept.refused ?? {}
+    kept.refused = { kind, files, tip, ...(clash && { clash, targetTip }) }
   })
+}
+
+async function refuseClash(
+  d: LocalMergeDeps,
+  { task, repoPath, env }: LocalTask,
+  files: string[],
+  { tip, targetTip }: { tip: string; targetTip: string },
+  sessionId: string
+): Promise<void> {
+  const previous = byId(d.store.get().tasks, task.id, 'task').localMerge?.refused
+  const descends = previous?.clash
+    ? await isAncestor(repoPath, previous.tip, `refs/heads/${task.branch}`, env)
+    : false
+  record(d, task.id, (local) => {
+    local.refused = {
+      kind: 'clash',
+      files,
+      tip,
+      targetTip,
+      clash: clashTrail(previous, targetTip, descends, sessionId)
+    }
+  })
+}
+
+// Takes the folder's branch into the task's branch in its worktree, so the work merges into the
+// folder without a clash over files the folder changed elsewhere. Runs only under the task's lock,
+// when no session writes there. A clash is undone by updateFrom and leaves the worktree as it was.
+async function pullFolderBranch(
+  task: Task,
+  target: string,
+  targetTip: string,
+  env: NodeJS.ProcessEnv
+): Promise<{ kind: 'pulled'; tip: string } | { kind: 'clash'; files: string[] }> {
+  const update = await updateFrom(task.worktreePath, targetTip, env).catch((error: unknown) => {
+    throw new Error(
+      t('localMerge.refused.pullFailed', {
+        branch: task.branch,
+        target,
+        reason: gitFailureReason(error)
+      }),
+      { cause: error }
+    )
+  })
+  if (update.kind === 'conflict') return { kind: 'clash', files: update.files }
+  return { kind: 'pulled', tip: await branchTip(task.worktreePath, task.branch, env) }
 }
 
 // The same status that found the folder unsaved, so the two agree; files outside git are not counted.
@@ -452,7 +775,7 @@ async function unsavedFiles(repoPath: string, env: NodeJS.ProcessEnv): Promise<s
 }
 
 // Read in memory, so the folder is never left partway through a merge.
-async function clashingFiles(
+export async function clashingFiles(
   repoPath: string,
   branch: string,
   target: string,

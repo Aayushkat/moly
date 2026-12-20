@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { defaultState } from '../src/main/store'
 import type { OrchestratorTask } from '../src/shared/orchestrator/state'
 import { t } from '../src/renderer/src/strings/t'
-import { close, launch, openOrchestrator } from './launch'
+import { TURN, close, launch, openOrchestrator, watchReplies } from './launch'
 
 async function seedProject(dir: string): Promise<void> {
   const state = defaultState()
@@ -15,6 +15,7 @@ async function seedProject(dir: string): Promise<void> {
     name: 'notes-app',
     slug: 'notes-app',
     repoPath: realpathSync(join(dir, 'notes-app')),
+    secrets: [],
     overrides: {}
   })
   await mkdir(join(dir, 'user-data'), { recursive: true })
@@ -34,10 +35,19 @@ async function engineTask(page: Page): Promise<OrchestratorTask | undefined> {
   return tasks[0]
 }
 
+async function builderSessionId(page: Page): Promise<string | null> {
+  const { tasks } = await page.evaluate(() => window.moly.getState())
+  return (
+    tasks.find(({ builderSessionId }) => builderSessionId !== undefined)?.builderSessionId ?? null
+  )
+}
+
 test('on full autopilot a plan that adds a migration stops, and Approve this plan lets it carry on', async () => {
+  test.setTimeout(90_000)
   const launched = await launch(seedProject)
   const { page } = launched
   try {
+    const replied = await watchReplies(page)
     await openOrchestrator(page)
     await page.getByRole('button', { name: t('orchestrator.panel.settings') }).click()
     await expect(page.getByText(t('orchestrator.autopilot.fullLineUnchecked'))).toBeVisible()
@@ -46,7 +56,7 @@ test('on full autopilot a plan that adds a migration stops, and Approve this pla
     const card = page.getByRole('article', {
       name: t('orchestrator.stopped.label', { title: 'Archive old notes' })
     })
-    await expect(card).toBeVisible()
+    await expect(card).toBeVisible(TURN)
     await expect(card).toContainText(
       'This plan changes the database (db/migrations/0002_archived.sql).'
     )
@@ -60,7 +70,9 @@ test('on full autopilot a plan that adds a migration stops, and Approve this pla
 
     await card.getByRole('button', { name: t('orchestrator.stopped.approve.plan') }).click()
     await expect(card).toHaveCount(0)
-    await expect.poll(async () => (await engineTask(page))?.molyTaskId ?? null).not.toBeNull()
+    await expect.poll(async () => (await engineTask(page))?.molyTaskId ?? null, TURN).not.toBeNull()
+    await expect.poll(() => builderSessionId(page), TURN).not.toBeNull()
+    await replied((await builderSessionId(page)) ?? '', TURN)
     await expect(
       page
         .getByRole('region', { name: t('chat.transcript') })

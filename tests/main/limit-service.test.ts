@@ -152,6 +152,77 @@ it('a manual read works while slowed, and a good read returns every Claude accou
   await advance(1)
   expect(reads()).toBe(2)
 })
+it('keeps the per-model weekly readings of a usage read through live events until the next read', async () => {
+  const weeklyModels = [{ family: 'opus' as const, usedPct: 40, resetsAt: null }]
+  readClaude.mockResolvedValue({ ...ok, weeklyModels })
+  await service.refresh('a', { manual: true })
+  expect(service.snapshot('a')).toMatchObject({ weeklyModels })
+  service.observeLiveEvent('a', {
+    '_claude/rateLimit': {
+      status: 'allowed',
+      rateLimitType: 'seven_day',
+      unifiedWindows: { seven_day: { utilization: 0.2, status: 'allowed' } }
+    }
+  })
+  expect(service.snapshot('a')).toMatchObject({ weeklyModels })
+  readClaude.mockResolvedValue(ok)
+  await service.refresh('a', { manual: true })
+  expect(service.snapshot('a')?.weeklyModels).toBeUndefined()
+})
+
+it('a model hit holds and fills only that family, never the five-hour window', async () => {
+  const exhausted = vi.fn()
+  service.onExhausted(exhausted)
+  await service.refresh('a')
+  const reset = new Date(Date.now() + 600_000).toISOString()
+  service.markExhausted('a', reset, { family: 'opus' })
+  expect(service.snapshot('a')).toMatchObject({
+    fiveHour: ok.fiveHour,
+    weeklyModels: [{ family: 'opus', usedPct: 100, resetsAt: reset }]
+  })
+  expect(service.exhaustedUntil('a')).toBeNull()
+  expect(service.exhaustedUntil('a', 'sonnet')).toBeNull()
+  expect(service.exhaustedUntil('a', 'opus')).toBe(Date.parse(reset))
+  expect(exhausted).toHaveBeenCalledWith('a', 'opus')
+  expect(exhausted).not.toHaveBeenCalledWith('a', null)
+})
+it('a rejected live model limit fills that family and keeps it through an older read', async () => {
+  const pending = Promise.withResolvers<UsageResult>()
+  readClaude.mockReturnValue(pending.promise)
+  const refreshing = service.refresh('a')
+  service.observeLiveEvent('a', {
+    '_claude/rateLimit': {
+      status: 'rejected',
+      rateLimitType: 'seven_day_opus',
+      resetsAt: Date.parse('2030-01-01T00:00:00Z') / 1000
+    }
+  })
+  const opus = { family: 'opus' as const, usedPct: 100, resetsAt: '2030-01-01T00:00:00.000Z' }
+  const sonnet = { family: 'sonnet' as const, usedPct: 30, resetsAt: null }
+  pending.resolve({ ...ok, weeklyModels: [{ ...opus, usedPct: 60, resetsAt: null }, sonnet] })
+  await refreshing
+  expect(service.snapshot('a')).toMatchObject({
+    fiveHour: ok.fiveHour,
+    weeklyModels: [opus, sonnet],
+    source: 'live-event'
+  })
+})
+it('a model hit survives a restart through its paused session', () => {
+  const reset = new Date(Date.now() + 3_600_000).toISOString()
+  store.update((s) => {
+    const session = hitSession('s1', 'a', reset, null)
+    if (session.limitHit) session.limitHit.family = 'opus'
+    s.sessions.push(session)
+  })
+  service.start()
+  expect(service.exhaustedUntil('a')).toBeNull()
+  expect(service.exhaustedUntil('a', 'opus')).toBe(Date.parse(reset))
+  expect(service.snapshot('a')).toMatchObject({
+    fiveHour: null,
+    weeklyModels: [{ family: 'opus', usedPct: 100, resetsAt: reset }]
+  })
+})
+
 it('live warning gives 98.5%, preserves the other window, and coalesces refreshes', async () => {
   const pending = Promise.withResolvers<UsageResult>()
   readClaude.mockReturnValue(pending.promise)
@@ -324,6 +395,7 @@ it('a Grok reached state survives a restart until its reset', async () => {
         accountId: 'g',
         limitHit: {
           limitId: 'g',
+          at: '2030-01-01T00:00:00.000Z',
           window: null,
           resetsAt: reset,
           estimated: true,
@@ -360,6 +432,7 @@ it('adds defaults only for resolved project identities', () => {
       name: 'p',
       slug: 'p',
       repoPath: '/p',
+      secrets: [],
       overrides: { claudeAccountIds: [] }
     })
   })
@@ -368,7 +441,7 @@ it('adds defaults only for resolved project identities', () => {
 it('remaining ignores reset windows; exhausted marking expires at reset or in one hour', async () => {
   await service.refresh('a')
   const reset = new Date(Date.now() + 10_000).toISOString()
-  service.markExhausted('a', reset)
+  service.markExhausted('a', reset, { window: 'fiveHour' })
   expect(service.exhaustedUntil('a')).toBe(Date.parse(reset))
   expect(remainingPct(service.snapshot('a'), Date.now())).toBe(0)
   await advance(10_000)
@@ -390,18 +463,16 @@ it('stop suppresses late results and timers from in-flight reads', async () => {
   expect(vi.getTimerCount()).toBe(0)
 })
 
-it('marks the already exhausted weekly window without changing five-hour usage', async () => {
-  readClaude.mockResolvedValue({
-    ok: true,
-    fiveHour: { usedPct: 20, resetsAt: null },
-    weekly: { usedPct: 100, resetsAt: null }
-  })
+it('a hit on an unknown window holds the account without writing a guessed window', async () => {
+  const exhausted = vi.fn()
+  service.onExhausted(exhausted)
+  const reading = { usedPct: 20, resetsAt: null }
+  readClaude.mockResolvedValue({ ok: true, fiveHour: reading, weekly: reading })
   await service.refresh('a')
   service.markExhausted('a', null)
-  expect(service.snapshot('a')?.fiveHour?.usedPct).toBe(20)
-  expect(service.snapshot('a')?.weekly?.resetsAt).toBe(
-    new Date(Date.now() + 3_600_000).toISOString()
-  )
+  expect(service.snapshot('a')).toMatchObject({ fiveHour: reading, weekly: reading })
+  expect(service.exhaustedUntil('a')).toBe(Date.now() + 3_600_000)
+  expect(exhausted).toHaveBeenCalledWith('a', null)
 })
 it('a tripwire discards an in-flight automatic result without emitting again', async () => {
   const pending = Promise.withResolvers<UsageResult>()
@@ -564,7 +635,7 @@ it('an in-flight read cannot erase a more recent exhaustion marker', async () =>
   const pending = Promise.withResolvers<UsageResult>()
   readClaude.mockReturnValue(pending.promise)
   const refreshing = service.refresh('a')
-  service.markExhausted('a', null)
+  service.markExhausted('a', null, { window: 'fiveHour' })
   pending.resolve(ok)
   await refreshing
   expect(remainingPct(service.snapshot('a'), Date.now())).toBe(0)
@@ -729,6 +800,7 @@ it('polls a default login referenced by a session after account assignment', () 
       name: 'P',
       slug: 'p',
       repoPath: root,
+      secrets: [],
       overrides: {}
     })
     d.sessions.push(sessionOf('s', { accountId: null }))
@@ -854,7 +926,7 @@ it('notifies exhaustion from fresh readings and live windows, and unsubscribes',
   const resetsAt = new Date(Date.now() + 3600000).toISOString()
   readClaude.mockResolvedValue({ ok: true, fiveHour: { usedPct: 100, resetsAt }, weekly: null })
   await service.refresh('a')
-  expect(exhausted).toHaveBeenLastCalledWith('a')
+  expect(exhausted).toHaveBeenLastCalledWith('a', null)
   service.observeLiveEvent('b', {
     '_claude/rateLimit': {
       status: 'rejected',
@@ -862,7 +934,7 @@ it('notifies exhaustion from fresh readings and live windows, and unsubscribes',
       resetsAt
     }
   })
-  expect(exhausted).toHaveBeenLastCalledWith('b')
+  expect(exhausted).toHaveBeenLastCalledWith('b', null)
   expect(exhausted).toHaveBeenCalledTimes(2)
   readClaude.mockResolvedValue(usageFailure('error'))
   await service.refresh('a')
@@ -881,7 +953,15 @@ function hitSession(
   return sessionOf(id, {
     agent: limitId === 'c' ? 'codex' : 'claude',
     accountId: limitId,
-    limitHit: { limitId, window, resetsAt, estimated: false, kind: 'exhausted', error: 'limit' }
+    limitHit: {
+      limitId,
+      at: resetsAt,
+      window,
+      resetsAt,
+      estimated: false,
+      kind: 'exhausted',
+      error: 'limit'
+    }
   })
 }
 it.each(['a', 'c'])(
@@ -919,6 +999,7 @@ it.each(['claude', 'codex'] as const)(
           accountId: null,
           limitHit: {
             limitId: id,
+            at: '2030-01-01T00:00:00.000Z',
             window: 'fiveHour',
             resetsAt: reset,
             estimated: false,
@@ -972,7 +1053,7 @@ it('the tripwire leaves Codex readings fresh', async () => {
 })
 it('a refused read marks the reached reading stale instead of deleting it', async () => {
   const reset = new Date(Date.now() + 3_600_000).toISOString()
-  service.markExhausted('a', reset)
+  service.markExhausted('a', reset, { window: 'fiveHour' })
   readClaude.mockResolvedValue(usageFailure('refused'))
   await service.refresh('a')
   expect(service.snapshot('a')).toMatchObject({

@@ -190,10 +190,31 @@ it('stays hidden while the whole chat fits on screen', () => {
   expect(container.querySelector('[data-chat-rail]')).toBeNull()
 })
 
+it('puts the rail column before the transcript and opens the hover card to its right', () => {
+  const container = renderChat()
+  const transcript = get(container, 'div[role="region"]')
+  const rail = transcript.previousElementSibling
+  expect(rail).not.toBeNull()
+  expect(rail?.parentElement?.firstElementChild).toBe(rail)
+  expect(rail?.contains(get(container, 'span[data-turn-tick]'))).toBe(true)
+  pointer(get(container, 'div[data-chat-rail]'), 'pointermove', 1)
+  const card = get(container, 'div[data-turn-card]')
+  expect(card.parentElement).toBe(rail)
+  expect(card.classList).toContain('left-full')
+})
+
+it('caps the hover card inside the window in the zoomed column pixels', () => {
+  zoom = 1.3
+  const container = renderChat()
+  pointer(get(container, 'div[data-chat-rail]'), 'pointermove', 1)
+  const room = window.innerWidth / zoom - 8
+  expect(parseFloat(get(container, 'div[data-turn-card]').style.maxWidth)).toBeCloseTo(room, 3)
+})
+
 it('shows one tick per turn and brightens the turns on screen as the chat scrolls', () => {
   const container = renderChat()
   expect(container.querySelectorAll('[data-turn-tick]')).toHaveLength(4)
-  expect(onScreen(container)).toEqual(['t1:user', 't2:user'])
+  expect(onScreen(container)).toEqual(['t3:user', 't4:user'])
   const viewport = get(container, 'div[role="region"]')
   act(() => {
     viewport.scrollTop = 500

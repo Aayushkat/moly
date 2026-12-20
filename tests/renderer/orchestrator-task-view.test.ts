@@ -375,14 +375,15 @@ describe('row lines', () => {
     const settings = { ...state().settings, mergeOnItsOwn: true }
     const ready = { step: 'ready', status: 'idle' } as const
 
-    it('says which task merges now and which ready tasks wait in line behind it', () => {
+    it('numbers every ready task that waits for no one in the merge queue, and leaves Accept to those that wait for the author', () => {
       const head = task({ id: 'a', title: 'Store notes', ...ready, readyAt: '2026-11-18T11:00:00' })
       const behind = task({ id: 'b', ...ready, readyAt: '2026-11-18T11:30:00' })
       const untested = task({ id: 'c', ...ready, untested: true })
       const orchestrator = state({ settings, tasks: [behind, head, untested] })
-      expect(workLine(head, orchestrator)).toBe('Merges next · others wait')
-      expect(workLine(behind, orchestrator)).toBe('Waits for Store notes to merge')
-      expect(waitsFor(behind, orchestrator, null)).toBe('Store notes to merge')
+      expect(workLine(head, orchestrator)).toBe('Ready · in merge queue (#1)')
+      expect(workLine(behind, orchestrator)).toBe('Ready · in merge queue (#2)')
+      expect(waitsFor(behind, orchestrator, null)).toBe('In merge queue (#2)')
+      expect(taskSteps(behind, orchestrator).at(-1)).toMatchObject({ text: 'In merge queue (#2)' })
       expect(waitsFor(untested, orchestrator, null)).toBe('Your Accept')
     })
 
@@ -400,7 +401,8 @@ describe('row lines', () => {
       expect(workLine(head, orchestrator)).toBe(
         'Took in main · running its tests again before it merges'
       )
-      expect(workLine(behind, orchestrator)).toBe('Waits for Store notes to merge')
+      expect(workLine(behind, orchestrator)).toBe('Ready · in merge queue (#2)')
+      expect(waitsFor(head, orchestrator, null)).toBe('Nothing')
       const resolving = task({
         id: 'c',
         step: 'checking',
@@ -410,9 +412,68 @@ describe('row lines', () => {
       expect(workLine(resolving, orchestrator)).toBe('Resolving a conflict with main')
     })
 
-    it('claims no queue when one task merges or the autopilot does not merge', () => {
+    it('says what a ready task blocked by an unfinished task waits for, not that it merges on its own', () => {
+      const base = task({ id: 'x', title: 'Store notes', step: 'building', status: 'running' })
+      const blocked = task({ id: 'b', ...ready, dependsOn: ['x'] })
+      const orchestrator = state({ settings, tasks: [base, blocked] })
+      expect(workLine(blocked, orchestrator)).toBe('Ready · waits for Store notes to merge first')
+      expect(waitsFor(blocked, orchestrator, null)).toBe('Store notes to finish first')
+    })
+
+    it('says how many others each task under test is tested with, and counts the rest after the batch', () => {
+      const [a, b, c] = ['a', 'b', 'c'].map((id) => task({ id, title: `Task ${id}`, ...ready }))
+      const outside = task({ id: 'd', ...ready, readyAt: '2026-11-18T11:30:00' })
+      const orchestrator = state({
+        settings,
+        tasks: [a, b, c, outside],
+        mergeBatch: { taskIds: ['a', 'b', 'c'], target: 'main', base: 'x', pending: [] }
+      })
+      for (const member of [a, b, c]) {
+        expect(workLine(member, orchestrator)).toBe(
+          'Ready · in merge queue · tested together with 2 others'
+        )
+        expect(waitsFor(member, orchestrator, null)).toBe(
+          'In merge queue · tested together with 2 others'
+        )
+        expect(taskSteps(member, orchestrator).at(-1)).toMatchObject({
+          text: 'In merge queue · tested together with 2 others'
+        })
+      }
+      expect(workLine(outside, orchestrator)).toBe('Ready · in merge queue (#4)')
+    })
+
+    it('stops counting the tasks of a batch that already landed, as the places behind it do', () => {
+      const landed = task({ id: 'a', step: 'merged', status: 'idle' })
+      const [b, c, d] = ['b', 'c', 'd'].map((id) => task({ id, ...ready }))
+      const orchestrator = state({
+        settings,
+        tasks: [landed, b, c, d],
+        mergeBatch: { taskIds: ['a', 'b', 'c'], target: 'main', base: 'x', pending: [] }
+      })
+      expect(workLine(b, orchestrator)).toBe(
+        'Ready · in merge queue · tested together with 1 other'
+      )
+      expect(workLine(d, orchestrator)).toBe('Ready · in merge queue (#3)')
+    })
+
+    it('does not show the tasks of a half waiting after a split as testing', () => {
+      const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((id) => task({ id, ...ready }))
+      const orchestrator = state({
+        settings,
+        tasks: [a, b, c, d],
+        mergeBatch: { taskIds: ['a', 'b'], target: 'main', base: 'x', pending: [['c', 'd']] }
+      })
+      expect(workLine(a, orchestrator)).toBe(
+        'Ready · in merge queue · tested together with 1 other'
+      )
+      expect(workLine(c, orchestrator)).toBe('Ready · in merge queue (#3)')
+      expect(workLine(d, orchestrator)).toBe('Ready · in merge queue (#4)')
+      expect(waitsFor(d, orchestrator, null)).toBe('In merge queue (#4)')
+    })
+
+    it('puts a lone ready task first in line, and claims no queue when the autopilot does not merge', () => {
       const one = task({ id: 'a', ...ready })
-      expect(workLine(one, state({ settings, tasks: [one] }))).toBe('Ready · merges on its own')
+      expect(workLine(one, state({ settings, tasks: [one] }))).toBe('Ready · in merge queue (#1)')
       const other = task({ id: 'b', ...ready })
       const manual = state({ tasks: [one, other] })
       expect(waitsFor(other, manual, null)).toBe('Your Accept')

@@ -43,6 +43,7 @@ beforeEach(() => {
     name: 'Repo',
     slug: 'repo',
     repoPath: '/repo',
+    secrets: [],
     overrides: {}
   })
   calls = []

@@ -132,6 +132,66 @@ it('hides the line at end, stop, and permission, including switching', () => {
   expect(liveActivity(session, [tool], true, { switchingAccount: 'Work' })).toBeNull()
 })
 
+const since = '2026-11-14T11:59:46.000Z'
+
+it('ranks a provider retry above compacting, tools and thoughts, below switching and starting', () => {
+  const retry = { kind: 'rate_limited', attempt: 2, maxAttempts: 10, since } as const
+  expect(liveActivity(session, [user, thought, tool], false, { retry })).toMatchObject({
+    label: 'Rate limited · retrying',
+    startedAt: since,
+    retry: { count: '(2/10)', title: 'Rate limited · retrying (2/10)' }
+  })
+  expect(liveActivity(session, [{ ...user, origin: 'compact' }], false, { retry })?.label).toBe(
+    'Rate limited · retrying'
+  )
+  expect(liveActivity(session, [user], false, { retry, switchingAccount: 'Work' })?.label).toBe(
+    'Switching to Work…'
+  )
+  expect(liveActivity(session, [user], false, { retry, startingSince: since })?.label).toBe(
+    'Reconnecting…'
+  )
+  expect(liveActivity(session, [user, tool], true, { retry })).toBeNull()
+  expect(liveActivity(session, [user, tool], false, {})?.label).toBe('Running: Compute wave levels')
+})
+
+it('words each retry kind, with or without an attempt count', () => {
+  expect(liveActivity(session, [user], false, { retry: { kind: 'busy', since } })).toMatchObject({
+    label: 'Server busy · retrying',
+    retry: { count: undefined, title: 'Server busy · retrying' }
+  })
+  expect(
+    liveActivity({ ...session, agent: 'codex' }, [user], false, {
+      retry: { kind: 'reconnecting', attempt: 3, maxAttempts: 5, since }
+    })
+  ).toMatchObject({ label: 'Connection to Codex lost · retrying', retry: { count: '(3/5)' } })
+})
+
+it('shows the warning triangle, the count outside the truncated label and the time waited since the first retry', () => {
+  const activity = liveActivity(session, [user], false, {
+    retry: { kind: 'rate_limited', attempt: 2, maxAttempts: 10, since }
+  })
+  const view = render(createElement(LiveActivity, { activity, startedAt: activity?.startedAt }))
+  const line = view.container.querySelector('[data-live-activity]')
+  expect(line?.querySelector('.glyph-spin')).toBeNull()
+  expect(line?.querySelector('svg')?.getAttribute('aria-label')).toBe('Warning')
+  expect(line?.querySelector('.truncate')?.textContent).toBe('Rate limited · retrying')
+  expect(line?.textContent).toBe('Rate limited · retrying(2/10)waited 14s')
+  expect(line?.getAttribute('title')).toBe('Rate limited · retrying (2/10)')
+  act(() => vi.advanceTimersByTime(65000))
+  expect(line?.textContent).toContain('waited 1m 19s')
+  view.rerender(
+    createElement(LiveActivity, {
+      activity: liveActivity(session, [user], false),
+      startedAt: start
+    })
+  )
+  expect(view.container.textContent).toContain('Claude is thinking…')
+  expect(view.container.textContent).not.toContain('waited')
+  view.rerender(createElement(LiveActivity, { activity: null }))
+  expect(vi.getTimerCount()).toBe(0)
+  view.unmount()
+})
+
 it('shows an animated mark and elapsed turn time, preserves it across activity changes and cleans its timer', () => {
   const activity = liveActivity(session, [user], false)
   const view = render(createElement(LiveActivity, { activity, startedAt: start }))
@@ -151,7 +211,7 @@ it('shows an animated mark and elapsed turn time, preserves it across activity c
   view.unmount()
 })
 
-it('places one line at the chat bottom, expands the latest thought and never duplicates its text', async () => {
+it('places one line at the chat bottom, shows the latest thought once, then its Markdown when opened', async () => {
   const state = defaultState()
   state.tasks = [taskOf('task')]
   state.sessions = [session]
@@ -162,8 +222,9 @@ it('places one line at the chat bottom, expands the latest thought and never dup
   expect(view.container.textContent?.match(/Latest sentence\./g)).toHaveLength(1)
   expect(button(view.container, 'Latest sentence.').className).toContain('truncate')
   await click(button(view.container, 'Latest sentence.'))
-  expect(view.container.textContent).toContain('First idea. Latest sentence.')
-  expect(view.container.textContent?.match(/Latest sentence\./g)).toHaveLength(1)
+  expect(view.container.querySelector('.chat-markdown')?.textContent).toBe(
+    'First idea. Latest sentence.'
+  )
   await act(async () => useMoly.setState({ chats: { s: [user, thought, tool] } }))
   expect(view.container.textContent?.match(/Compute wave levels/g)).toHaveLength(1)
   await act(async () =>
@@ -416,7 +477,10 @@ it('pulses tool and folded thought text while working and stops when expanded or
   expect(toggle.classList.contains('truncate')).toBe(true)
   await click(toggle)
   expect(toggle.classList.contains('live-activity-text')).toBe(false)
-  expect(toggle.textContent).toBe('First idea. Latest sentence.')
+  expect(toggle.classList.contains('truncate')).toBe(true)
+  expect(view.container.querySelector('.chat-markdown')?.textContent).toBe(
+    'First idea. Latest sentence.'
+  )
   view.rerender(
     createElement(LiveActivity, {
       activity: liveActivity({ ...session, status: 'idle' }, [thought], false)
@@ -456,4 +520,9 @@ it('names a long wait using current session names without a Running prefix', () 
   expect(liveActivity(session, [user, waiting], false, {}, names)?.label).toBe(
     'Waiting for Renamed · molylab'
   )
+})
+
+it('falls back to the thinking label while a thought has no headline yet', () => {
+  const item: ChatItem = { ...thought, content: [{ type: 'text', text: '**Reading the uplo' }] }
+  expect(liveActivity(session, [item], false)?.label).toBe('Claude is thinking…')
 })

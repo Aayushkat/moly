@@ -27,6 +27,7 @@ function launchForWindows(): Promise<Launched> {
       name: 'notes-app',
       slug: 'notes-app',
       repoPath: realpathSync(join(dir, 'notes-app')),
+      secrets: [],
       overrides: {}
     })
     await seedStartAccount(dir, state)

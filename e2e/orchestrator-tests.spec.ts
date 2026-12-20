@@ -36,6 +36,7 @@ async function seedProject(
     name: 'notes-app',
     slug: 'notes-app',
     repoPath: realpathSync(repo),
+    secrets: [],
     overrides: {}
   }
   state.projects.push(project)

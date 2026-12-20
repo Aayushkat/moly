@@ -1,5 +1,6 @@
 import { isAccountFrozen } from '../../shared/account-freeze'
 import { byId } from '../../shared/by-id'
+import { sessionModelFamily } from '../../shared/model-family'
 import { resolveIdentity } from '../../shared/overrides'
 import { remainingPct, weeklyResetAt, type AccountUsage } from '../../shared/start-accounts'
 import { t } from '../../renderer/src/strings/t'
@@ -17,7 +18,10 @@ export type SwitchDecision =
   | { kind: 'offer'; toAccountId: string }
   | { kind: 'switch'; toAccountId: string; thenContinue: boolean }
 
+const SWITCH_RETRY_MS = 60_000
+
 export interface SwitchInput {
+  now: number
   trigger: 'turn-end' | 'exhausted'
   currentId: string
   candidates: string[]
@@ -26,21 +30,29 @@ export interface SwitchInput {
   exhaustedUntil(id: string): number | null
   frozen(id: string): boolean
   needsSignIn(id: string): boolean
+  failedAt(id: string): number | null
   settings: SwitchSettings
 }
 
-// Weekly allowance about to reset is lost if unused, so it goes first; unknown usage is a last resort.
+export function recentlyFailed(input: Pick<SwitchInput, 'now' | 'failedAt'>, id: string): boolean {
+  const at = input.failedAt(id)
+  return at !== null && input.now - at < SWITCH_RETRY_MS
+}
+
+// An account that just failed goes last. Weekly allowance about to reset is lost if unused, so it goes
+// first; unknown usage is a last resort.
 export function switchOrder(
   ids: string[],
-  usage: Pick<SwitchInput, 'remaining' | 'weeklyResetAt'>
+  usage: Pick<SwitchInput, 'now' | 'failedAt' | 'remaining' | 'weeklyResetAt'>
 ): string[] {
   return ids
     .map((id) => ({
       id,
+      failed: Number(recentlyFailed(usage, id)),
       unknown: Number(usage.remaining(id) === null),
       resetAt: usage.weeklyResetAt(id) ?? Number.MAX_SAFE_INTEGER
     }))
-    .sort((a, b) => a.unknown - b.unknown || a.resetAt - b.resetAt)
+    .sort((a, b) => a.failed - b.failed || a.unknown - b.unknown || a.resetAt - b.resetAt)
     .map(({ id }) => id)
 }
 
@@ -53,12 +65,7 @@ export function decideSwitch(input: SwitchInput): SwitchDecision {
     return { kind: 'none' }
 
   const usable = input.candidates.filter(
-    (id) =>
-      id !== input.currentId &&
-      input.exhaustedUntil(id) === null &&
-      !input.frozen(id) &&
-      !input.needsSignIn(id) &&
-      (input.remaining(id) ?? Infinity) > input.settings.thresholdPct
+    (id) => id !== input.currentId && blocker(input, () => false, id) === null
   )
   const [toAccountId] = switchOrder(usable, input)
   if (toAccountId !== undefined) {
@@ -67,6 +74,39 @@ export function decideSwitch(input: SwitchInput): SwitchDecision {
       : { kind: 'offer', toAccountId }
   }
   return { kind: 'none' }
+}
+
+export type NoSwitchReason =
+  'autoOff' | 'noOther' | 'allExhausted' | 'frozen' | 'needSignIn' | 'failedRecently'
+
+type Blocker = 'exhausted' | 'frozen' | 'needSignIn' | 'failedRecently'
+
+function blocker(input: SwitchInput, failed: (id: string) => boolean, id: string): Blocker | null {
+  if (
+    input.exhaustedUntil(id) !== null ||
+    (input.remaining(id) ?? Infinity) <= input.settings.thresholdPct
+  )
+    return 'exhausted'
+  if (input.frozen(id)) return 'frozen'
+  if (input.needsSignIn(id)) return 'needSignIn'
+  if (failed(id)) return 'failedRecently'
+  return null
+}
+
+// Why an exhausted session stays on its account; null while some other account could still take it.
+export function noSwitchReason(
+  input: SwitchInput,
+  failed: (id: string) => boolean
+): NoSwitchReason | null {
+  if (!input.settings.autoSwitchSameVendor) return 'autoOff'
+  const others = input.candidates.filter((id) => id !== input.currentId)
+  if (others.length === 0) return 'noOther'
+  const blockers = new Set(others.map((id) => blocker(input, failed, id)))
+  if (blockers.has(null)) return null
+  return (
+    (['frozen', 'needSignIn', 'failedRecently'] as const).find((b) => blockers.has(b)) ??
+    'allExhausted'
+  )
 }
 
 export function earliestReset(
@@ -115,21 +155,24 @@ export function sessionSwitchInput(
   now: () => number,
   session: Session,
   trigger: SwitchInput['trigger'],
-  needsSignIn: SwitchInput['needsSignIn']
+  needsSignIn: SwitchInput['needsSignIn'],
+  failedAt: SwitchInput['failedAt'] = () => null
 ): SwitchInput {
   const task = byId(state.tasks, session.taskId, 'task')
   const project = byId(state.projects, task.projectId, 'project')
   const space = byId(state.spaces, project.spaceId, 'space')
-  const { remaining, exhaustedUntil, frozen } = accountLimits(state, limits, now, space.id)
+  const family = session.limitHit?.family ?? sessionModelFamily(session)
   return {
+    now: now(),
     trigger,
     currentId: session.accountId ?? defaultLimitId(session.agent),
     candidates: accountIdsFor(resolveIdentity(space, project), session.agent),
-    remaining,
+    remaining: (id) => remainingPct(limits.snapshot(id), now(), family),
     weeklyResetAt: (id) => weeklyResetAt(limits.snapshot(id), now()),
-    exhaustedUntil,
-    frozen,
+    exhaustedUntil: (id) => limits.exhaustedUntil(id, family),
+    frozen: (id) => isAccountFrozen(state, id, space.id, now()),
     needsSignIn,
+    failedAt,
     settings: state.settings.switching
   }
 }

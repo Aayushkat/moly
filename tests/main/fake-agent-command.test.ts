@@ -25,6 +25,7 @@ it('starts the fake agent from a path with spaces and non-Latin letters', async 
     kind: 'claude',
     cwd: dir,
     pathValue: process.env['PATH'] ?? '',
+    nodeRunner: process.execPath,
     baseEnv: process.env,
     onPermission: () => Promise.reject(new Error('Unexpected permission request'))
   })

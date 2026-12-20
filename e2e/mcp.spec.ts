@@ -1,7 +1,9 @@
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { t } from '../src/renderer/src/strings/t'
+import { createSpace } from '../src/main/spaces'
+import { defaultState } from '../src/main/store'
+import { plural, t } from '../src/renderer/src/strings/t'
 import { addProjectOnFirstRun, close, launch, seedStartAccount } from './launch'
 
 const MCP_REPLY = /^mcp:/
@@ -112,6 +114,108 @@ test('an MCP server set up in Settings reaches agents where it is switched on an
     expect(after.spaces[0]?.mcpServerIds).toEqual([])
     expect(after.projects[0]?.overrides.mcpOverlay).toBeUndefined()
     await expect.poll(ownItems).toEqual([])
+  } finally {
+    await close(launched)
+  }
+})
+
+test('servers found in Claude Code and Codex files import into the current space with values only in Keychain, and one still missing its token opens for it', async () => {
+  const claudeJson = JSON.stringify({
+    mcpServers: {
+      playwright: { command: 'npx', args: ['-y', '@playwright/mcp@latest'] },
+      docs: {
+        type: 'http',
+        url: 'https://docs.example.test/mcp',
+        headers: { 'X-Api-Key': 'fixture-import-value' }
+      },
+      events: { type: 'sse', url: 'https://events.example.test/sse' }
+    }
+  })
+  const codexToml = `[mcp_servers.github]
+url = "https://api.example.test/mcp/"
+bearer_token_env_var = "GITHUB_PAT"
+`
+  const launched = await launch(async (dir) => {
+    const home = join(dir, 'home')
+    await mkdir(join(home, '.codex'), { recursive: true })
+    await writeFile(join(home, '.claude.json'), claudeJson)
+    await writeFile(join(home, '.codex', 'config.toml'), codexToml)
+    const state = defaultState()
+    createSpace(state, 'Work')
+    state.mcpServers.push({
+      id: 'playwright-server',
+      name: 'playwright',
+      transport: 'stdio',
+      command: 'npx',
+      args: ['-y', '@playwright/mcp@latest']
+    })
+    await seedStartAccount(dir, state)
+    return { MOLY_REAL_HOME: home, MOLY_CODEX_BASE: join(home, '.codex') }
+  })
+  const { page, dir } = launched
+  const state = (): ReturnType<typeof window.moly.getState> =>
+    page.evaluate(() => window.moly.getState())
+  try {
+    const sidebar = page.getByRole('navigation', { name: t('sidebar.label') })
+    await sidebar.getByRole('button', { name: 'Work', exact: true }).click()
+    await sidebar.getByRole('button', { name: t('settings.title'), exact: true }).click()
+    await page
+      .getByRole('navigation', { name: t('settings.sidebar') })
+      .getByRole('button', { name: t('mcp.title'), exact: true })
+      .click()
+    const settings = page.getByRole('region', { name: t('mcp.title'), exact: true })
+    await settings.getByRole('button', { name: t('mcp.import.open'), exact: true }).click()
+
+    const dialog = page.getByRole('dialog', { name: t('mcp.import.title') })
+    await expect(dialog.getByText(t('mcp.import.keychain'), { exact: true })).toBeVisible()
+    await expect(dialog.getByText(t('mcp.import.untouched'), { exact: true })).toBeVisible()
+    const work = (await state()).spaces.find(({ name }) => name === 'Work')
+    await expect(dialog.getByRole('combobox', { name: t('mcp.import.target') })).toHaveValue(
+      work?.id ?? 'missing'
+    )
+    const github = dialog.getByRole('checkbox', {
+      name: t('mcp.import.pick', { name: 'github' }),
+      exact: true
+    })
+    await expect(github).toBeChecked()
+    await expect(dialog.getByRole('checkbox')).toHaveCount(2)
+    await expect(dialog.getByText(t('errors.mcp.importAdded'), { exact: true })).toBeVisible()
+    await expect(dialog.getByText(t('errors.mcp.importSse'), { exact: true })).toBeVisible()
+    await expect(dialog.getByText(t('mcp.authorizationHint'), { exact: true })).toBeVisible()
+    await dialog.getByRole('button', { name: plural('mcp.import.confirm', 2), exact: true }).click()
+
+    await expect(dialog).toBeHidden()
+    await expect
+      .poll(async () => (await state()).mcpServers.map(({ name }) => name))
+      .toEqual(['playwright', 'docs', 'github'])
+    const after = await state()
+    const imported = after.mcpServers.find(({ name }) => name === 'github')
+    expect(imported).toMatchObject({
+      transport: 'http',
+      url: 'https://api.example.test/mcp/',
+      headerName: 'Authorization'
+    })
+    const docs = after.mcpServers.find(({ name }) => name === 'docs')
+    expect(after.spaces.find(({ name }) => name === 'Work')?.mcpServerIds).toEqual([
+      docs?.id,
+      imported?.id
+    ])
+    expect(after.spaces.find(({ name }) => name === 'Default')?.mcpServerIds).toEqual([])
+    expect(JSON.stringify(after)).not.toContain('fixture-import-value')
+    const secrets = await readFile(join(dir, 'user-data', 'test-secrets.json'), 'utf8')
+    expect(secrets).toContain(`molylab:mcp-server:${docs?.id ?? 'missing'}`)
+    expect(secrets).toContain('fixture-import-value')
+    await expect(
+      settings.getByText(t('mcp.import.needsSecret', { name: 'github' }), { exact: true })
+    ).toBeVisible()
+    await expect(settings.getByLabel(t('mcp.header'), { exact: true })).toBeVisible()
+    await expect(settings.getByText(t('mcp.authorizationHint'), { exact: true })).toBeVisible()
+    // Claude Code keeps its own keys in ~/.claude.json; the import leaves its servers as they were.
+    const { mcpServers } = JSON.parse(
+      await readFile(join(dir, 'home', '.claude.json'), 'utf8')
+    ) as { mcpServers: unknown }
+    expect(mcpServers).toEqual((JSON.parse(claudeJson) as { mcpServers: unknown }).mcpServers)
+    expect(await readFile(join(dir, 'home', '.codex', 'config.toml'), 'utf8')).toBe(codexToml)
   } finally {
     await close(launched)
   }

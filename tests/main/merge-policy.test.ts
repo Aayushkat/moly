@@ -32,6 +32,7 @@ it('resolves project overrides before space policy', () => {
     repoPath: '/repo',
     name: 'repo',
     slug: 'repo',
+    secrets: [],
     overrides: {}
   })
   state.tasks.push(taskOf('t'))
@@ -51,6 +52,7 @@ it("reads an unset local merge choice as 'merge' and a set one as itself", () =>
     repoPath: '/repo',
     name: 'repo',
     slug: 'repo',
+    secrets: [],
     overrides: {}
   })
   state.tasks.push(taskOf('t'))
@@ -66,6 +68,7 @@ it("reads a saved 'orchestrator' as 'merge' once the project has no orchestrator
     repoPath: '/repo',
     name: 'repo',
     slug: 'repo',
+    secrets: [],
     overrides: { localMerge: 'orchestrator' }
   })
   state.tasks.push(taskOf('t'))

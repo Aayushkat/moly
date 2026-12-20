@@ -1,4 +1,4 @@
-import type { AgentKind, Session, TurnOrigin } from '../../shared/types'
+import type { AgentKind, FailedTurnAction, Session, TurnOrigin } from '../../shared/types'
 import type { TurnErrorKind } from '../limits/live-event'
 
 export function mayContinue(session: Session, held: boolean): boolean {
@@ -61,4 +61,20 @@ export function attemptsAfterStability(
   now: number
 ): number {
   return stableSince !== null && now - stableSince >= RECOVERY_STABLE_MS ? 0 : attempts
+}
+
+// A compact, handoff or handover turn settles through its own fallback or saved handover, so it
+// leaves nothing to resend.
+export function failedTurnAction({
+  received,
+  origins
+}: {
+  received: boolean
+  origins: readonly TurnOrigin[]
+}): FailedTurnAction | null {
+  if (
+    origins.some((origin) => origin === 'compact' || origin === 'handoff' || origin === 'handover')
+  )
+    return null
+  return received ? 'continue' : 'resend'
 }

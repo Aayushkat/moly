@@ -110,6 +110,7 @@ function newService(overrides: Partial<AccountServiceDeps> = {}): AccountService
     // The stubs are node scripts: PATH has to reach node.
     pathValue: async () => pathOf(FIXTURE_BIN, process.env['PATH'] ?? ''),
     isInUse: (accountId) => inUse(accountId),
+    forgetLimitHistory: vi.fn(),
     shellEnv: async () => ({
       PATH: '/shell',
       HTTPS_PROXY: 'https://proxy.test',
@@ -292,6 +293,7 @@ describe('remove', () => {
         name: 'p',
         slug: 'p',
         repoPath: '/repo',
+        secrets: [],
         overrides: { claudeAccountIds: ['c1'], githubAccountId: 'g1' }
       })
     })
@@ -331,6 +333,25 @@ describe('remove', () => {
 
   it('rejects an account it does not know', async () => {
     await expect(newService().remove('claude', 'nope')).rejects.toThrow('Unknown account nope')
+  })
+
+  it('forgets the limit history of a removed account only after the state is saved', async () => {
+    await seedClaude('c1', null)
+    const order: string[] = []
+    vi.spyOn(store, 'flush').mockImplementation(async () => {
+      order.push('saved')
+    })
+    await newService({ forgetLimitHistory: (id) => order.push(`forgot ${id}`) }).remove(
+      'claude',
+      'c1'
+    )
+    expect(order).toEqual(['saved', 'forgot c1'])
+  })
+
+  it('keeps the limit history when the account is unknown', async () => {
+    const forgetLimitHistory = vi.fn()
+    await expect(newService({ forgetLimitHistory }).remove('claude', 'nope')).rejects.toThrow()
+    expect(forgetLimitHistory).not.toHaveBeenCalled()
   })
 
   it('logs only unowned account folder paths at startup and preserves them', async () => {
@@ -1528,6 +1549,7 @@ describe('grok accounts', () => {
         name: 'p',
         slug: 'p',
         repoPath: '/repo',
+        secrets: [],
         overrides: { grokAccountId: 'g2' }
       })
     })

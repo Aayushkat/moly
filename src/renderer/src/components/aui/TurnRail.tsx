@@ -104,11 +104,11 @@ export function TurnRail({
     setView((previous) => (sameView(previous, next) ? previous : next))
   }, [viewportRef])
 
-  useLayoutEffect(measure, [measure])
-
   useEffect(() => {
     const viewport = viewportRef.current
     if (!viewport) return
+    // The rail precedes the viewport, whose ref is not set yet during the rail's first layout effect.
+    measure()
     let frame = 0
     const schedule = (): void => {
       cancelAnimationFrame(frame)
@@ -265,12 +265,17 @@ function RailCard({
     if (!element) return
     const lowest = railHeight - element.offsetHeight - CARD_MARGIN
     element.style.top = `${Math.max(CARD_MARGIN, Math.min(cardTop - CARD_LIFT, lowest))}px`
+    const room = columnPixels(
+      window.innerWidth - element.getBoundingClientRect().left,
+      element.currentCSSZoom
+    )
+    element.style.maxWidth = `${Math.max(0, room - CARD_MARGIN)}px`
   }, [cardTop, railHeight, entry])
   return (
     <div
       ref={card}
       data-turn-card
-      className="pointer-events-none absolute right-full z-10 mr-2.5 w-80 max-w-[60vw] rounded-[10px] border border-line bg-bg px-3.5 py-3 text-xs text-fg shadow-pop"
+      className="pointer-events-none absolute left-full z-20 ml-2.5 w-80 rounded-[10px] border border-line bg-bg px-3.5 py-3 text-xs text-fg shadow-pop"
     >
       {entry.kind === 'month' ? (
         <MonthCardBody month={entry.month} now={now} />

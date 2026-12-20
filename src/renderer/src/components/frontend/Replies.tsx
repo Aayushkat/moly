@@ -1,17 +1,17 @@
 import { Undo2 } from 'lucide-react'
 import { useState } from 'react'
-import type { FrontendTurn } from '../../../../shared/frontend-mode'
+import type { AgentTurn } from '../../../../shared/checkpoint'
 import type { ConsoleWindow } from '../../../../shared/types'
 import { errorMessage } from '../../format'
 import { useMoly } from '../../store'
 import { plural, t } from '../../strings/t'
 
-const NO_TURNS: FrontendTurn[] = []
+const NO_TURNS: AgentTurn[] = []
 
 type RevertCell =
   { kind: 'state'; text: string; failed: boolean } | { kind: 'action'; text: string }
 
-function revertCell(turn: FrontendTurn): RevertCell {
+function revertCell(turn: AgentTurn): RevertCell {
   if (turn.revertedAt) return { kind: 'state', text: t('frontend.reverted'), failed: false }
   if (turn.tooMany !== null)
     return {
@@ -34,8 +34,8 @@ function Reply({
   revert,
   consoleWindow
 }: {
-  turn: FrontendTurn
-  revert: (turn: FrontendTurn) => void
+  turn: AgentTurn
+  revert: (turn: AgentTurn) => void
   consoleWindow: ConsoleWindow | null
 }): React.JSX.Element {
   const count = turn.tooMany ?? turn.files.length
@@ -133,18 +133,18 @@ function ConsoleMessages({ consoleWindow }: { consoleWindow: ConsoleWindow }): R
 }
 
 export function Replies({ sessionId }: { sessionId: string }): React.JSX.Element | null {
-  const all = useMoly((store) => store.state?.frontendTurns ?? NO_TURNS)
+  const all = useMoly((store) => store.state?.agentTurns ?? NO_TURNS)
   const consoleWindow = useMoly((store) => store.frontendConsole[sessionId] ?? null)
   const [error, setError] = useState<string | null>(null)
   const turns = all
-    .filter((turn) => turn.sessionId === sessionId && turn.endedAt !== null)
+    .filter((turn) => turn.sessionId === sessionId && turn.frontend && turn.endedAt !== null)
     .reverse()
   const shown = consoleWindow && consoleWindow.errors.length > 0 ? consoleWindow : null
   if (turns.length === 0 && shown?.operation.kind !== 'edit') return null
-  const revert = (turn: FrontendTurn): void => {
+  const revert = (turn: AgentTurn): void => {
     setError(null)
     void window.moly
-      .revertFrontendTurn(turn.taskId, turn.id)
+      .revertAgentTurn(turn.taskId, turn.id)
       .catch((failure: unknown) => setError(errorMessage(failure)))
   }
   return (

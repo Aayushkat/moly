@@ -105,6 +105,7 @@ function replayInput(saved: unknown, replayed: unknown): unknown {
 const IDENTITY_KEYS = new Set([
   'id',
   'turnId',
+  'messageId',
   'startedAt',
   'completedAt',
   'createdAt',

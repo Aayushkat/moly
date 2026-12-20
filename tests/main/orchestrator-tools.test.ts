@@ -108,6 +108,7 @@ beforeEach(async () => {
         name: 'Repo',
         slug: 'repo',
         repoPath: repo,
+        secrets: [],
         overrides: {}
       }
     ]
@@ -431,7 +432,12 @@ describe('orchestrator tools', () => {
     const taskId = await goal('Add hello')
     dispatch({ type: 'task-step-reached', at, taskId, step: 'ready' })
     const log = engine().log.length
-    const state = { title: 'Add hello', state: t('orchestrator.agent.state.ready') }
+    const state = {
+      title: 'Add hello',
+      state: t('orchestrator.agent.state.ready', {
+        reason: t('orchestrator.agent.authorWaits.mergeOff')
+      })
+    }
     expect(await call('resume_task', { task: taskId })).toEqual({
       error: t('orchestrator.agent.refused.resume', state)
     })

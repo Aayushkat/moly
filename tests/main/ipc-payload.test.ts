@@ -21,6 +21,7 @@ it('passes well-formed payloads through as they came', () => {
   expect(parsePayload('updateSettings', [settings])).toEqual([settings])
   expect(parsePayload('updateSettings', [{ keepAwake: 'agent' }])).toEqual([{ keepAwake: 'agent' }])
   expect(parsePayload('sendPrompt', ['s1', ''])).toEqual(['s1', '', undefined])
+  expect(parsePayload('retryFailedTurn', ['s1', 't1'])).toEqual(['s1', 't1'])
   expect(parsePayload('movePrompt', ['s1', 'p1', null])).toEqual(['s1', 'p1', null])
   expect(parsePayload('controlGoal', ['s1', { type: 'set', objective: 'Ship' }])).toEqual([
     's1',
@@ -93,6 +94,7 @@ it.each<[MolyMethod, unknown[], string]>([
   ['sendPrompt', ['', 'hi'], 'sessionId'],
   ['sendPrompt', ['s1', { text: 'hi' }], 'text'],
   ['sendPrompt', ['s1', 'hi', 'extra'], 'images'],
+  ['retryFailedTurn', ['s1', ''], 'failedTurnId'],
   ['respondPermission', [42, 'allow'], 'requestId'],
   ['restartSession', [''], 'sessionId'],
   ['resumeNow', [''], 'sessionId'],
@@ -175,6 +177,8 @@ it.each<[MolyMethod, unknown[], string]>([
   ['getOptions', [1], 'sessionId'],
   ['getCliCheck', ['claude'], 'arguments'],
   ['runSelfCheck', [true], 'arguments'],
+  ['getCliUpdates', [true], 'arguments'],
+  ['checkCliUpdates', [true], 'arguments'],
   ['updateSettings', [], 'patch'],
   ['cancelAccountLogin', [''], 'loginId'],
   ['removeAccount', ['gitlab', 'a'], 'kind'],
@@ -290,6 +294,8 @@ it('validates limit API payloads', () => {
   expect(parsePayload('refreshLimits', ['default:claude'])).toEqual(['default:claude'])
   expect(() => parsePayload('refreshLimits', [''])).toThrow()
   expect(() => parsePayload('refreshLimits', [null])).toThrow()
+  expect(parsePayload('readLimitHistory', ['a1'])).toEqual(['a1'])
+  expect(() => parsePayload('readLimitHistory', [''])).toThrow()
 })
 
 it('accepts task and session creation, but not a role id or launch settings from the renderer', () => {
