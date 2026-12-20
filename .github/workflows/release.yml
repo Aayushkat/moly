@@ -42,6 +42,8 @@ jobs:
     needs: version
     runs-on: macos-15
     timeout-minutes: 30
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
     outputs:
       sha256: ${{ steps.pack.outputs.sha256 }}
     steps:
@@ -159,6 +161,8 @@ jobs:
     runs-on: macos-15
     environment: release
     timeout-minutes: 60
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
