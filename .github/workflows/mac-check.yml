@@ -1,0 +1,197 @@
+name: Mac signing check
+
+# Started by hand on a check tag such as v0.1.0-check.1: builds, signs, notarizes, staples and checks
+# the macOS .dmg the way a release does, on one runner, without a release or any uploaded file. The
+# signing secrets live in the `release` environment, which takes only v* tags and whose reviewer
+# approves each run. Pushing the check tag also starts the Release workflow, which stops at its
+# version check because the tag is not the package.json version.
+#
+# A release keeps the build and the keys on different runners. Here they share one, so the build runs
+# as a user made for it, `molybuild`, who has no sudo and cannot write the checkout, the runner's
+# folders or Node. Before any key reaches the runner, every molybuild process is killed and the user
+# deleted, and the job stops unless the checkout, Node and the boundary are as they were.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-check
+  cancel-in-progress: false
+
+env:
+  BUILD_USER: molybuild
+  BUILD_ID: '4321'
+  BUILD_ROOT: /private/var/molybuild
+  # Checking the main process's types needs more than the 2 GB heap Node gets on these runners.
+  NODE_OPTIONS: --max-old-space-size=4096
+
+jobs:
+  mac:
+    name: macOS · build, sign, notarize and check
+    runs-on: macos-15
+    environment: release
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+
+      - name: Note the Node that will run the signing script
+        id: node
+        run: |
+          node="$(command -v node)"
+          echo "path=$node" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(/usr/bin/shasum -a 256 "$node" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Make a build user without sudo and give it a copy of the checkout
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          dscl . -list /Users UniqueID | awk '{print $2}' | grep -qx "$BUILD_ID" && fail "User ID $BUILD_ID is taken."
+          dscl . -list /Groups PrimaryGroupID | awk '{print $2}' | grep -qx "$BUILD_ID" && fail "Group ID $BUILD_ID is taken."
+          sudo dscl . -create "/Groups/$BUILD_USER" PrimaryGroupID "$BUILD_ID"
+          sudo dscl . -create "/Users/$BUILD_USER" UniqueID "$BUILD_ID"
+          sudo dscl . -create "/Users/$BUILD_USER" PrimaryGroupID "$BUILD_ID"
+          sudo dscl . -create "/Users/$BUILD_USER" UserShell /usr/bin/false
+          sudo dscl . -create "/Users/$BUILD_USER" NFSHomeDirectory /var/empty
+          sudo mkdir -m 700 "$BUILD_ROOT"
+          sudo ditto "$GITHUB_WORKSPACE" "$BUILD_ROOT/src"
+          sudo mkdir "$BUILD_ROOT/home"
+          sudo chown -R "$BUILD_USER:$BUILD_USER" "$BUILD_ROOT"
+
+      # The build user may write only its own copy. Anything the signing steps run or read must be
+      # out of its reach, or the job stops here, before the build.
+      - name: Check the build user cannot reach the signing side
+        env:
+          NODE_PATH_USED: ${{ steps.node.outputs.path }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          as_builder() { sudo -u "$BUILD_USER" "$@"; }
+          as_builder /usr/bin/sudo -n /usr/bin/true 2> /dev/null && fail "The build user can use sudo."
+          node_dir="$(dirname "$NODE_PATH_USED")"
+          for path in "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/scripts" "$GITHUB_WORKSPACE/scripts/mac-sign-bundle.mjs" \
+            "$GITHUB_WORKSPACE/build" "$(dirname "$RUNNER_TEMP")" "$RUNNER_TEMP" "$(dirname "$GITHUB_ENV")" \
+            "$GITHUB_ENV" "$GITHUB_PATH" "$GITHUB_OUTPUT" \
+            "$NODE_PATH_USED" "$node_dir" "$RUNNER_TOOL_CACHE" "$HOME"; do
+            as_builder /bin/test -w "$path" && fail "The build user can write $path."
+          done
+          open_to_all="$(find "$GITHUB_WORKSPACE" "$(dirname "$node_dir")" ! -type l -perm -0002 -print -quit)"
+          [ -z "$open_to_all" ] || fail "$open_to_all is writable by every user."
+          echo "The build user has no sudo and cannot write the checkout, the runner's folders or Node."
+
+      - name: Build the app as the build user
+        env:
+          NODE_PATH_USED: ${{ steps.node.outputs.path }}
+        run: |
+          sudo -u "$BUILD_USER" /usr/bin/env -i \
+            HOME="$BUILD_ROOT/home" \
+            PATH="$(dirname "$NODE_PATH_USED"):/usr/bin:/bin:/usr/sbin:/sbin" \
+            NODE_OPTIONS="$NODE_OPTIONS" CI=true \
+            /bin/sh -c "cd '$BUILD_ROOT/src' && npm ci && npm run package"
+
+      # Nothing of the build may still run when the keys arrive: its launchd domain and crontab go,
+      # every process is stopped then killed, the app is copied out and the user is deleted.
+      - name: Stop the build user and take the app
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          sudo launchctl bootout "user/$BUILD_ID" 2> /dev/null || true
+          sudo crontab -u "$BUILD_USER" -r 2> /dev/null || true
+          for _ in 1 2 3 4 5; do
+            sudo pkill -STOP -U "$BUILD_ID" || true
+            sudo pkill -KILL -U "$BUILD_ID" || true
+            pgrep -U "$BUILD_ID" > /dev/null || break
+            sleep 1
+          done
+          pgrep -U "$BUILD_ID" > /dev/null && fail "A process of the build user is still running."
+          mkdir -m 700 "$RUNNER_TEMP/app"
+          sudo ditto "$BUILD_ROOT/src/dist/mac-arm64/Moly Lab.app" "$RUNNER_TEMP/app/Moly Lab.app"
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/app"
+          sudo rm -rf "$BUILD_ROOT"
+          sudo dscl . -delete "/Users/$BUILD_USER"
+          sudo dscl . -delete "/Groups/$BUILD_USER"
+
+      - name: Check nothing of the build is left before the keys arrive
+        env:
+          NODE_PATH_USED: ${{ steps.node.outputs.path }}
+          NODE_SHA256: ${{ steps.node.outputs.sha256 }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          pgrep -U "$BUILD_ID" > /dev/null && fail "A process of the build user is running."
+          pgrep -u "$BUILD_ID" > /dev/null && fail "A process runs as the build user."
+          dscl . -read "/Users/$BUILD_USER" > /dev/null 2>&1 && fail "The build user still exists."
+          [ -z "$(/usr/bin/git -C "$GITHUB_WORKSPACE" status --porcelain --untracked-files=all)" ] || fail "The checkout changed."
+          echo "$NODE_SHA256  $NODE_PATH_USED" | /usr/bin/shasum -a 256 -c - > /dev/null || fail "Node changed."
+          echo "No build process is left; the checkout and Node are as they were."
+
+      # -x: the private key cannot be exported from this keychain, only used to sign.
+      - name: Put the Developer ID certificate in a keychain for this run
+        env:
+          MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          password="$(/usr/bin/openssl rand -hex 24)"
+          umask 077
+          printf '%s' "$MAC_CERT_P12_BASE64" | /usr/bin/base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          /usr/bin/security create-keychain -p "$password" "$keychain"
+          /usr/bin/security set-keychain-settings -lut 3600 "$keychain"
+          /usr/bin/security unlock-keychain -p "$password" "$keychain"
+          /usr/bin/security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MAC_CERT_PASSWORD" -x -T /usr/bin/codesign > /dev/null
+          /usr/bin/security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          /usr/bin/security list-keychains -d user -s "$keychain" $(/usr/bin/security list-keychains -d user | /usr/bin/tr -d '"')
+          rm "$RUNNER_TEMP/certificate.p12"
+
+      - name: Write the App Store Connect API key for this run
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          umask 077
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/notary-key.p8"
+
+      # A bare environment and Apple's tools from /usr/bin: nothing set by an earlier step reaches it.
+      - name: Sign the app, then sign, notarize and staple the .dmg
+        env:
+          NODE_PATH_USED: ${{ steps.node.outputs.path }}
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/tmp"
+          /usr/bin/env -i HOME="$HOME" TMPDIR="$RUNNER_TEMP/tmp" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            MOLY_NOTARY_KEY="$RUNNER_TEMP/notary-key.p8" MOLY_NOTARY_KEY_ID="$KEY_ID" MOLY_NOTARY_ISSUER="$ISSUER" \
+            "$NODE_PATH_USED" scripts/mac-sign-bundle.mjs "$RUNNER_TEMP/app/Moly Lab.app" "$RUNNER_TEMP/release"
+
+      - name: Remove the keychain, the API key and the build user
+        if: always()
+        run: |
+          /usr/bin/security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2> /dev/null || true
+          rm -f "$RUNNER_TEMP/notary-key.p8" "$RUNNER_TEMP/certificate.p12"
+          sudo pkill -KILL -U "$BUILD_ID" 2> /dev/null || true
+          sudo rm -rf "$BUILD_ROOT"
+          sudo dscl . -delete "/Users/$BUILD_USER" 2> /dev/null || true
+          sudo dscl . -delete "/Groups/$BUILD_USER" 2> /dev/null || true
+
+      # Runs once the keys are gone, on the .dmg as a user downloads it. Prints no signer name or Team
+      # ID: the log of a public repository is public.
+      - name: Check the .dmg and the app in it as downloaded
+        run: |
+          shopt -s nullglob
+          dmgs=("$RUNNER_TEMP"/release/*.dmg)
+          if [ "${#dmgs[@]}" -ne 1 ]; then echo "::error::Expected one .dmg, found ${#dmgs[@]}."; exit 1; fi
+          dmg="${dmgs[0]}"
+          mount="$RUNNER_TEMP/mount"
+          copy="$RUNNER_TEMP/downloaded/Moly Lab.app"
+          notarized() { spctl -a -v "$@" 2>&1 | grep -q '^source=Notarized Developer ID$'; }
+          xcrun stapler validate -q "$dmg" || { echo "::error::The .dmg carries no valid notarization ticket."; exit 1; }
+          notarized -t open --context context:primary-signature "$dmg" || { echo "::error::Gatekeeper does not accept the .dmg."; exit 1; }
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$dmg" > /dev/null
+          trap 'hdiutil detach "$mount" > /dev/null' EXIT
+          codesign --verify --deep --strict "$mount/Moly Lab.app" || { echo "::error::The app in the .dmg does not verify."; exit 1; }
+          mkdir -p "$(dirname "$copy")"
+          ditto "$mount/Moly Lab.app" "$copy"
+          xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");Safari;" "$copy"
+          notarized -t exec "$copy" || { echo "::error::Gatekeeper does not accept the app as downloaded."; exit 1; }
+          echo "The .dmg and the app in it are notarized, stapled and accepted by Gatekeeper."
