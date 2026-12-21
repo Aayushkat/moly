@@ -3,7 +3,7 @@
 ## What you need
 
 - A Mac with Apple silicon and an administrator account, for the macOS app.
-- Node.js 22 (22.13 or newer) or 24, and git (`xcode-select --install` brings it).
+- Node.js 22 (22.18 or newer) or 24, and git (`xcode-select --install` brings it).
 - The agents you want to run, on your `PATH`: Claude Code (`npm install -g @anthropic-ai/claude-code`)
   and Codex (`npm install -g @openai/codex`).
 - A Claude or ChatGPT account for them; you sign in from Moly's Accounts settings. Using several
@@ -19,17 +19,19 @@ npm ci
 npm run app:install
 ```
 
-`npm run app:install` builds the app and installs it as `/Applications/Moly Lab.app`, replacing a
+`npm run app:install` builds the app and installs it as `/Applications/Moly.app`, replacing a
 copy that is already there. The build is signed ad hoc and, made on your Mac, is not quarantined, so
 macOS opens it without a warning.
 
 On Windows there is no install command: `npm run package:win`, run on a Mac, writes the installer
-`dist/Moly-Lab-Setup-<version>-x64.exe`, with `dist/SHA256SUMS` and `dist/build.json` beside it.
+`dist/Moly-Setup-<version>-x64.exe`, with `dist/SHA256SUMS` and `dist/build.json` beside it.
 
 ## Development
 
-- Run in development: `npm run dev`. It keeps its own profile (`Moly Lab Dev`) and agent wiring,
-  apart from the installed app's; `MOLY_USER_DATA` and `MOLY_HOME` choose others.
+- Run in development: `npm run dev`. It keeps its own profile (`Moly Dev`) and agent wiring,
+  apart from the installed app's; `MOLY_USER_DATA` and `MOLY_HOME` choose others. `MOLY_APP_DATA`
+  stands in for the system's app-data folder, so a copy of a data folder can be tried without touching
+  the real one.
 - Run tests: `npm test`. End-to-end tests: `npm run e2e`.
 - Type-check: `npm run typecheck`. Lint: `npm run lint`.
 - `npm ci` turns on a pre-commit hook that runs [gitleaks](https://github.com/gitleaks/gitleaks);
@@ -51,7 +53,7 @@ its uninstaller and the installer, one signature each. It needs Java 11 or newer
 CodeSignTool unpacked into the folder named in `CODE_SIGN_TOOL_PATH`, and the eSigner sign-in in
 `ES_USERNAME`, `ES_PASSWORD`, `ES_CREDENTIAL_ID` and `ES_TOTP_SECRET`.
 
-`node scripts/mac-sign-bundle.mjs <Moly Lab.app> <folder>` signs an app built elsewhere the same
+`node scripts/mac-sign-bundle.mjs <Moly.app> <folder>` signs an app built elsewhere the same
 way, without npm: it signs the app with Developer ID, checks its entitlements and designated
 requirement, packs it into a `.dmg` (without the window layout `package:release` gives it) and
 signs, notarizes and staples that.
@@ -68,7 +70,9 @@ Take that fingerprint from the certificate file downloaded from the SSL.com acco
 -in <file> -noout -fingerprint -sha256`, with `-inform DER` for a binary `.cer`), never from a
 signed file, and update it when the certificate is renewed. Build artifacts are kept for a week,
 so a run approved later than that is re-run in full. A re-run fills the draft an earlier attempt
-opened and stops without changes when the tag already has a published release.
+opened and stops without changes when the tag already has a published release. A tag
+`v<version>-dry.<n>` for that version, such as `v0.1.1-dry.1`, runs the same builds, signing and
+checks, approvals included, and opens no release; its artifacts stay in the run for a week.
 
 When the installed copy is such a release, `npm run app:install` signs the new build the same way,
 so macOS keeps the folder access it granted; without that certificate it stops and leaves the
