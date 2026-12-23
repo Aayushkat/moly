@@ -49,7 +49,8 @@ jobs:
   mac-build:
     name: macOS · unsigned app
     needs: version
-    runs-on: macos-15
+    # The free arm64 pool often leaves release jobs unassigned, so the release uses the paid runner.
+    runs-on: macos-15-xlarge
     timeout-minutes: 30
     env:
       NODE_OPTIONS: --max-old-space-size=4096
@@ -85,7 +86,7 @@ jobs:
   mac-sign:
     name: macOS · signed, notarized .dmg
     needs: mac-build
-    runs-on: macos-15
+    runs-on: macos-15-xlarge
     environment: release
     timeout-minutes: 60
     steps:
@@ -167,7 +168,7 @@ jobs:
     name: Windows · signed installer
     needs: version
     # The installer is built on a Mac, the way package:win is made and checked locally.
-    runs-on: macos-15
+    runs-on: macos-15-xlarge
     environment: release
     timeout-minutes: 60
     env:
