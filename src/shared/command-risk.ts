@@ -1,4 +1,6 @@
 import { listNames, t } from '../renderer/src/strings/t'
+import { isWithin, pathIn } from './path-rules'
+import type { Platform } from './platform'
 
 export type SafeKind = 'tests' | 'checks' | 'history' | 'reads'
 export type OutsideReason = 'deletes' | 'network' | 'publishes' | 'elsewhere'
@@ -134,7 +136,7 @@ export function parseCommandLine(line: string): SimpleCommand[] | null {
   return endCommand() ? commands : null
 }
 
-export function lexicalPath(path: string, worktree: string): string | null {
+function lexicalPath(path: string, worktree: string): string | null {
   if (path.startsWith('~') || path.startsWith('$')) return null
   const parts: string[] = []
   for (const part of (path.startsWith('/') ? path : `${worktree}/${path}`).split('/')) {
@@ -365,12 +367,21 @@ export function commandRisk(command: string, worktree: string): Risk {
 }
 
 // A request that is not a shell command, judged by its kind and the files it names.
-export function requestRisk(kind: string | null, paths: string[], worktree: string): Risk {
+export function requestRisk(
+  kind: string | null,
+  paths: string[],
+  worktree: string,
+  platform: Platform
+): Risk {
   if (kind === 'delete') return outside('deletes')
   if (kind === 'fetch') return outside('network')
   if (kind !== 'read' && kind !== 'search' && kind !== 'edit' && kind !== 'move') return UNKNOWN
   if (paths.length === 0) return kind === 'search' ? safe('reads') : UNKNOWN
-  if (paths.some((path) => !isInside(path, worktree))) return outside('elsewhere')
+  const inside = (path: string): boolean =>
+    platform === 'windows'
+      ? !/^[~$%]/.test(path) && isWithin(pathIn(worktree, path, platform), worktree, platform)
+      : isInside(path, worktree)
+  if (!paths.every(inside)) return outside('elsewhere')
   return kind === 'read' || kind === 'search' ? safe('reads') : LOCAL
 }
 

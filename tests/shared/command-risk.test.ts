@@ -199,26 +199,44 @@ describe('commands Moly cannot read', () => {
 
 describe('requests without a command', () => {
   it('judges an edit by where its files are', () => {
-    expect(requestRisk('edit', [`${WORKTREE}/src/a.ts`], WORKTREE)).toEqual({ level: 'local' })
-    expect(requestRisk('edit', ['/etc/hosts'], WORKTREE)).toEqual({
+    expect(requestRisk('edit', [`${WORKTREE}/src/a.ts`], WORKTREE, 'mac')).toEqual({
+      level: 'local'
+    })
+    expect(requestRisk('edit', ['/etc/hosts'], WORKTREE, 'mac')).toEqual({
       level: 'outside',
       reasons: ['elsewhere']
     })
-    expect(requestRisk('edit', [], WORKTREE)).toEqual({ level: 'unknown' })
+    expect(requestRisk('edit', [], WORKTREE, 'mac')).toEqual({ level: 'unknown' })
+  })
+
+  it.each([
+    ['C:\\Users\\Ada\\shop\\src\\a.ts', { level: 'local' }],
+    ['c:/users/ada/shop/src/a.ts', { level: 'local' }],
+    ['/c/Users/Ada/shop/src/a.ts', { level: 'local' }],
+    ['src\\a.ts', { level: 'local' }],
+    ['~\\.ssh\\config', { level: 'outside', reasons: ['elsewhere'] }],
+    ['C:\\Users\\Ada\\.ssh\\config', { level: 'outside', reasons: ['elsewhere'] }],
+    ['C:\\Users\\Ada\\shop\\..\\other\\a.ts', { level: 'outside', reasons: ['elsewhere'] }],
+    ['D:\\Users\\Ada\\shop\\a.ts', { level: 'outside', reasons: ['elsewhere'] }]
+  ])('judges an edit of %s on Windows by where the file is', (path, risk) => {
+    expect(requestRisk('edit', [path], 'C:\\Users\\Ada\\shop', 'windows')).toEqual(risk)
   })
 
   it('reads, deletes, fetches and anything else', () => {
-    expect(requestRisk('read', [`${WORKTREE}/a.ts`], WORKTREE)).toEqual({
+    expect(requestRisk('read', [`${WORKTREE}/a.ts`], WORKTREE, 'mac')).toEqual({
       level: 'safe',
       kind: 'reads'
     })
-    expect(requestRisk('delete', [`${WORKTREE}/a.ts`], WORKTREE)).toEqual({
+    expect(requestRisk('delete', [`${WORKTREE}/a.ts`], WORKTREE, 'mac')).toEqual({
       level: 'outside',
       reasons: ['deletes']
     })
-    expect(requestRisk('fetch', [], WORKTREE)).toEqual({ level: 'outside', reasons: ['network'] })
-    expect(requestRisk('other', [], WORKTREE)).toEqual({ level: 'unknown' })
-    expect(requestRisk(null, [], WORKTREE)).toEqual({ level: 'unknown' })
+    expect(requestRisk('fetch', [], WORKTREE, 'mac')).toEqual({
+      level: 'outside',
+      reasons: ['network']
+    })
+    expect(requestRisk('other', [], WORKTREE, 'mac')).toEqual({ level: 'unknown' })
+    expect(requestRisk(null, [], WORKTREE, 'mac')).toEqual({ level: 'unknown' })
   })
 })
 

@@ -3,7 +3,7 @@ import { byId } from './by-id'
 import { folderProblem, type FolderProblem } from './orchestrator/merging'
 import { byGoal } from './orchestrator/queue'
 import type { OrchestratorState } from './orchestrator/state'
-import { pathKey, relativeWithin } from './path-rules'
+import { pathIn, pathKey, relativeWithin } from './path-rules'
 import type { Platform } from './platform'
 import { isLiveSession, openableSession } from './sessions'
 import type {
@@ -354,14 +354,9 @@ function editedPaths(
     const { file_path: path } = input
     if (typeof path === 'string') paths.push(path)
   }
-  return paths.flatMap((path) => {
-    if (platform === 'windows') {
-      const full = /^(?:[a-z]:|[\\/])/i.test(path) ? path : `${worktree}/${path}`
-      return relativeWithin(full, worktree, platform) ?? []
-    }
-    if (path.startsWith(`${worktree}/`)) return [path.slice(worktree.length + 1)]
-    return path.startsWith('/') ? [] : [path]
-  })
+  return paths.flatMap(
+    (path) => relativeWithin(pathIn(worktree, path, platform), worktree, platform) ?? []
+  )
 }
 
 // Who is asked to commit each uncommitted file: the session that last edited it in its transcript,
@@ -374,7 +369,7 @@ export function commitAsks(
   fallbackSessionId: string,
   platform: Platform
 ): { sessionId: string; files: string[] }[] {
-  const key = (path: string): string => (platform === 'windows' ? pathKey(path, platform) : path)
+  const key = (path: string): string => pathKey(path, platform)
   const lastEdit = new Map<string, { sessionId: string; at: string }>()
   for (const { sessionId, items } of transcripts)
     for (const item of items) {

@@ -660,14 +660,23 @@ describe('commitAsks', () => {
 
   it('reads paths relative to the worktree and ignores those outside it', () => {
     const asks = commitAsks(
-      ['x.ts', 'y.ts'],
-      [{ sessionId: 'one', items: [edit('x.ts', '1', 'input'), edit('/elsewhere/y.ts', '1')] }],
+      ['x.ts', 'src/Jos\u00e9.ts', 'y.ts'],
+      [
+        {
+          sessionId: 'one',
+          items: [
+            edit('x.ts', '1', 'input'),
+            edit('./src/Jose\u0301.ts', '1'),
+            edit('/elsewhere/y.ts', '1')
+          ]
+        }
+      ],
       '/wt',
       'bar',
       'mac'
     )
     expect(asks).toEqual([
-      { sessionId: 'one', files: ['x.ts'] },
+      { sessionId: 'one', files: ['x.ts', 'src/Jos\u00e9.ts'] },
       { sessionId: 'bar', files: ['y.ts'] }
     ])
   })
@@ -693,7 +702,7 @@ describe('commitAsks', () => {
         { sessionId: 'one', items: [edit('src/App.ts', '1')] },
         {
           sessionId: 'two',
-          items: [edit('c:/WT/src\\app.ts', '2', 'input'), edit('src\\view.ts', '2', 'input')]
+          items: [edit('c:/WT/src\\APP.ts', '2', 'input'), edit('src\\view.ts', '2', 'input')]
         },
         { sessionId: 'other', items: [edit('C:\\wt-old\\src\\App.ts', '3')] }
       ],
@@ -702,6 +711,21 @@ describe('commitAsks', () => {
       'windows'
     )
     expect(asks).toEqual([{ sessionId: 'two', files: ['src/App.ts', 'src/view.ts'] }])
+  })
+
+  it.each([
+    ['C:\\wt', '/c/wt/src/a.ts'],
+    ['C:\\wt', '\\wt\\src\\a.ts'],
+    ['\\\\srv\\share\\wt', '\\\\srv\\share\\wt\\src\\a.ts']
+  ])('knows a file of %s by the name %s', (worktree, path) => {
+    const asks = commitAsks(
+      ['src/a.ts'],
+      [{ sessionId: 'one', items: [edit(path, '1')] }],
+      worktree,
+      'bar',
+      'windows'
+    )
+    expect(asks).toEqual([{ sessionId: 'one', files: ['src/a.ts'] }])
   })
 
   it('resolves a Windows edit relative to the worktree without matching a sibling', () => {
