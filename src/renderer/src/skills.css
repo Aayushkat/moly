@@ -1490,6 +1490,7 @@
 }
 .skill-backup-history th[scope='row'] {
   width: 150px;
+  white-space: nowrap;
   background: transparent;
   color: var(--fg-2);
   font-size: 13px;

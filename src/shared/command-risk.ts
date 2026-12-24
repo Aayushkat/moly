@@ -1,4 +1,4 @@
-import { t } from '../renderer/src/strings/t'
+import { listNames, t } from '../renderer/src/strings/t'
 
 export type SafeKind = 'tests' | 'checks' | 'history' | 'reads'
 export type OutsideReason = 'deletes' | 'network' | 'publishes' | 'elsewhere'
@@ -374,8 +374,6 @@ export function requestRisk(kind: string | null, paths: string[], worktree: stri
   return kind === 'read' || kind === 'search' ? safe('reads') : LOCAL
 }
 
-const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' })
-
 export function riskLine(risk: Risk, agent: string): string {
   switch (risk.level) {
     case 'safe':
@@ -384,7 +382,7 @@ export function riskLine(risk: Risk, agent: string): string {
       return t('risk.local')
     case 'outside':
       return t('risk.outside', {
-        what: LIST.format(risk.reasons.map((reason) => t(`risk.reasons.${reason}`)))
+        what: listNames(risk.reasons.map((reason) => t(`risk.reasons.${reason}`)))
       })
     case 'unknown':
       return t('risk.unknown', { agent })
