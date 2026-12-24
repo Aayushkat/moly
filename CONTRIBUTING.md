@@ -21,6 +21,7 @@
 ```sh
 npm run typecheck
 npm run lint
+npm run format:check
 npm test
 ```
 
