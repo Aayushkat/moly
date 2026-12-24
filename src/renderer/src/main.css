@@ -996,7 +996,7 @@
     background: var(--fill-2);
   }
   .menu-item:disabled,
-  .menu-item[aria-disabled='true'] {
+  .menu-item[aria-disabled='true'] > * {
     opacity: 0.5;
   }
   .seg {

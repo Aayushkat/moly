@@ -243,6 +243,19 @@ it('edits the open space from the pencil by its name, and offers its menu from i
   expect(container.querySelector('[role="menu"]')?.textContent).toContain(t('space.rename'))
 })
 
+it('focuses the chat box on a click on a space tab, and leaves the keys to the menu on a right-click', async () => {
+  const { container } = setup()
+  mockMoly({ openSession: async () => {}, getOptions: async () => [] })
+  const tab = button(container, 'Default')
+  await click(tab)
+  expect(useMoly.getState().composerFocusFor).toBe('own-session')
+  act(() => {
+    tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+  })
+  expect(container.querySelector('[role="menu"]')).not.toBeNull()
+  expect(useMoly.getState().composerFocusFor).toBeNull()
+})
+
 it('keeps Config and Settings at the bottom of the rail', () => {
   const { container } = setup(true)
   const config = button(container, t('config.title'))

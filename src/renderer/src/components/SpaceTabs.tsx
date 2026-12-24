@@ -76,6 +76,8 @@ export function SpaceTabs({
               onContextMenu={(event) => {
                 event.preventDefault()
                 selectSpace(item.id)
+                // The keys go to the menu, not to the chat box of the space it opened.
+                useMoly.setState({ composerFocusFor: null })
                 setOpen(true)
               }}
             >
