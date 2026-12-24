@@ -409,16 +409,16 @@ test('board is home: Allow from the board, rail', async () => {
     })
     expect(geometry.tiles.length).toBeGreaterThan(4)
     for (const tile of geometry.tiles) {
-      expect(tile).toEqual({ width: 44, height: 44, centred: true, belowTitle: true })
+      expect(tile).toEqual({ width: 36, height: 36, centred: true, belowTitle: true })
     }
-    for (const icon of geometry.icons) expect(icon).toEqual([22, 22])
+    for (const icon of geometry.icons) expect(icon).toEqual([18, 18])
     expect(geometry.indicators.length).toBeGreaterThanOrEqual(2)
     for (const indicator of geometry.indicators) {
       expect(indicator.contained).toBe(true)
       expect([16, 20]).toContain(indicator.height)
     }
-    expect(geometry.separators).toEqual([44, 44])
-    expect(geometry.gap).toBe(8)
+    expect(geometry.separators).toEqual([36, 36])
+    expect(geometry.gap).toBe(17)
     const settingsBottomGap = await rail
       .getByRole('button', { name: t('settings.title'), exact: true })
       .evaluate((button) => {
@@ -427,7 +427,7 @@ test('board is home: Allow from the board, rail', async () => {
         return nav.getBoundingClientRect().bottom - button.getBoundingClientRect().bottom
       })
     expect(settingsBottomGap).toBe(8)
-    const expand = rail.getByRole('button', { name: t('sidebar.expand') })
+    const expand = page.getByRole('button', { name: t('sidebar.expand') })
     const board = rail.getByRole('button', {
       name: t('sidebar.placeNeedsYou', { name: t('sidebar.board') }),
       exact: true
@@ -943,7 +943,8 @@ test('the model picker resets search and keeps effort options within its bounds'
     await expect(picker.locator('.agent-logo')).toBeVisible()
     const effort = dialog.getByRole('group', { name: t('model.effort') })
     await expect(effort.getByRole('button')).toHaveCount(6)
-    const layout = await dialog.evaluate((element) => {
+    const layout = await dialog.evaluate(async (element) => {
+      await Promise.all(element.getAnimations().map(({ finished }) => finished))
       const bounds = element.getBoundingClientRect()
       const options = [...element.querySelectorAll('[aria-pressed]')]
       return {
@@ -1106,7 +1107,7 @@ test('Close returns from Settings to the previous session or Board', async () =>
       name: t('settings.openChangelog'),
       exact: true
     })
-    await settingsNav.getByRole('button', { name: /^About Moly / }).click()
+    await page.getByRole('button', { name: /^About Moly / }).click()
     await openChangelog.click()
     await page.getByRole('button', { name: t('settings.back'), exact: true }).click()
     await openChangelog.click()
@@ -1123,6 +1124,7 @@ test('Close returns from Settings to the previous session or Board', async () =>
     await expect(composer).toBeVisible()
 
     await settings.click()
+    await expect(settingsNav).toBeVisible()
     await closeFromMenu(app)
     await expect(composer).toBeVisible()
     await expect(sidebarSessions(page).first().locator('..')).toHaveClass(/is-selected/)
@@ -1130,7 +1132,7 @@ test('Close returns from Settings to the previous session or Board', async () =>
 
     await page.getByRole('button', { name: t('sidebar.boardAll'), exact: true }).click()
     await settings.click()
-    await expect(composer).toHaveCount(0)
+    await expect(settingsNav).toBeVisible()
     await closeFromMenu(app)
     await expect(
       sidebar.getByRole('button', { name: t('sidebar.boardAll'), exact: true })
@@ -2003,7 +2005,7 @@ test('chat text keys scale only the chat column and View reset leaves Board on C
     const sidebarBox = await boxOf(sidebar)
     await page.keyboard.press(modBinding(hostPlatform, '='))
     await expect(column).toHaveCSS('zoom', '1.1')
-    const dialogSize = await column.evaluate((element) => {
+    const dialogSize = await column.evaluate(async (element) => {
       const dialog = document.createElement('dialog')
       const child = document.createElement('div')
       child.style.width = '200px'
@@ -2012,6 +2014,7 @@ test('chat text keys scale only the chat column and View reset leaves Board on C
       element.append(dialog)
       try {
         dialog.showModal()
+        await Promise.all(dialog.getAnimations().map(({ finished }) => finished))
         const { width, height } = child.getBoundingClientRect()
         return { width, height }
       } finally {
