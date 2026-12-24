@@ -298,6 +298,7 @@ const api: MolyApi = {
   probeStrictHome: invoke('probeStrictHome'),
   setConfigMode: invoke('setConfigMode'),
   updateSpace: invoke('updateSpace'),
+  availableGhLogins: invoke('availableGhLogins'),
   startAccountLogin: invoke('startAccountLogin'),
   cancelAccountLogin: invoke('cancelAccountLogin'),
   openAccountLoginPage: invoke('openAccountLoginPage'),

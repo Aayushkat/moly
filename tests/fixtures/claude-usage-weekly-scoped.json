@@ -4,8 +4,18 @@
   "seven_day_opus": null,
   "seven_day_sonnet": null,
   "limits": [
-    { "kind": "session", "group": "session", "percent": 88, "resets_at": "2026-12-18T21:10:00+00:00" },
-    { "kind": "weekly_all", "group": "weekly", "percent": 10, "resets_at": "2026-12-24T19:00:00+00:00" },
+    {
+      "kind": "session",
+      "group": "session",
+      "percent": 88,
+      "resets_at": "2026-12-18T21:10:00+00:00"
+    },
+    {
+      "kind": "weekly_all",
+      "group": "weekly",
+      "percent": 10,
+      "resets_at": "2026-12-24T19:00:00+00:00"
+    },
     {
       "kind": "weekly_scoped",
       "group": "weekly",

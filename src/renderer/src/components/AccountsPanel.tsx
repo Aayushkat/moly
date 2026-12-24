@@ -23,6 +23,7 @@ import { isUnmeteredGrok, needsAccountSignIn } from '../account-health'
 import { cadenceText, lastReadText } from '../account-limits'
 import { clockTime, errorMessage } from '../format'
 import { t, type StringKey } from '../strings/t'
+import { AccountSection } from './AccountSection'
 import { UsageRing } from './UsageRing'
 import { ringPercent, snapshotOf, withoutElapsed } from '../limits'
 import { startsWindow } from '../../../shared/limit-windows'
@@ -158,6 +159,12 @@ function AccountItem({
   const [error, setError] = useState<string | null>(null)
   const keyed = isKeyed(kind)
   const vendor = kind === 'github' || keyed ? null : kind
+  const removeLabel = t(kind === 'github' ? 'accounts.disconnect' : 'accounts.remove')
+  const removeConfirm = keyed
+    ? KEYED[kind].removeConfirm
+    : kind === 'github'
+      ? 'accounts.disconnectConfirm'
+      : 'accounts.removeConfirm'
   const rename = async (): Promise<void> => {
     if (name === null || vendor === null) return
     setSaving(true)
@@ -273,7 +280,7 @@ function AccountItem({
         )}
         {confirming && (
           <div className="mt-1 grid gap-0.5 text-xs text-muted">
-            <p>{t(isKeyed(kind) ? KEYED[kind].removeConfirm : 'accounts.removeConfirm')}</p>
+            <p>{t(removeConfirm)}</p>
             <p className="num truncate text-[11px]" title={row.folder}>
               {row.folder}
             </p>
@@ -295,7 +302,7 @@ function AccountItem({
         </StatusCell>
       )}
       {confirming ? (
-        <div role="group" aria-label={t('accounts.remove')} className="flex justify-end gap-2">
+        <div role="group" aria-label={removeLabel} className="flex justify-end gap-2">
           <button type="button" className="btn" onClick={() => setConfirming(false)}>
             {t('common.cancel')}
           </button>
@@ -310,7 +317,7 @@ function AccountItem({
               )
             }
           >
-            {t('accounts.remove')}
+            {removeLabel}
           </button>
         </div>
       ) : (
@@ -332,7 +339,7 @@ function AccountItem({
             title={removeReason}
             onClick={() => setConfirming(true)}
           >
-            {t('accounts.remove')}
+            {removeLabel}
           </button>
         </div>
       )}
@@ -520,10 +527,8 @@ function AccountGroup({
   const [label, setLabel] = useState('')
   const rows = rowsOf(state, kind)
   const defaultLogin = DEFAULT_LOGIN_VENDORS.find((vendor) => vendor === kind) ?? null
-  const title = kindTitle(kind)
   return (
-    <section aria-label={title} className="grid gap-1.5">
-      <h3 className="text-xs font-medium text-muted">{title}</h3>
+    <AccountSection service={kind} title={kindTitle(kind)}>
       {rows.length === 0 && defaultLogin === null ? (
         <p className="text-xs text-muted">{t('accounts.none')}</p>
       ) : (
@@ -541,6 +546,9 @@ function AccountGroup({
             />
           ))}
         </ul>
+      )}
+      {kind === 'github' && (
+        <GhLoginOffers added={rows.map(({ title }) => title).join()} busy={busy} />
       )}
       {isKeyed(kind) ? (
         <KeyedAccountForm kind={kind} busy={busy} />
@@ -574,7 +582,56 @@ function AccountGroup({
       {login && !isKeyed(kind) && (
         <LoginNotice key={loginNoticeKey(login)} login={login} kind={kind} />
       )}
-    </section>
+    </AccountSection>
+  )
+}
+
+function GhLoginOffers({
+  added,
+  busy
+}: {
+  added: string
+  busy: boolean
+}): React.JSX.Element | null {
+  const [logins, setLogins] = useState<string[]>([])
+  const [rechecks, setRechecks] = useState(0)
+  // The user may have signed in or out in a terminal meanwhile.
+  useEffect(() => {
+    const recheck = (): void => setRechecks((count) => count + 1)
+    window.addEventListener('focus', recheck)
+    return () => window.removeEventListener('focus', recheck)
+  }, [])
+  useEffect(() => {
+    let active = true
+    window.moly.availableGhLogins().then(
+      (found) => {
+        if (active) setLogins(found)
+      },
+      // Only a shortcut: Add account reports a missing or broken gh itself.
+      () => {
+        if (active) setLogins([])
+      }
+    )
+    return () => {
+      active = false
+    }
+  }, [added, busy, rechecks])
+  if (logins.length === 0) return null
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {logins.map((login) => (
+        <button
+          key={login}
+          type="button"
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={() => startAccountLogin('github', { ghLogin: login })}
+        >
+          {t('accounts.ghConnect', { login })}
+        </button>
+      ))}
+      <span className="text-xs text-muted">{t('accounts.ghConnectHint')}</span>
+    </div>
   )
 }
 

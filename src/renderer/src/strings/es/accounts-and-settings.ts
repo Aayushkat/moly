@@ -795,6 +795,12 @@ export const accountsAndSettings: Pick<Translation<'es'>, KeysOf<'accounts-and-s
     sameEmail: 'Mismo email que {label}: se añadió como perfil aparte',
     remove: 'Quitar',
     removeConfirm: 'Quita la cuenta de Moly y elimina su carpeta.',
+    ghConnect: 'Conectar {login}',
+    ghConnectHint:
+      'Ya tiene la sesión iniciada en gh en este ordenador. No hace falta el navegador.',
+    disconnect: 'Desconectar',
+    disconnectConfirm:
+      'Desconecta la cuenta de todos los espacios y elimina su carpeta en Moly. gh sigue conectado en tu terminal.',
     codeCopied: 'Código copiado. Pégalo en la página de GitHub que se abrió.',
     copyCode: 'Copiar código',
     openGithub: 'Abrir GitHub',

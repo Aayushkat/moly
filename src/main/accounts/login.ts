@@ -19,9 +19,10 @@ export function startSignIn(
   kind: AccountKind,
   cli: CliCommand,
   dir: string,
-  baseEnv: NodeJS.ProcessEnv
+  baseEnv: NodeJS.ProcessEnv,
+  ghToken?: string
 ): SignInRun {
-  const command = signInCommand(kind, dir, platform)
+  const command = signInCommand(kind, dir, platform, ghToken !== undefined)
   const name = cliName(kind)
   const page = Promise.withResolvers<SignInPage | null>()
   const exit = Promise.withResolvers<SignInExit>()
@@ -85,6 +86,7 @@ export function startSignIn(
   // Without a listener an EPIPE on stdin would throw; writeLine reads the stream's writable state.
   const onInputError = (): void => {}
   child.stdin?.on('error', onInputError)
+  if (ghToken !== undefined) child.stdin?.end(`${ghToken}\n`)
   const onError = (): void => settlePage(null, new Error(t('errors.signInLaunch', { bin: name })))
   child.on('error', onError)
   child.once('exit', stopInBackground)

@@ -1025,6 +1025,7 @@ function molyHandlers({
     setStrictMode: (spaceId, on) => setStrictMode(isolation, spaceId, on),
     probeStrictHome: (spaceId) => probeSpaceStrictHome(isolation, spaceId),
     setConfigMode: (spaceId, input) => setConfigMode(isolation, spaceId, input),
+    availableGhLogins: () => accounts.availableGhLogins(),
     startAccountLogin: (kind, opts) => accounts.startLogin(kind, opts),
     cancelAccountLogin: (loginId) => accounts.cancelLogin(loginId),
     openAccountLoginPage: (loginId) => accounts.openPage(loginId),

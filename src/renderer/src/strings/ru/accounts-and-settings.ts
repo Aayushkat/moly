@@ -559,6 +559,11 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
     sameEmail: 'Та же почта, что у {label}, — добавлен как отдельный профиль',
     remove: 'Удалить',
     removeConfirm: 'Убирает аккаунт из Moly и удаляет его папку.',
+    ghConnect: 'Подключить {login}',
+    ghConnectHint: 'Вход в gh на этом компьютере уже выполнен. Браузер не нужен.',
+    disconnect: 'Отключить',
+    disconnectConfirm:
+      'Отключает аккаунт во всех пространствах и удаляет его папку в Moly. Вход в gh в вашем терминале сохранится.',
     codeCopied: 'Код скопирован. Вставьте его на открывшейся странице GitHub.',
     copyCode: 'Скопировать код',
     openGithub: 'Открыть GitHub',

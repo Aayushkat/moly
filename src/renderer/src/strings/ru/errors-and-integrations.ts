@@ -816,6 +816,8 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
     cliRunFailed: 'Не удалось запустить {bin}',
     cliTimedOut: '{bin} не ответил вовремя',
     signInAddress: 'Неожиданный адрес входа от {bin}: {host}',
+    ghLoginUnusable:
+      'Moly не может использовать вход {login} из gh на этом компьютере. Добавьте аккаунт через браузер.',
     signInUnreadable: 'Moly не удалось прочитать вход от {bin}. Попробуйте ещё раз.',
     signInLaunch: 'Не удалось запустить {bin}',
     signInInput: 'Не удалось передать код в {bin}',

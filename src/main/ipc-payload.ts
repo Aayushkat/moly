@@ -77,6 +77,7 @@ import {
   type AdoptTaskInput,
   type DeletionTarget,
   type AccountKind,
+  type AccountLoginOptions,
   type ConfigModeInput,
   type SkillImportInput,
   type GoalAction,
@@ -728,11 +729,12 @@ const orchestratorLimits: Check<OrchestratorLimits> = (value, name) => {
   }
 }
 
-const loginOpts: Check<{ label?: string; accountId?: string }> = (value, name) => {
-  const opts = exactRecord(value, name, ['label', 'accountId'])
+const loginOpts: Check<AccountLoginOptions> = (value, name) => {
+  const opts = exactRecord(value, name, ['label', 'accountId', 'ghLogin'])
   return {
     label: optional(text)(opts['label'], `${name}.label`),
-    accountId: optional(id)(opts['accountId'], `${name}.accountId`)
+    accountId: optional(id)(opts['accountId'], `${name}.accountId`),
+    ghLogin: optional(id)(opts['ghLogin'], `${name}.ghLogin`)
   }
 }
 
@@ -1617,6 +1619,7 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
     ['spaceId', id],
     ['patch', spacePatch]
   ],
+  availableGhLogins: [],
   startAccountLogin: [
     ['kind', accountKind],
     ['opts', loginOpts]

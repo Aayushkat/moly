@@ -23,6 +23,16 @@ if (env.STUB_LOG) {
   )
 }
 
+if (argv.includes('--with-token')) {
+  writeFileSync(join(env.GH_CONFIG_DIR, '.stub-token'), readFileSync(0, 'utf8').trim())
+  const entry = { state: 'success', active: true, host: 'github.com', login: 'cat' }
+  writeFileSync(
+    join(env.GH_CONFIG_DIR, '.stub-hosts.json'),
+    JSON.stringify({ hosts: { 'github.com': [entry] } })
+  )
+  return
+}
+
 if (argv.slice(0, 2).join(' ') === 'auth login') {
   import('./sign-in.mjs').then(({ default: login }) => login('gh'))
   return

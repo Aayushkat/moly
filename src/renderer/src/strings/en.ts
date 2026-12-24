@@ -2150,6 +2150,11 @@ export const en = {
     sameEmail: 'Same email as {label} — added as a separate profile',
     remove: 'Remove',
     removeConfirm: 'Removes the account from Moly and deletes its folder.',
+    ghConnect: 'Connect {login}',
+    ghConnectHint: 'Already signed in to gh on this computer. No browser needed.',
+    disconnect: 'Disconnect',
+    disconnectConfirm:
+      'Disconnects the account from every space and deletes its folder in Moly. gh in your terminal stays signed in.',
     codeCopied: 'Code copied. Paste it on the GitHub page that opened.',
     copyCode: 'Copy code',
     openGithub: 'Open GitHub',
@@ -5864,6 +5869,8 @@ export const en = {
     cliRunFailed: '{bin} could not be run',
     cliTimedOut: '{bin} did not answer in time',
     signInAddress: 'Unexpected sign-in address from {bin}: {host}',
+    ghLoginUnusable:
+      'Moly cannot use the {login} sign-in from gh on this computer. Add the account through the browser.',
     signInUnreadable: 'Moly could not read the sign-in from {bin}. Try again.',
     signInLaunch: 'Could not start {bin}',
     signInInput: 'Could not pass the code to {bin}',

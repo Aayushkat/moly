@@ -28,9 +28,9 @@ describe('signInCommand', () => {
         'login',
         '--hostname',
         'github.com',
-        '--web',
         '--git-protocol',
         'https',
+        '--web',
         '--scopes',
         'workflow'
       ],
@@ -42,6 +42,19 @@ describe('signInCommand', () => {
       stdin: 'ignore',
       pageStream: 'stderr'
     })
+  })
+  it('takes a token over stdin and never in the arguments', () => {
+    const { args, stdin } = signInCommand('github', '/a', 'mac', true)
+    expect(args).toEqual([
+      'auth',
+      'login',
+      '--hostname',
+      'github.com',
+      '--git-protocol',
+      'https',
+      '--with-token'
+    ])
+    expect(stdin).toBe('pipe')
   })
   it('runs Claude official login with a fallback pipe and updater disabled', () => {
     expect(signInCommand('claude', '/a', 'mac')).toEqual({
@@ -83,6 +96,14 @@ describe('readSignInPage', () => {
     expect(() =>
       readSignInPage('grok', 'Open https://auth.x.ai.evil.com/oauth2/authorize?x=1\n')
     ).toThrow('Unexpected sign-in address from grok: auth.x.ai.evil.com')
+  })
+  it('reads the code from gh that has already copied it', () => {
+    const copied =
+      '\n! One-time code (ABCD-1234) copied to clipboard\nOpen this URL to continue in your web browser: https://github.com/login/device\n'
+    expect(readSignInPage('github', copied)).toEqual({
+      code: 'ABCD-1234',
+      url: 'https://github.com/login/device'
+    })
   })
   it('reads gh only when both code and complete page are present', () => {
     expect(readSignInPage('github', '\n')).toBeNull()

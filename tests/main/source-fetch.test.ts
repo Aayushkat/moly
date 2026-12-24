@@ -190,9 +190,7 @@ describe('source-fetch', () => {
     await vi.waitFor(() => expect(network.fetch).toHaveBeenCalledTimes(4))
     origin = 'http://other'
     network.answer(urls[0])
-    await expect(texts[4]).rejects.toThrow(
-      "Moly reads sources only from the preview's own origin"
-    )
+    await expect(texts[4]).rejects.toThrow("Moly reads sources only from the preview's own origin")
     expect(network.fetch).toHaveBeenCalledTimes(4)
     for (const url of urls.slice(1, 4)) network.answer(url)
     await Promise.all(texts.slice(0, 4))

@@ -36,6 +36,7 @@ import type {
   QuickReplyState,
   AccountHealth,
   AccountKind,
+  AccountLoginOptions,
   AgentKind,
   AppState,
   CliInstallEvent,
@@ -121,11 +122,6 @@ import {
   type BoardPageId,
   type BoardView
 } from './board-menu'
-
-export interface AccountLoginOptions {
-  label?: string
-  accountId?: string
-}
 
 // "starting" is the renderer's own wait for main to accept the start, and "cli-missing" a start main
 // refused because the agent's CLI is missing, which Install can fix; main reports the rest.

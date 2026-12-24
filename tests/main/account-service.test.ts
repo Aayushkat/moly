@@ -1404,6 +1404,62 @@ describe('hidden sign-in', () => {
     })
     expect(store.get().aiAccounts).toHaveLength(1)
   })
+  describe('with a login the gh on this computer already has', () => {
+    let ghFolder: string
+    let service: AccountService
+    beforeEach(async () => {
+      ghFolder = join(sandbox, 'gh')
+      await mkdir(ghFolder)
+      const entry = (login: string, extra: object = {}): object => ({
+        login,
+        state: 'success',
+        scopes: 'gist, repo, workflow',
+        ...extra
+      })
+      await writeFile(
+        join(ghFolder, '.stub-hosts.json'),
+        JSON.stringify({
+          hosts: {
+            'github.com': [
+              entry('Octo'),
+              entry('cat'),
+              entry('old', { state: 'error' }),
+              entry('expiring', { refreshable: true }),
+              entry('narrow', { scopes: 'gist, repo' })
+            ]
+          }
+        })
+      )
+      service = newService({ shellEnv: async () => ({ GH_CONFIG_DIR: ghFolder }) })
+    })
+    it('offers the working logins Moly does not have', async () => {
+      await seedGithub('g0', 'octo')
+      expect(await service.availableGhLogins()).toEqual(['cat'])
+    })
+    it('hands its token to the sign-in and keeps it out of a failure', async () => {
+      await writeFile(join(ghFolder, '.stub-token'), 'gh-secret')
+      await service.startLogin('github', { ghLogin: 'cat' })
+      expect(launch.mock.calls[0][4]).toBe('gh-secret')
+      page.resolve(null)
+      const tails = { stdout: '', stderr: 'bad token gh-secret\n' }
+      exit.resolve({ code: 1, signal: null, tails })
+      expect(await finished.promise).toMatchObject({ status: 'failed', detail: 'bad token …' })
+    })
+    it.each(['expiring', 'narrow'])('starts nothing for the %s login', async (ghLogin) => {
+      await writeFile(join(ghFolder, '.stub-token'), 'gh-secret')
+      await expect(service.startLogin('github', { ghLogin })).rejects.toThrow(
+        t('errors.ghLoginUnusable', { login: ghLogin })
+      )
+      expect(launch).not.toHaveBeenCalled()
+    })
+    it('starts nothing when gh has lost the token', async () => {
+      await expect(service.startLogin('github', { ghLogin: 'cat' })).rejects.toThrow(
+        t('errors.ghLoginUnusable', { login: 'cat' })
+      )
+      expect(launch).not.toHaveBeenCalled()
+      expect(await exists(join(accountsRoot, 'github'))).toBe(false)
+    })
+  })
   it('refuses a duplicate GitHub login and removes its new folder', async () => {
     await seedGithub('g0', 'octo')
     const service = newService()

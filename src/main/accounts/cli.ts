@@ -60,8 +60,15 @@ function cliEnv(
   return { ...cleanAmbientEnv(baseEnv ?? process.env), ...folder }
 }
 
-function ghEnv(ghConfigDir: string, baseEnv: NodeJS.ProcessEnv | undefined): NodeJS.ProcessEnv {
-  return cliEnv(baseEnv, { GH_CONFIG_DIR: ghConfigDir, GH_PROMPT_DISABLED: '1' })
+// ghConfigDir null is the sign-in the user's own terminal uses, in gh's default folder.
+function ghEnv(
+  ghConfigDir: string | null,
+  baseEnv: NodeJS.ProcessEnv | undefined
+): NodeJS.ProcessEnv {
+  return cliEnv(baseEnv, {
+    ...(ghConfigDir === null ? {} : { GH_CONFIG_DIR: ghConfigDir }),
+    GH_PROMPT_DISABLED: '1'
+  })
 }
 
 // configDir null is the default login: the CLI runs with no CLAUDE_CONFIG_DIR at all.
@@ -121,12 +128,12 @@ export async function grokStatus(grokHome: string): Promise<{ loggedIn: boolean 
   return { loggedIn: stats !== null && stats.isFile() && stats.size > 0 }
 }
 
-export async function ghStatus(
+async function ghHostEntries(
   cli: CliCommand,
-  ghConfigDir: string,
+  ghConfigDir: string | null,
   baseEnv?: NodeJS.ProcessEnv,
   signal?: AbortSignal
-): Promise<{ login: string; ok: boolean; error: string | null } | null> {
+): Promise<Record<string, unknown>[]> {
   const { stdout } = await runCli(
     'gh',
     cli,
@@ -136,10 +143,40 @@ export async function ghStatus(
   )
   const hosts = parseStatus('gh', stdout)['hosts']
   const entries = isRecord(hosts) ? hosts[GITHUB_HOST] : undefined
-  const active = Array.isArray(entries)
-    ? entries.find((entry) => isRecord(entry) && entry['active'] === true)
-    : undefined
-  if (!isRecord(active) || typeof active['login'] !== 'string') return null
+  return Array.isArray(entries) ? entries.filter(isRecord) : []
+}
+
+function scopesOf(entry: Record<string, unknown>): string[] {
+  return typeof entry['scopes'] === 'string' ? entry['scopes'].split(/,\s*/) : []
+}
+
+// The logins whose token another folder can take over. `gh auth login --with-token` deletes the
+// user's refreshable credential for the same login, and without `workflow` GitHub refuses pushes
+// that change a workflow.
+export async function ghReusableLogins(
+  cli: CliCommand,
+  ghConfigDir: string | null,
+  baseEnv?: NodeJS.ProcessEnv,
+  signal?: AbortSignal
+): Promise<string[]> {
+  const entries = await ghHostEntries(cli, ghConfigDir, baseEnv, signal)
+  return entries.flatMap((entry) => {
+    const { state, login, refreshable } = entry
+    const reusable =
+      state === 'success' && refreshable !== true && scopesOf(entry).includes('workflow')
+    return reusable && typeof login === 'string' ? [login] : []
+  })
+}
+
+export async function ghStatus(
+  cli: CliCommand,
+  ghConfigDir: string,
+  baseEnv?: NodeJS.ProcessEnv,
+  signal?: AbortSignal
+): Promise<{ login: string; ok: boolean; error: string | null } | null> {
+  const entries = await ghHostEntries(cli, ghConfigDir, baseEnv, signal)
+  const active = entries.find((entry) => entry['active'] === true)
+  if (!active || typeof active['login'] !== 'string') return null
   const error = active['error']
   return {
     login: active['login'],
@@ -150,7 +187,7 @@ export async function ghStatus(
 
 export async function ghAuthToken(
   cli: CliCommand,
-  ghConfigDir: string,
+  ghConfigDir: string | null,
   login: string,
   baseEnv?: NodeJS.ProcessEnv
 ): Promise<string | null> {

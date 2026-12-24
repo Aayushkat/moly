@@ -5,6 +5,7 @@ import type { HiggsfieldAccount } from '../../../shared/types'
 import type { GlyphState } from '../glyphs'
 import { errorMessage } from '../format'
 import { t } from '../strings/t'
+import { AccountSection } from './AccountSection'
 import { StatusGlyph } from './StatusGlyph'
 
 const STATUS_GLYPH: Record<HiggsfieldStatus, GlyphState> = {
@@ -108,10 +109,8 @@ export function HiggsfieldAccounts({
       .catch((failure: unknown) => setError(errorMessage(failure)))
       .finally(() => setSigningIn(false))
   }
-  const title = t('higgsfield.title')
   return (
-    <section aria-label={title} className="grid gap-1.5">
-      <h3 className="text-xs font-medium text-muted">{title}</h3>
+    <AccountSection service="higgsfield" title={t('higgsfield.title')}>
       {accounts.length === 0 ? (
         <p className="text-xs text-muted">{t('higgsfield.empty')}</p>
       ) : (
@@ -159,6 +158,6 @@ export function HiggsfieldAccounts({
           {error}
         </p>
       )}
-    </section>
+    </AccountSection>
   )
 }

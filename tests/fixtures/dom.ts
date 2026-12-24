@@ -178,6 +178,7 @@ export function mockMoly(api: object): void {
       higgsfieldStatus: async () => 'connected',
       getAbout: async () => null,
       checkAccounts: async () => {},
+      availableGhLogins: async () => [],
       rememberSelection: async () => {},
       installedVersion: async () => null,
       sleepSwitchAllowed: async () => false,

@@ -425,6 +425,13 @@ export interface CreateSessionOptions {
 
 export type AccountKind = Vendor | 'github'
 
+export interface AccountLoginOptions {
+  label?: string
+  accountId?: string
+  // Take over this login of the user's own gh instead of signing in through the browser.
+  ghLogin?: string
+}
+
 // spaceId null freezes the account in every space; until null lasts until it is unfrozen.
 export interface AccountFreeze {
   spaceId: string | null
@@ -1990,10 +1997,8 @@ export interface MolyApi {
     spaceId: string,
     patch: Partial<Pick<Space, 'name' | 'icon' | 'color' | 'permissionPolicy'>>
   ): Promise<AppState>
-  startAccountLogin(
-    kind: AccountKind,
-    opts: { label?: string; accountId?: string }
-  ): Promise<{ loginId: string }>
+  availableGhLogins(): Promise<string[]>
+  startAccountLogin(kind: AccountKind, opts: AccountLoginOptions): Promise<{ loginId: string }>
   cancelAccountLogin(loginId: string): Promise<void>
   openAccountLoginPage(loginId: string): Promise<void>
   submitAccountLoginCode(loginId: string, code: string): Promise<void>

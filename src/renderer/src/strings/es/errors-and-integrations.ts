@@ -963,6 +963,8 @@ export const errorsAndIntegrations: Pick<Translation<'es'>, KeysOf<'errors-and-i
     cliRunFailed: 'No se pudo ejecutar {bin}',
     cliTimedOut: '{bin} no respondió a tiempo',
     signInAddress: 'Dirección de acceso inesperada de {bin}: {host}',
+    ghLoginUnusable:
+      'Moly no puede usar la sesión de {login} de gh en este ordenador. Añade la cuenta desde el navegador.',
     signInUnreadable: 'Moly no pudo leer el acceso de {bin}. Inténtalo de nuevo.',
     signInLaunch: 'No se pudo iniciar {bin}',
     signInInput: 'No se pudo pasar el código a {bin}',

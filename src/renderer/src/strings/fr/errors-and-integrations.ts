@@ -987,6 +987,8 @@ export const errorsAndIntegrations: Pick<Translation<'fr'>, KeysOf<'errors-and-i
     cliRunFailed: 'Impossible de lancer {bin}',
     cliTimedOut: '{bin} n’a pas répondu à temps',
     signInAddress: 'Adresse de connexion inattendue ({bin}) : {host}',
+    ghLoginUnusable:
+      'Moly ne peut pas utiliser la connexion {login} de gh sur cet ordinateur. Ajoutez le compte via le navigateur.',
     signInUnreadable: 'Moly n’a pas pu lire la connexion renvoyée par {bin}. Réessayez.',
     signInLaunch: 'Impossible de lancer {bin}',
     signInInput: 'Impossible de transmettre le code à {bin}',

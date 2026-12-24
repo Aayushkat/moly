@@ -17,12 +17,7 @@ const processImports = ['node:child_process', 'child_process'].map((name) => ({
 
 export default defineConfig(
   {
-    ignores: [
-      '**/out',
-      '**/test-results',
-      '**/playwright-report',
-      'tests/fixtures/source-map'
-    ]
+    ignores: ['**/out', '**/test-results', '**/playwright-report', 'tests/fixtures/source-map']
   },
   tseslint.configs.recommended,
   {

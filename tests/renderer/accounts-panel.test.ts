@@ -756,3 +756,40 @@ it('says the next start waits while usage cannot be read', () => {
     'Next start when usage can be read'
   )
 })
+
+it('connects a login gh already has and offers to disconnect a connected one', async () => {
+  const start = vi.fn(async () => ({ loginId: 'login' }))
+  const removeAccount = vi.fn(async () => defaultState())
+  mockMoly({
+    availableGhLogins: async () => ['cat'],
+    startAccountLogin: start,
+    removeAccount
+  })
+  const state = defaultState()
+  state.githubAccounts = [{ id: 'g1', login: 'octo', ghConfigDir: '/accounts/g1', createdAt: '' }]
+  const { container } = render(createElement(AccountsPanel, { state }))
+  await flush()
+  const github = get(container, 'section[aria-label="GitHub"]')
+  expect(github.textContent).toContain('octo')
+  await click(button(github, 'Disconnect'))
+  expect(github.textContent).toContain(t('accounts.disconnectConfirm'))
+  await click(button(github, 'Disconnect'))
+  expect(removeAccount).toHaveBeenCalledWith('github', 'g1')
+  await click(button(github, 'Connect cat'))
+  expect(start).toHaveBeenCalledWith('github', { ghLogin: 'cat' })
+})
+
+it('reads the logins gh has again when the window comes back to the front', async () => {
+  const availableGhLogins = vi.fn(async () => ['cat'])
+  mockMoly({ availableGhLogins })
+  const { container } = render(createElement(AccountsPanel, { state: defaultState() }))
+  await flush()
+  const github = get(container, 'section[aria-label="GitHub"]')
+  expect(github.textContent).toContain('Connect cat')
+  availableGhLogins.mockResolvedValue([])
+  act(() => {
+    window.dispatchEvent(new Event('focus'))
+  })
+  await flush()
+  expect(github.textContent).not.toContain('Connect cat')
+})
