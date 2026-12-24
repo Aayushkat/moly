@@ -5,7 +5,10 @@ export function dialogOpen(): boolean {
 
 // Anything drawn over the page that the native preview view would cover.
 export function overlayOpen(): boolean {
-  return dialogOpen() || document.querySelector('[data-session-switcher]') !== null
+  return (
+    dialogOpen() ||
+    document.querySelector('[data-session-switcher], [data-preview-overlay]') !== null
+  )
 }
 
 export function isTextEntry(target: EventTarget | null): boolean {

@@ -120,8 +120,9 @@ function configOptions(values) {
         { value: 'low', name: 'Low' },
         { value: 'medium', name: 'Medium' },
         { value: 'high', name: 'High' },
-        { value: 'xhigh', name: 'Extra High' },
-        { value: 'max', name: 'Max' }
+        { value: 'xhigh', name: 'Xhigh' },
+        { value: 'max', name: 'Max' },
+        { value: 'ultra', name: 'Ultra' }
       ]
     },
     ...(CLAUDE

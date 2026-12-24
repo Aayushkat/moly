@@ -1585,7 +1585,7 @@
     width: 28px;
   }
   .limits-table th[scope='colgroup'] {
-    padding: 10px 0 2px;
+    padding: 4px 8px 2px;
   }
   .limits-agent {
     display: flex;

@@ -6,6 +6,7 @@ import type { PreviewState } from '../src/shared/types'
 import { launch, close } from './launch'
 import { t } from '../src/renderer/src/strings/t'
 import { fixtureGitEnv, runGit } from '../tests/fixtures/git'
+import { openFixture } from './frontend-fixture'
 
 function cdpResult(reply: string): { data: string; targetInfos: unknown[] } {
   return JSON.parse(reply.slice(reply.indexOf('cdp: ') + 'cdp: '.length))
@@ -69,6 +70,31 @@ async function contentsIdsAt(app: ElectronApplication, url: string): Promise<num
     url
   )
 }
+
+test('the compact menu covers the embedded preview until it closes', async () => {
+  const { launched, sessionId, url, close } = await openFixture()
+  const { app, page } = launched
+  const previewVisible = (): Promise<boolean | undefined> =>
+    app.evaluate(({ BrowserWindow, WebContentsView }, pageUrl) => {
+      const views = BrowserWindow.getAllWindows().flatMap((window) => window.contentView.children)
+      return views
+        .find((view) => view instanceof WebContentsView && view.webContents.getURL() === pageUrl)
+        ?.getVisible()
+    }, url)
+  try {
+    await prompt(page, sessionId, 'Hello')
+    const trigger = page.getByRole('button', { name: t('compact.more') })
+    await expect.poll(previewVisible).toBe(true)
+    await trigger.click()
+    await expect(page.getByRole('menu')).toBeVisible()
+    await expect.poll(previewVisible).toBe(false)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expect.poll(previewVisible).toBe(true)
+  } finally {
+    await close()
+  }
+})
 
 test('preview: user opens, agent drives through the gateway, spaces stay apart', async () => {
   test.setTimeout(90000)

@@ -163,6 +163,7 @@ export function SessionHeader({
             {menuOpen && (
               <div
                 role="menu"
+                data-preview-overlay
                 className="pop top-full right-0 mt-1 w-[320px] text-[13px] leading-[18px] text-fg whitespace-normal"
               >
                 <p className="px-2 pt-1 pb-0.5 text-[11px] font-semibold text-muted">

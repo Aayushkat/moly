@@ -941,6 +941,8 @@ test('the model picker resets search and keeps effort options within its bounds'
     await expect(dialog).not.toContainText('Default')
     await expect(picker).toContainText('Big')
     await expect(picker.locator('.agent-logo')).toBeVisible()
+    const effort = dialog.getByRole('group', { name: t('model.effort') })
+    await expect(effort.getByRole('button')).toHaveCount(6)
     const layout = await dialog.evaluate((element) => {
       const bounds = element.getBoundingClientRect()
       const options = [...element.querySelectorAll('[aria-pressed]')]
@@ -956,6 +958,19 @@ test('the model picker resets search and keeps effort options within its bounds'
     expect(layout.width).toBe(340)
     expect(layout.count).toBeGreaterThan(0)
     expect(layout.fits).toBe(true)
+    const [labelBox, groupBox, ...effortBoxes] = await Promise.all(
+      [
+        dialog.getByText(t('model.effort'), { exact: true }),
+        effort,
+        ...(await effort.getByRole('button').all())
+      ].map(boxOf)
+    )
+    expect(groupBox.x - (labelBox.x + labelBox.width)).toBeCloseTo(8)
+    for (const box of effortBoxes) {
+      expect(box.y + box.height / 2).toBeCloseTo(labelBox.y + labelBox.height / 2)
+    }
+    await effort.getByRole('button', { name: 'Ultra' }).click()
+    await expect(picker).toContainText('Ultra')
   } finally {
     await close(launched)
   }

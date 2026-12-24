@@ -122,13 +122,18 @@ export function ModelPicker({
           {(effort || fast) && (
             <div className="border-t border-line px-3 pt-1 pb-0.5 first:border-t-0">
               {effort && (
-                <div className="flex min-h-9 items-center justify-between gap-3 text-xs text-muted">
-                  {t('model.effort')}
-                  <div className="seg">
+                <div className="flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1 py-1 text-xs text-muted">
+                  <span>{t('model.effort')}</span>
+                  <div
+                    className="seg h-auto max-w-full grow flex-wrap"
+                    role="group"
+                    aria-label={t('model.effort')}
+                  >
                     {concreteChoices(effort).map((choice) => (
                       <button
                         key={choice.value}
                         type="button"
+                        className="grow px-1"
                         aria-pressed={choice.value === effort.currentValue}
                         onClick={() => set(effort, choice.value)}
                       >

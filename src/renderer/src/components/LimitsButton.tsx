@@ -186,7 +186,7 @@ function AccountList({
 }): React.JSX.Element {
   return (
     <>
-      <div className="flex items-center justify-between gap-2 px-2 pt-1 pb-2">
+      <div className="flex items-center justify-between gap-2 px-2 py-1">
         <h2 className="min-w-0 truncate text-[13px] font-semibold">
           {t('limits.popoverTitle', { space: space.name })}
         </h2>
