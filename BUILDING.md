@@ -13,8 +13,8 @@
 ## Build and install
 
 ```sh
-git clone https://github.com/molylab/molylab.git
-cd molylab
+git clone https://github.com/molylab/moly.git
+cd moly
 npm ci
 npm run app:install
 ```
@@ -38,6 +38,7 @@ On Windows there is no install command: `npm run package:win`, run on a Mac, wri
   install it (`brew install gitleaks`) before you commit.
 
 `AGENTS.md` holds the rules every change follows, for people and coding agents alike.
+`CONTRIBUTING.md` says how to send one.
 
 ## Signed releases
 
