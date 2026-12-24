@@ -35,6 +35,33 @@
 - A pin on the preview takes its picture only after the page has finished drawing.
 - Creating a git repository works inside a session.
 
+## 0.1.2 · 2026-12-23
+
+### New
+
+- **Moly is ready to install: a signed and notarized download for Mac, and a signed installer for Windows.**
+
+## 0.1.1 · 2026-12-22
+
+### New
+
+- **Moly Lab is now called Moly, and it keeps using your existing data and saved keys.**
+- **When a check is stuck, run it again, skip the step or close the item; a skip can be undone and a closed item reopened.**
+- Rename a project in its settings; its folder keeps its name.
+
+### Improved
+
+- Each check shows whether it is waiting, sent no report or its session lost contact.
+- When a session loses its work-flow tools, Restore brings them back.
+- A local file link opens in Safari or Microsoft Edge when the default app for web links is not a browser.
+
+### Fixed
+
+- A reply you are writing on the Board stays while its session still asks the same question.
+- Work already being checked is still checked to the end when you turn checks off.
+- A pin on the preview takes its picture again when the preview was resized meanwhile.
+- On a Mac, processes an agent leaves running in the background end with its session.
+
 ## 0.1.0 · 2026-12-18
 
 - First public release.
