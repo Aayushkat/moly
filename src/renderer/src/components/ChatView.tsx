@@ -241,7 +241,7 @@ function Chat(props: ChatViewProps): React.JSX.Element | null {
       : (error ?? (session.status === 'error' ? t('board.stopped') : null))
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col [container-type:size]">
+      <div className="chat-pane flex min-h-0 min-w-0 flex-1 flex-col [container-type:size]">
         <div
           ref={chatRef}
           className="chat-text flex min-h-0 min-w-0 flex-1 flex-col"

@@ -1,11 +1,19 @@
 import { t } from '../renderer/src/strings/t'
-import type { CliReadErrors, CliUpdate, CliVersions, VerifiedCliVersions } from './types'
+import type {
+  AccountKind,
+  CliReadErrors,
+  CliUpdate,
+  CliVersions,
+  SelfCheckResult,
+  VerifiedCliVersions
+} from './types'
 
 const VERIFIED_AGENTS = ['claude', 'codex'] as const
 
-// Why a Claude or Codex version could not be read; either one keeps the CLI check from being verified.
-export function verifiedReadErrors(readErrors: CliReadErrors): string[] {
-  return VERIFIED_AGENTS.flatMap((agent) => readErrors[agent] ?? [])
+export function selfCheckFailed(results: SelfCheckResult[], agent?: AccountKind): boolean {
+  return results.some(
+    (result) => result.state === 'failed' && (agent === undefined || result.agent === agent)
+  )
 }
 
 // The Grok version a live check last ran.
@@ -20,10 +28,14 @@ export function grokUncheckedNotice({ grok }: CliVersions): string | null {
 export function cliCheckState(
   current: CliVersions,
   verified: VerifiedCliVersions,
-  readErrors: CliReadErrors
+  readErrors: CliReadErrors,
+  results: SelfCheckResult[] = []
 ): 'verified' | 'unverified' {
-  return verifiedReadErrors(readErrors).length === 0 &&
-    VERIFIED_AGENTS.every((agent) => current[agent] === verified[agent])
+  // A version saved by an earlier run can fail now, so a failure outweighs equal versions.
+  return !selfCheckFailed(results) &&
+    VERIFIED_AGENTS.every(
+      (agent) => readErrors[agent] === null && current[agent] === verified[agent]
+    )
     ? 'verified'
     : 'unverified'
 }

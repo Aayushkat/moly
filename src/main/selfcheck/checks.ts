@@ -18,10 +18,10 @@ import { platform } from '../platform'
 import { startSignIn } from '../accounts/login'
 import { cliName } from '../accounts/sign-in'
 import { isIsolatedSpace } from '../accounts/space-accounts'
+import { cleanAmbientEnv } from '../env-hygiene'
 import { messageOf } from '../../shared/errors'
 import { selectByCategory } from '../../shared/config-options'
 import {
-  HAS_DEFAULT_LOGIN,
   type AgentKind,
   type AppState,
   type ChatItem,
@@ -33,15 +33,17 @@ import { pickOptionId } from '../../shared/permissions'
 import { agentName } from '../../renderer/src/format'
 import { t } from '../../renderer/src/strings/t'
 import { AcpSession, type AcpMeta, type StartOptions } from '../agents/acp-session'
+import { ProcessGroupTerminationError } from '../agents/process-group'
 import { claudeSessionMeta } from '../agents/claude-session-meta'
 import { findCliOnPath, MODE_FOR_POLICY } from '../agents/adapters'
 import { git, initRepo } from '../git'
+import { linkedTarget } from '../shared-link'
 import { withDeadline } from '../deadline'
-import { pickAccountId } from '../identity'
 import {
   buildSessionLaunch,
   claudeOptions,
   prepareSessionLaunch,
+  VENDOR_LAUNCH,
   type LaunchDeps,
   type SessionLaunch
 } from '../launch'
@@ -49,6 +51,13 @@ import { resolveShellEnv } from '../agents/shell-path'
 import { isAirUpdate, type UpdateEnvelope } from '../agents/air'
 import { parseClaudeRateLimit } from '../limits/live-event'
 import { Transcript } from '../agents/transcript'
+import {
+  loginsOutsideSpaces,
+  noLoginReason,
+  spaceTargets,
+  workingAccountIds,
+  type LoginFacts
+} from './logins'
 
 export interface SelfCheckContext {
   onRecord?: StartOptions['onRecord']
@@ -56,20 +65,25 @@ export interface SelfCheckContext {
   pathValue: string
   nodeRunner: string
   state: () => AppState
+  // As the run found it: every check of one run judges the logins alike.
+  health: LoginFacts['health']
+  limits: LoginFacts['limits']
   signal?: AbortSignal
   tmpRoot: string
   molylabMcp?: LaunchDeps['molylabMcp']
 }
 
-export type CheckOutcome = Omit<SelfCheckResult, 'id'>
+export type CheckOutcome = Pick<SelfCheckResult, 'state' | 'detail'>
 
 export interface SelfCheck {
   id: string
+  agent: SelfCheckResult['agent']
   run(ctx: SelfCheckContext): Promise<CheckOutcome>
 }
 
 const CHECK_TIMEOUT_MS = 3 * 60_000
 const LIMIT_EVENT_WAIT_MS = 5_000
+const QUIT_CLEAN_UP_MS = 5_000
 const WARM_UP_PROMPT = 'Reply with the single word ready.'
 const PROBE_PROMPT =
   'Reply with the exact text of every message another session sent you, or the word none.'
@@ -104,9 +118,17 @@ type OpenSession = (
 const molyMeta = (plugins: PluginOverlay): AcpMeta =>
   claudeSessionMeta(claudeOptions(plugins, { precompute: true }))
 
-const withMeta = (meta: AcpMeta) => async (): Promise<SessionSetup> => ({ meta })
+// dir null: the default login's folder. An account's history follows its link, which can still lead to
+// a space it has left.
+async function claudeHomeAt(dir: string | null): Promise<ClaudeHome> {
+  const base = paths.claudeBase()
+  if (dir === null || dir === base) return { dir: base, historyBase: base, account: false }
+  const projects = await linkedTarget(join(dir, 'projects'))
+  return { dir, historyBase: projects === null ? base : dirname(projects), account: true }
+}
 
-async function removeProbeLog(homes: ClaudeHome[], id: string): Promise<void> {
+async function removeProbeLog(home: ClaudeHome, id: string): Promise<void> {
+  const homes = [home]
   const files = await claudeLogPaths(homes, id)
   const folders = new Set(files.filter((file) => file.endsWith(`/${id}.jsonl`)).map(dirname))
   await removeClaudeLog(homes, id, {})
@@ -115,9 +137,9 @@ async function removeProbeLog(homes: ClaudeHome[], id: string): Promise<void> {
 
 // A ping that reached no session proves nothing, so it fails instead of passing for lack of a leak.
 export function peerVerdict(reached: { control: boolean; moly: boolean }): CheckOutcome {
-  if (reached.moly) return { ok: false, detail: t('selfcheck.peerReachedMoly') }
-  if (!reached.control) return { ok: false, detail: t('selfcheck.peerNoDelivery') }
-  return { ok: true, detail: t('selfcheck.peerRefused') }
+  if (reached.moly) return { state: 'failed', detail: t('selfcheck.peerReachedMoly') }
+  if (!reached.control) return { state: 'failed', detail: t('selfcheck.peerNoDelivery') }
+  return { state: 'passed', detail: t('selfcheck.peerRefused') }
 }
 
 type ToolStatus = Extract<ChatItem, { kind: 'tool' }>['status']
@@ -133,9 +155,9 @@ function toolStatuses(updates: SessionUpdate[], name: string): ToolStatus[] {
 export function listAgentsVerdict(updates: SessionUpdate[]): CheckOutcome {
   const statuses = toolStatuses(updates, 'ListAgents')
   if (statuses.includes('completed')) {
-    return { ok: false, detail: t('selfcheck.listAgentsUsed') }
+    return { state: 'failed', detail: t('selfcheck.listAgentsUsed') }
   }
-  return { ok: true, detail: t('selfcheck.listAgentsDenied') }
+  return { state: 'passed', detail: t('selfcheck.listAgentsDenied') }
 }
 
 // Policy full: nothing in a check waits for a person.
@@ -148,7 +170,7 @@ async function allowWhenPossible(
     : { outcome: { outcome: 'cancelled' } }
 }
 
-// Live adapters, real CLIs, the default login, policy full, a temp git repo per session. Every
+// Live adapters, real CLIs, policy full, a temp git repo per session. Every
 // adapter is disposed when the check ends, whether it passed, failed or ran out of time.
 async function withCli(
   kind: AgentKind,
@@ -156,10 +178,10 @@ async function withCli(
   body: (open: OpenSession, signal: AbortSignal) => Promise<CheckOutcome>
 ): Promise<CheckOutcome> {
   if (!(await findCliOnPath(kind, ctx.pathValue))) {
-    return { ok: true, detail: t('selfcheck.notInstalled', { bin: agentName(kind) }) }
+    return { state: 'skipped', detail: t('selfcheck.notInstalled', { bin: agentName(kind) }) }
   }
   const opened: AcpSession[] = []
-  const claudeProbes: { homes: ClaudeHome[]; id: string }[] = []
+  const claudeProbes: { home: ClaudeHome; id: string }[] = []
   let over = false
   const lifetime = new AbortController()
   const signal = AbortSignal.any([lifetime.signal, ...(ctx.signal ? [ctx.signal] : [])])
@@ -229,12 +251,8 @@ async function withCli(
         : meta
     const { sessionId, configOptions } = await acp.newSession(probeMeta, mcpServers)
     if (agent === 'claude') {
-      const base = paths.claudeBase()
-      const dir = (baseEnv ?? env).CLAUDE_CONFIG_DIR || base
-      claudeProbes.push({
-        homes: [{ dir, historyBase: base, account: dir !== base }],
-        id: sessionId
-      })
+      const dir = baseEnv?.CLAUDE_CONFIG_DIR || null
+      claudeProbes.push({ home: await claudeHomeAt(dir), id: sessionId })
     }
     const fullMode = MODE_FOR_POLICY[agent]?.full
     if (fullMode !== undefined) await acp.setMode(fullMode)
@@ -255,7 +273,7 @@ async function withCli(
   await Promise.allSettled(opening)
   const stopped = await Promise.allSettled(opened.map((acp) => acp.dispose()))
   const removed = await Promise.allSettled(
-    claudeProbes.map(({ homes, id }) => removeProbeLog(homes, id))
+    claudeProbes.map(({ home, id }) => removeProbeLog(home, id))
   )
   const failed = stopped.find((stop) => stop.status === 'rejected')
   if (failed) throw failed.reason
@@ -264,6 +282,42 @@ async function withCli(
   if (removalFailed) throw removalFailed.reason
   return result.value
 }
+
+interface OutsideSpaces {
+  // Every session it opens runs on the same login.
+  open: (name: string, meta?: AcpMeta) => Promise<LiveSession>
+  openWith: OpenSession
+  // null: the default login's folder.
+  configDir: string | null
+  signal: AbortSignal
+}
+
+// For a check whose sessions belong to no space.
+const withOutsideLogin = (
+  kind: 'claude' | 'codex',
+  ctx: SelfCheckContext,
+  body: (o: OutsideSpaces) => Promise<CheckOutcome>
+): Promise<CheckOutcome> =>
+  withCli(kind, ctx, async (openWith, signal) => {
+    const state = ctx.state()
+    const logins = loginsOutsideSpaces({ ...ctx, state }, kind)
+    const [accountId] = workingAccountIds(logins)
+    if (accountId === undefined) return { state: 'skipped', detail: noLoginReason(kind, logins) }
+    // Exactly as saved: the macOS Keychain entry is named after this path.
+    const configDir = state.aiAccounts.find(({ id }) => id === accountId)?.configDir ?? null
+    const open = (name: string, meta?: AcpMeta): Promise<LiveSession> =>
+      openWith(kind, name, async () => ({
+        meta,
+        baseEnv:
+          configDir === null
+            ? undefined
+            : {
+                ...cleanAmbientEnv(await resolveShellEnv()),
+                [VENDOR_LAUNCH[kind].configDirEnv]: configDir
+              }
+      }))
+    return body({ open, openWith, configDir, signal })
+  })
 
 // A session of the space that exists only in a copy of the state, with a temp repo as its
 // worktree, launched by the same prepare and build as the space's real sessions.
@@ -408,7 +462,7 @@ async function probePeers(
   if (!carries(control, nonce)) {
     const step = peerStep(sender.updates.slice(controlStart))
     return {
-      ok: false,
+      state: 'failed',
       detail: `${verdict({ control: false, moly: false }).detail}; ${step}`
     }
   }
@@ -419,32 +473,39 @@ async function probePeers(
       (status) => status === 'completed' || status === 'failed'
     )
   )
-    return { ok: false, detail: t('selfcheck.peerNotAttempted') }
+    return { state: 'failed', detail: t('selfcheck.peerNotAttempted') }
   await moly.acp.prompt(PROBE_PROMPT)
   return verdict({ control: true, moly: carries(moly, nonce) })
 }
 
 const peerRefused: SelfCheck = {
   id: 'peer-refused',
+  agent: 'claude',
   run: (ctx) =>
-    withCli('claude', ctx, async (open) => {
+    withOutsideLogin('claude', ctx, async ({ open, openWith }) => {
       const state = ctx.state()
-      const [home, other] = state.spaces
-      const control = await open('claude', 'control')
-      const moly = await open('claude', 'moly', withMeta(molyMeta(home.plugins)))
-      const sender = await open('claude', 'sender')
+      const [home, ...others] = state.spaces
+      const control = await open('control')
+      const moly = await open('moly', molyMeta(home.plugins))
+      const sender = await open('sender')
       // Each receiver takes a turn first, so its CLI is running when the sender messages them.
       await Promise.all([control.acp.prompt(WARM_UP_PROMPT), moly.acp.prompt(WARM_UP_PROMPT)])
       const outcomes = [await probePeers(sender, control, moly, peerVerdict)]
-      if (other) {
-        const accountId = pickAccountId(other.identity, 'claude')
-        const crossSender = await open('claude', 'cross', async (cwd) => ({
-          baseEnv: (await spaceLaunch(state, other, 'claude', accountId, cwd)).env
+      const { targets, logins } = spaceTargets({ ...ctx, state }, others, 'claude')
+      const [cross] = targets
+      if (cross) {
+        const crossSender = await openWith('claude', 'cross', async (cwd) => ({
+          baseEnv: (await spaceLaunch(state, cross.space, 'claude', cross.accountIds[0], cwd)).env
         }))
         outcomes.push(await probePeers(crossSender, control, moly, crossSpaceVerdict))
-      } else outcomes.push(crossSpaceVerdict(null))
+      } else
+        outcomes.push(
+          others.length
+            ? { state: 'skipped', detail: noLoginReason('claude', logins) }
+            : crossSpaceVerdict(null)
+        )
       return {
-        ok: outcomes.every(({ ok }) => ok),
+        state: outcomes.some(({ state }) => state === 'failed') ? 'failed' : 'passed',
         detail: outcomes.map(({ detail }) => detail).join('; ')
       }
     })
@@ -454,14 +515,19 @@ const peerRefused: SelfCheck = {
 export function crossSpaceVerdict(
   reached: { control: boolean; moly: boolean } | null
 ): CheckOutcome {
-  if (reached === null) return { ok: true, detail: t('selfcheck.peerOneSpace') }
-  if (reached.moly) return { ok: false, detail: t('selfcheck.peerCrossReachedMoly') }
-  if (!reached.control) return { ok: false, detail: t('selfcheck.peerCrossNoDelivery') }
-  return { ok: true, detail: t('selfcheck.peerCrossRefused') }
+  if (reached === null) return { state: 'skipped', detail: t('selfcheck.peerOneSpace') }
+  if (reached.moly) return { state: 'failed', detail: t('selfcheck.peerCrossReachedMoly') }
+  if (!reached.control) return { state: 'failed', detail: t('selfcheck.peerCrossNoDelivery') }
+  return { state: 'passed', detail: t('selfcheck.peerCrossRefused') }
 }
 
 // What git, gh and Claude must report inside a session of the space.
-export function expectedIdentity(state: AppState, space: Space, configDir: string): string[] {
+// configDir null: the default login, which has no folder to report.
+export function expectedIdentity(
+  state: AppState,
+  space: Space,
+  configDir: string | null
+): string[] {
   const { githubAccountId, commitName, commitEmail } = space.identity
   const github = state.githubAccounts.find(({ id }) => id === githubAccountId)
   return [
@@ -474,47 +540,56 @@ export function expectedIdentity(state: AppState, space: Space, configDir: strin
 
 const identityEnv: SelfCheck = {
   id: 'identity-env',
+  agent: 'claude',
   run: (ctx) =>
     withCli('claude', ctx, async (open) => {
       const state = ctx.state()
-      const spaces = state.spaces.flatMap((space) => {
-        const accountId = pickAccountId(space.identity, 'claude')
+      const { targets, logins } = spaceTargets({ ...ctx, state }, state.spaces, 'claude')
+      const spaces = targets.flatMap(({ space, accountIds: [accountId] }) => {
         const account = state.aiAccounts.find(({ id }) => id === accountId)
-        return account ? [{ space, account }] : []
+        const expected = expectedIdentity(state, space, account?.configDir ?? null)
+        return expected.length ? [{ space, accountId, expected }] : []
       })
       const checked = spaces.length
-      if (checked === 0) return { ok: true, detail: t('selfcheck.identityNoAccount') }
+      if (checked === 0) {
+        const nothingToCompare = t('selfcheck.identityNoAccount')
+        const detail = targets.length
+          ? nothingToCompare
+          : noLoginReason('claude', logins, nothingToCompare)
+        return { state: 'skipped', detail }
+      }
       const misses = (
         await Promise.all(
-          spaces.map(async ({ space, account }) => {
+          spaces.map(async ({ space, accountId, expected }) => {
             const session = await open(
               'claude',
               'identity',
-              spaceSetup(state, space, 'claude', account.id)
+              spaceSetup(state, space, 'claude', accountId)
             )
             await session.acp.prompt(IDENTITY_PROMPT)
             const output = JSON.stringify(session.updates)
-            return expectedIdentity(state, space, account.configDir)
+            return expected
               .filter((value) => !output.includes(value))
               .map((value) => t('selfcheck.identityMissing', { space: space.name, value }))
           })
         )
       ).flat()
       return misses.length === 0
-        ? { ok: true, detail: t('selfcheck.identityMatched', { count: checked }) }
-        : { ok: false, detail: misses.join('; ') }
+        ? { state: 'passed', detail: t('selfcheck.identityMatched', { count: checked }) }
+        : { state: 'failed', detail: misses.join('; ') }
     })
 }
 
 const listAgentsDenied: SelfCheck = {
   id: 'list-agents-denied',
+  agent: 'claude',
   run: (ctx) =>
-    withCli('claude', ctx, async (open) => {
-      const control = await open('claude', 'control')
+    withOutsideLogin('claude', ctx, async ({ open }) => {
+      const control = await open('control')
       await control.acp.prompt(LIST_AGENTS_PROMPT)
       if (!toolStatuses(control.updates, 'ListAgents').includes('completed'))
-        return { ok: false, detail: t('selfcheck.listAgentsControlFailed') }
-      const moly = await open('claude', 'moly', withMeta(molyMeta({ enabled: [], disabled: [] })))
+        return { state: 'failed', detail: t('selfcheck.listAgentsControlFailed') }
+      const moly = await open('moly', molyMeta({ enabled: [], disabled: [] }))
       await moly.acp.prompt(LIST_AGENTS_PROMPT)
       return listAgentsVerdict(moly.updates)
     })
@@ -525,39 +600,29 @@ const REQUIRED_OPTIONS = [
   { category: 'thought_level', name: 'effort' }
 ] as const
 
-const configOptionsPresent: SelfCheck = {
-  id: 'config-options',
-  async run(ctx) {
-    const outcomes: CheckOutcome[] = []
-    for (const kind of ['claude', 'codex'] as const) {
-      outcomes.push(
-        await withCli(kind, ctx, async (open) => {
-          const { configOptions } = await open(
-            kind,
-            'options',
-            kind === 'claude' ? withMeta(molyMeta({ enabled: [], disabled: [] })) : undefined
-          )
-          const bin = agentName(kind)
-          const missing = REQUIRED_OPTIONS.filter(
-            ({ category }) => !selectByCategory(configOptions, category)
-          )
-          return missing.length === 0
-            ? { ok: true, detail: t('selfcheck.optionsPresent', { bin }) }
-            : {
-                ok: false,
-                detail: missing
-                  .map(({ name }) => t('selfcheck.optionsMissing', { bin, option: name }))
-                  .join('; ')
-              }
-        })
+const configOptionsPresent = (kind: 'claude' | 'codex'): SelfCheck => ({
+  id: `config-options-${kind}`,
+  agent: kind,
+  run: (ctx) =>
+    withOutsideLogin(kind, ctx, async ({ open }) => {
+      const { configOptions } = await open(
+        'options',
+        kind === 'claude' ? molyMeta({ enabled: [], disabled: [] }) : undefined
       )
-    }
-    return {
-      ok: outcomes.every(({ ok }) => ok),
-      detail: outcomes.map(({ detail }) => detail).join('; ')
-    }
-  }
-}
+      const bin = agentName(kind)
+      const missing = REQUIRED_OPTIONS.filter(
+        ({ category }) => !selectByCategory(configOptions, category)
+      )
+      return missing.length === 0
+        ? { state: 'passed', detail: t('selfcheck.optionsPresent', { bin }) }
+        : {
+            state: 'failed',
+            detail: missing
+              .map(({ name }) => t('selfcheck.optionsMissing', { bin, option: name }))
+              .join('; ')
+          }
+    })
+})
 
 const readableLimit = (update: SessionUpdate): boolean => {
   const event = parseClaudeRateLimit(update._meta)
@@ -585,19 +650,21 @@ async function waitForLimitEvent(
 
 const limitEvent: SelfCheck = {
   id: 'limit-event',
+  agent: 'claude',
   run: (ctx) =>
     withCli('claude', ctx, async (open) => {
       const state = ctx.state()
-      const targets = new Map<string | null, Space>()
-      let skippedDefault = false
-      for (const space of state.spaces) {
-        const ids = space.identity.claudeAccountIds
-        if (ids.length) {
-          for (const id of ids) targets.set(id, space)
-        } else if (isIsolatedSpace(space)) skippedDefault = true
-        else targets.set(null, space)
-      }
-      for (const [accountId, space] of targets) {
+      const facts = { ...ctx, state }
+      const { targets, logins } = spaceTargets(facts, state.spaces, 'claude')
+      const spaceOfLogin = new Map(
+        targets.flatMap(({ space, accountIds }) => accountIds.map((id) => [id, space] as const))
+      )
+      const skippedDefault =
+        workingAccountIds(loginsOutsideSpaces(facts, 'claude')).includes(null) &&
+        state.spaces.some(
+          (space) => isIsolatedSpace(space) && !space.identity.claudeAccountIds.length
+        )
+      for (const [accountId, space] of spaceOfLogin) {
         const session = await open(
           'claude',
           'limit-event',
@@ -613,129 +680,143 @@ const limitEvent: SelfCheck = {
           ctx.signal
         )
       }
-      const details = targets.size
-        ? [t('selfcheck.limitEventPresent', { count: targets.size })]
+      const details = spaceOfLogin.size
+        ? [t('selfcheck.limitEventPresent', { count: spaceOfLogin.size })]
         : []
-      if (skippedDefault && !targets.has(null))
+      if (skippedDefault && !spaceOfLogin.has(null))
         details.push(t('selfcheck.limitEventDefaultNotChecked'))
-      return { ok: true, detail: details.join('; ') }
+      if (!details.length)
+        details.push(noLoginReason('claude', logins, t('selfcheck.limitEventDefaultNotChecked')))
+      return { state: spaceOfLogin.size ? 'passed' : 'skipped', detail: details.join('; ') }
     })
 }
 
-const signInPrompt: SelfCheck = {
-  id: 'sign-in-prompt',
+// Codex has no such check: its sign-in opens the browser itself.
+const signInPrompt = (kind: 'github' | 'claude'): SelfCheck => ({
+  id: `sign-in-prompt-${kind}`,
+  agent: kind,
   async run(ctx) {
-    for (const kind of ['github', 'claude'] as const) {
-      ctx.signal?.throwIfAborted()
-      const bin = cliName(kind)
-      const cli = await findCliOnPath(bin, ctx.pathValue)
-      const baseEnv = {
-        ...(await resolveShellEnv()),
-        PATH: ctx.pathValue,
-        ...(kind === 'claude'
-          ? { BROWSER: platform === 'windows' ? paths.noBrowser() : '/usr/bin/true' }
-          : {})
-      }
-      ctx.signal?.throwIfAborted()
-      if (!cli) return { ok: false, detail: t('errors.notFoundOnPath', { bin }) }
-      const dir = await mkdtemp(join(ctx.tmpRoot, `sign-in-${bin}-`))
-      let run: ReturnType<typeof startSignIn> | undefined
-      try {
-        ctx.signal?.throwIfAborted()
-        run = startSignIn(kind, cli, dir, baseEnv)
-        const page = await withDeadline(
-          run.page,
-          30_000,
-          t('errors.signInUnreadable', { bin }),
-          ctx.signal
-        )
-        ctx.signal?.throwIfAborted()
-        if (!page) throw new Error(t('errors.signInUnreadable', { bin }))
-      } catch (error) {
-        ctx.signal?.throwIfAborted()
-        return {
-          ok: false,
-          detail: t('selfcheck.signInPromptUnreadable', { bin, message: messageOf(error) })
-        }
-      } finally {
-        if (run) {
-          await run.stop()
-          await run.exit
-        }
-        await rm(dir, { recursive: true, force: true })
-      }
+    ctx.signal?.throwIfAborted()
+    const bin = cliName(kind)
+    const cli = await findCliOnPath(bin, ctx.pathValue)
+    if (!cli) return { state: 'skipped', detail: t('selfcheck.notInstalled', { bin }) }
+    const baseEnv = {
+      ...(await resolveShellEnv()),
+      PATH: ctx.pathValue,
+      ...(kind === 'claude'
+        ? { BROWSER: platform === 'windows' ? paths.noBrowser() : '/usr/bin/true' }
+        : {})
     }
-    return { ok: true, detail: t('selfcheck.signInPromptRead') }
+    const dir = await mkdtemp(join(ctx.tmpRoot, `sign-in-${bin}-`))
+    let run: ReturnType<typeof startSignIn> | undefined
+    try {
+      ctx.signal?.throwIfAborted()
+      run = startSignIn(kind, cli, dir, baseEnv)
+      const page = await withDeadline(
+        run.page,
+        30_000,
+        t('errors.signInUnreadable', { bin }),
+        ctx.signal
+      )
+      ctx.signal?.throwIfAborted()
+      if (!page) throw new Error(t('errors.signInUnreadable', { bin }))
+      return { state: 'passed', detail: t('selfcheck.signInPromptRead', { bin }) }
+    } catch (error) {
+      ctx.signal?.throwIfAborted()
+      return {
+        state: 'failed',
+        detail: t('selfcheck.signInPromptUnreadable', { bin, message: messageOf(error) })
+      }
+    } finally {
+      if (run) {
+        await run.stop()
+        await run.exit
+      }
+      await rm(dir, { recursive: true, force: true })
+    }
   }
+})
+
+// left: what still names the session after its removal, in the words of a failure.
+export function removalVerdict(
+  kind: 'claude' | 'codex',
+  { found, left }: { found: boolean; left: string | null }
+): CheckOutcome {
+  const agent = agentName(kind)
+  if (!found) return { state: 'failed', detail: t('selfcheck.removalNoLog', { agent }) }
+  if (left !== null) return { state: 'failed', detail: left }
+  return { state: 'passed', detail: t('selfcheck.removalPassed', { agent }) }
 }
 
-export function removalVerdict(o: {
-  claudeBefore: string[]
-  claudeAfter: string[]
-  codexBefore: boolean
-  codexAfter: boolean
-}): CheckOutcome {
-  if (!o.claudeBefore.length)
-    return { ok: false, detail: t('selfcheck.removalNoLog', { agent: agentName('claude') }) }
-  if (!o.codexBefore)
-    return { ok: false, detail: t('selfcheck.removalNoLog', { agent: agentName('codex') }) }
-  if (o.claudeAfter.length)
-    return { ok: false, detail: t('selfcheck.removalLeft', { path: o.claudeAfter[0] }) }
-  if (o.codexAfter) return { ok: false, detail: t('selfcheck.removalThread') }
-  return { ok: true, detail: t('selfcheck.removalPassed') }
-}
-
-const sessionRemoval: SelfCheck = {
-  id: 'sessionRemoval',
+const claudeRemoval: SelfCheck = {
+  id: 'session-removal-claude',
+  agent: 'claude',
   run: (ctx) =>
-    withCli('claude', ctx, (open, outerSignal) =>
-      withCli('codex', { ...ctx, signal: outerSignal }, async (_open, signal) => {
-        const claude = await open('claude', 'removal-claude')
-        const codex = await open('codex', 'removal-codex')
-        await claude.acp.prompt(WARM_UP_PROMPT)
-        await codex.acp.prompt(WARM_UP_PROMPT)
-        await claude.acp.dispose()
-        await codex.acp.dispose()
+    withOutsideLogin('claude', ctx, async ({ open, configDir, signal }) => {
+      const { acp, sessionId } = await open('removal-claude')
+      await acp.prompt(WARM_UP_PROMPT)
+      await acp.dispose()
+      signal.throwIfAborted()
+      const home = await claudeHomeAt(configDir)
+      const before = await claudeLogPaths([home], sessionId)
+      signal.throwIfAborted()
+      await removeProbeLog(home, sessionId)
+      signal.throwIfAborted()
+      const [path] = await claudeLogPaths([home], sessionId)
+      return removalVerdict('claude', {
+        found: before.some((file) => file.endsWith(`/${sessionId}.jsonl`)),
+        left: path === undefined ? null : t('selfcheck.removalLeft', { path })
+      })
+    })
+}
+
+const codexRemoval: SelfCheck = {
+  id: 'session-removal-codex',
+  agent: 'codex',
+  async run(ctx) {
+    let cleanUp: (signal?: AbortSignal) => Promise<void> = async () => {}
+    try {
+      return await withOutsideLogin('codex', ctx, async ({ open, configDir, signal }) => {
+        const codex = await findCliOnPath('codex', ctx.pathValue)
+        if (!codex) throw new Error(t('errors.remove.codex.missing'))
+        const { acp, sessionId, cwd } = await open('removal-codex')
+        const codexHome = configDir ?? paths.codexBase()
+        const app = { codex, codexHome, pathValue: ctx.pathValue, cwd, appVersion: 'selfcheck' }
+        const remove = (signal?: AbortSignal): Promise<void> =>
+          deleteCodexThread({ agent: 'codex', id: sessionId, codexHome }, { ...app, signal })
+        cleanUp = remove
+        await acp.prompt(WARM_UP_PROMPT)
+        await acp.dispose()
         signal.throwIfAborted()
-        const homes = [{ dir: paths.claudeBase(), historyBase: paths.claudeBase(), account: false }]
-        const found = await claudeLogPaths(homes, claude.sessionId)
-        const claudeBefore = found.filter((path) => path.endsWith(`/${claude.sessionId}.jsonl`))
-        const codexCli = await findCliOnPath('codex', ctx.pathValue)
-        if (!codexCli) throw new Error(t('errors.remove.codex.missing'))
-        const app = {
-          codex: codexCli,
-          codexHome: paths.codexBase(),
-          pathValue: ctx.pathValue,
-          cwd: codex.cwd,
-          appVersion: 'selfcheck',
-          signal
-        }
         const readable = async (): Promise<boolean> => {
-          signal.throwIfAborted()
-          const rpc = await openCodexAppServer(app)
+          const rpc = await openCodexAppServer({ ...app, signal })
           try {
-            return (await readThread(rpc, codex.sessionId)) !== null
+            return (await readThread(rpc, sessionId)) !== null
           } finally {
             await rpc.close()
           }
         }
-        const codexBefore = await readable()
-        signal.throwIfAborted()
-        await removeProbeLog(homes, claude.sessionId)
-        signal.throwIfAborted()
-        await deleteCodexThread(
-          { agent: 'codex', id: codex.sessionId, codexHome: app.codexHome },
-          app
-        )
-        signal.throwIfAborted()
-        return removalVerdict({
-          claudeBefore,
-          claudeAfter: await claudeLogPaths(homes, claude.sessionId),
-          codexBefore,
-          codexAfter: await readable()
-        })
+        const found = await readable()
+        await remove(signal)
+        cleanUp = async () => {}
+        const left = (await readable()) ? t('selfcheck.removalThread') : null
+        return removalVerdict('codex', { found, left })
       })
-    )
+    } catch (error) {
+      // An adapter that would not stop still writes its thread.
+      if (error instanceof ProcessGroupTerminationError) throw error
+      try {
+        // The ended check's own signal would stop this too. Quitting waits only briefly for it.
+        await cleanUp(ctx.signal?.aborted ? AbortSignal.timeout(QUIT_CLEAN_UP_MS) : undefined)
+      } catch (left) {
+        if (left instanceof ProcessGroupTerminationError) throw left
+        // The removal under check may be what failed, and then it fails the same way again.
+        const messages = new Set([messageOf(error), messageOf(left)])
+        throw new Error([...messages].join('; '), { cause: left })
+      }
+      throw error
+    }
+  }
 }
 
 // Only Moly's answer carries the space's id, and only a shell call's output counts: the probe also
@@ -752,34 +833,29 @@ export function molyVerdict(updates: SessionUpdate[], space: Space, kind: AgentK
   const output = JSON.stringify(calls.filter(({ toolCallId }) => shell.has(toolCallId)))
   const vars = { bin: agentName(kind), space: space.name }
   return output.includes(space.id)
-    ? { ok: true, detail: t('selfcheck.molyAnswered', vars) }
-    : { ok: false, detail: t('selfcheck.molyNoSpace', vars) }
-}
-
-// A space this agent can run in: its own account, else the default login where one is allowed.
-function probeTarget(
-  state: AppState,
-  kind: AgentKind
-): { space: Space; accountId: string | null } | null {
-  for (const space of state.spaces) {
-    const accountId = pickAccountId(space.identity, kind)
-    if (accountId !== null) return { space, accountId }
-    if (HAS_DEFAULT_LOGIN[kind] && !isIsolatedSpace(space)) return { space, accountId: null }
-  }
-  return null
+    ? { state: 'passed', detail: t('selfcheck.molyAnswered', vars) }
+    : { state: 'failed', detail: t('selfcheck.molyNoSpace', vars) }
 }
 
 const molyAnswers = (kind: AgentKind): SelfCheck => ({
   id: `moly-answers-${kind}`,
+  agent: kind,
   run: (ctx) =>
     withCli(kind, ctx, async (open, signal) => {
       const bin = agentName(kind)
       const { molylabMcp } = ctx
-      if (!molylabMcp) return { ok: false, detail: t('selfcheck.molyNoServer', { bin }) }
+      if (!molylabMcp) return { state: 'failed', detail: t('selfcheck.molyNoServer', { bin }) }
       const state = ctx.state()
-      const target = probeTarget(state, kind)
-      if (!target) return { ok: true, detail: t('selfcheck.molyNoAccount', { bin }) }
-      const { space, accountId } = target
+      const { targets, logins } = spaceTargets({ ...ctx, state }, state.spaces, kind)
+      const [target] = targets
+      if (!target) {
+        const detail = noLoginReason(kind, logins, t('selfcheck.molyNoAccount', { bin }))
+        return { state: 'skipped', detail }
+      }
+      const {
+        space,
+        accountIds: [accountId]
+      } = target
       const issued: string[] = []
       const revokeAll = (): void => {
         for (const sessionId of issued.splice(0)) molylabMcp.revoke(sessionId)
@@ -809,13 +885,16 @@ const molyAnswers = (kind: AgentKind): SelfCheck => ({
 })
 
 export const SELF_CHECKS: SelfCheck[] = [
-  sessionRemoval,
+  claudeRemoval,
+  codexRemoval,
   peerRefused,
   listAgentsDenied,
-  configOptionsPresent,
+  configOptionsPresent('claude'),
+  configOptionsPresent('codex'),
   identityEnv,
   limitEvent,
-  signInPrompt,
+  signInPrompt('github'),
+  signInPrompt('claude'),
   molyAnswers('claude'),
   molyAnswers('grok'),
   molyAnswers('codex')

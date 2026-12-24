@@ -201,7 +201,7 @@ export async function moveSessions(sessions: Session[], account: AiAccount): Pro
 
 export type NewTaskRequest = { projectId: string | null; from?: 'ticket'; spaceId?: string }
 
-export type SettingsFocus = 'identity' | { accountId: string } | null
+export type SettingsFocus = 'identity' | 'self-check' | { accountId: string } | null
 
 interface SettingsLocation {
   settingsView: SettingsView | null

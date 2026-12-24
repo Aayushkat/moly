@@ -90,11 +90,11 @@ export function cliName(kind: AccountKind): 'gh' | Vendor {
   return kind === 'github' ? 'gh' : kind
 }
 
-const HOSTS = {
-  github: 'github.com',
-  claude: 'claude.com',
-  codex: 'auth.openai.com',
-  grok: 'auth.x.ai'
+const HOSTS: Record<AccountKind, readonly string[]> = {
+  github: ['github.com'],
+  claude: ['claude.com', 'claude.ai'],
+  codex: ['auth.openai.com'],
+  grok: ['auth.x.ai']
 }
 
 export function readSignInPage(kind: AccountKind, output: string): SignInPage | null {
@@ -102,7 +102,7 @@ export function readSignInPage(kind: AccountKind, output: string): SignInPage | 
   const lines = clean.slice(0, clean.lastIndexOf('\n') + 1)
   const pattern = {
     github: /Open this URL to continue in your web browser: (\S+)/,
-    claude: /If the browser didn't open, visit: (\S+)/,
+    claude: /If the browser didn't open, visit:\s+(\S+)/,
     codex: /navigate to this URL to authenticate:\s+(\S+)/,
     grok: /(https?:\/\/\S+\/oauth2\/authorize\S*)/
   }[kind]
@@ -114,7 +114,7 @@ export function readSignInPage(kind: AccountKind, output: string): SignInPage | 
   if (
     !url ||
     url.protocol !== 'https:' ||
-    url.host !== HOSTS[kind] ||
+    !HOSTS[kind].includes(url.host) ||
     url.username ||
     url.password
   ) {

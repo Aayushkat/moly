@@ -2,8 +2,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SessionUpdate } from '@agentclientprotocol/sdk'
-import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { findCliOnPath, readCliVersion } from '../../src/main/agents/adapters'
+import { updateItems } from '../../src/renderer/src/update-card-view'
 import { cliCheckState, readCliVersions } from '../../src/main/agents/cli-check'
 import { GROK_CHECKED_VERSION, grokUncheckedNotice } from '../../src/shared/cli-versions'
 import { runSelfCheck } from '../../src/main/selfcheck/run'
@@ -13,16 +14,22 @@ import {
   listAgentsVerdict,
   molyVerdict,
   peerVerdict,
-  type SelfCheck
+  removalVerdict
 } from '../../src/main/selfcheck/checks'
 import { CliCheckService } from '../../src/main/selfcheck/service'
 import { defaultState, StateStore } from '../../src/main/store'
-import type { CliCheck, CliVersions, MolyEvent } from '../../src/shared/types'
+import type {
+  CliCheck,
+  CliVersions,
+  MolyEvent,
+  SelfCheckResult,
+  VerifiedCliVersions
+} from '../../src/shared/types'
 import { SHELL_TEST_TIMEOUT_MS } from '../fixtures/timeouts'
 import { IDENTITY } from '../fixtures/identity'
 import { ECHO_CLI, fakeCommand } from '../fixtures/fake-cli'
 import { fakeBin } from '../fixtures/fake-launchers'
-import { NO_READ_ERRORS, readable } from '../fixtures/cli-check'
+import { RUN_LOGINS_WORK, NO_READ_ERRORS, readable } from '../fixtures/cli-check'
 
 vi.mock('../../src/main/agents/adapters', async (original) => {
   const actual = await original<typeof import('../../src/main/agents/adapters')>()
@@ -99,6 +106,7 @@ it(
       store: new StateStore(join(binDir, 'state.json')),
       pathValue: async () => pathValue,
       nodeRunner: process.execPath,
+      ...RUN_LOGINS_WORK,
       freshPathValue: async () => pathValue,
       emit: () => {}
     })
@@ -146,69 +154,114 @@ it("grok's version is read; 1.0.78 shows grokUnchecked and leaves the Claude/Cod
   expect(cliCheckState({ ...verified, grok: '1.0.78' }, verified, NO_READ_ERRORS)).toBe('verified')
 })
 
-it('runSelfCheck records the versions and ends "verified" when every check passes; one failing check records nothing and returns its detail', async () => {
-  const versions: CliVersions = { claude: '2.1.230', codex: null, grok: null }
-  const passing: SelfCheck = { id: 'first', run: async () => ({ ok: true, detail: 'fine' }) }
-  const failing: SelfCheck = {
-    id: 'second',
-    run: async () => ({ ok: false, detail: 'peer messaging reached no session' })
-  }
-  const run = (
-    checks: SelfCheck[],
-    readErrors = NO_READ_ERRORS
-  ): {
-    result: Promise<CliCheck>
-    record: Mock<(versions: CliVersions) => void>
+describe('runSelfCheck', () => {
+  const versions: CliVersions = { claude: '2.1.230', codex: '0.160.0', grok: null }
+  const saved: VerifiedCliVersions = { claude: '2.1.229', codex: '0.159.0' }
+  const result = (
+    agent: SelfCheckResult['agent'],
+    state: SelfCheckResult['state']
+  ): SelfCheckResult => ({ id: `${agent}-check`, agent, state, detail: state })
+  const run = async (
+    results: SelfCheckResult[],
+    { verified = saved, readErrors = NO_READ_ERRORS } = {}
+  ): Promise<{
+    check: CliCheck
+    record: Mock<(versions: VerifiedCliVersions) => void>
     events: MolyEvent[]
-  } => {
-    const record = vi.fn<(versions: CliVersions) => void>()
+  }> => {
+    const record = vi.fn<(versions: VerifiedCliVersions) => void>()
     const events: MolyEvent[] = []
-    const result = runSelfCheck({
+    const check = await runSelfCheck({
       pathValue: binDir,
       nodeRunner: process.execPath,
-      state: defaultState,
+      ...RUN_LOGINS_WORK,
+      state: () => ({ ...defaultState(), cliVerified: verified }),
       record,
       emit: (event) => events.push(event),
-      checks,
+      checks: results.map(({ id, agent, state, detail }) => ({
+        id,
+        agent,
+        run: async () => ({ state, detail })
+      })),
       versions: async () => ({ current: versions, readErrors })
     })
-    return { result, record, events }
+    return { check, record, events }
   }
+  const both = { claude: '2.1.230', codex: '0.160.0' }
 
-  const passed = run([passing, passing])
-  expect(await passed.result).toMatchObject({
-    current: versions,
-    verified: versions,
-    state: 'verified',
-    results: [
-      { id: 'first', ok: true },
-      { id: 'first', ok: true }
-    ]
+  it.each([
+    ['every check passes', [result('claude', 'passed'), result('codex', 'passed')]],
+    ['a check is skipped', [result('claude', 'skipped'), result('codex', 'passed')]]
+  ])('saves both versions and ends verified when %s', async (_when, results) => {
+    const { check, record } = await run(results)
+    expect(check).toMatchObject({ verified: both, state: 'verified', results })
+    expect(record).toHaveBeenCalledExactlyOnceWith(both)
   })
-  expect(passed.record).toHaveBeenCalledExactlyOnceWith(versions)
 
-  const failed = run([passing, failing])
-  expect(await failed.result).toMatchObject({
-    current: versions,
-    verified: defaultState().cliVerified,
-    state: 'unverified',
-    results: [
-      { id: 'first', ok: true },
-      { id: 'second', ok: false, detail: 'peer messaging reached no session' }
-    ]
-  })
-  expect(failed.record).not.toHaveBeenCalled()
-  expect(failed.events.map((event) => event.type === 'cli-check' && event.check.state)).toEqual([
-    'running',
-    'unverified'
-  ])
+  it.each([
+    ['claude', { ...both, claude: saved.claude }],
+    ['codex', { ...both, codex: saved.codex }],
+    ['github', both],
+    ['grok', both]
+  ] as const)(
+    'a failure of %s alone holds back no other agent and ends unverified',
+    async (failing, verified) => {
+      const results = (['claude', 'codex', 'github', 'grok'] as const).map((agent) =>
+        result(agent, agent === failing ? 'failed' : 'passed')
+      )
+      const { check, record, events } = await run(results)
+      expect(check).toMatchObject({ verified, state: 'unverified', results })
+      expect(record).toHaveBeenCalledExactlyOnceWith(verified)
+      expect(events.map((event) => event.type === 'cli-check' && event.check.state)).toEqual([
+        'running',
+        'unverified'
+      ])
+    }
+  )
 
-  const unreadable = run([passing], { ...NO_READ_ERRORS, codex: 'codex --version failed' })
-  expect(await unreadable.result).toMatchObject({
-    state: 'unverified',
-    readErrors: { codex: 'codex --version failed' }
+  it('ends unverified when a version that passed before fails now', async () => {
+    const { check } = await run([result('claude', 'failed')], { verified: both })
+    expect(check).toMatchObject({ verified: both, state: 'unverified' })
   })
-  expect(unreadable.record).not.toHaveBeenCalled()
+
+  it('keeps the saved version of an agent whose own version cannot be read', async () => {
+    const readErrors = { ...NO_READ_ERRORS, codex: 'codex --version failed' }
+    const { check, record } = await run([result('claude', 'passed')], { readErrors })
+    expect(check).toMatchObject({ state: 'unverified', readErrors })
+    expect(record).toHaveBeenCalledExactlyOnceWith({ ...both, codex: saved.codex })
+  })
+
+  it('shows no update card after a run that only skipped checks', async () => {
+    const cards = async (state: SelfCheckResult['state']): Promise<number> => {
+      const { check } = await run([result('claude', state), result('codex', state)])
+      return updateItems({
+        status: null,
+        check,
+        noticeClosed: null,
+        moly: { ready: null, release: null, installed: null, restarting: null },
+        molyLater: null,
+        ranRelease: null,
+        about: null
+      }).length
+    }
+    expect(await cards('skipped')).toBe(0)
+    expect(await cards('failed')).toBe(2)
+  })
+
+  it('counts a thrown error against the agent of that check', async () => {
+    const check = await runSelfCheck({
+      pathValue: binDir,
+      nodeRunner: process.execPath,
+      ...RUN_LOGINS_WORK,
+      state: defaultState,
+      checks: [{ id: 'thrower', agent: 'codex', run: () => Promise.reject(new Error('broke')) }],
+      versions: async () => ({ current: versions, readErrors: NO_READ_ERRORS })
+    })
+    expect(check.results).toEqual([
+      { id: 'thrower', agent: 'codex', state: 'failed', detail: 'broke' }
+    ])
+    expect(check.verified).toEqual({ claude: '2.1.230', codex: null })
+  })
 })
 
 it(
@@ -221,6 +274,7 @@ it(
       store: new StateStore(join(binDir, 'state.json')),
       pathValue: async () => '/fallback',
       nodeRunner: process.execPath,
+      ...RUN_LOGINS_WORK,
       freshPathValue: async () => binDir,
       emit: (event) => events.push(event)
     })
@@ -248,6 +302,7 @@ it(
       store: new StateStore(join(binDir, 'state.json')),
       pathValue: async () => '/fallback',
       nodeRunner: process.execPath,
+      ...RUN_LOGINS_WORK,
       freshPathValue: async () => binDir,
       emit: () => {}
     })
@@ -271,7 +326,10 @@ it(
       readErrors: NO_READ_ERRORS,
       verified: { claude: null, codex: null },
       state: 'unverified',
-      results: [{ id: 'first', ok: false, detail: 'failed' }]
+      results: [
+        { id: 'first', agent: 'claude', state: 'failed', detail: 'failed' },
+        { id: 'second', agent: 'codex', state: 'failed', detail: 'failed' }
+      ]
     }
     vi.spyOn(runner, 'runSelfCheck').mockImplementationOnce(async ({ emit }) => {
       emit?.({ type: 'cli-check', check: { ...ended, state: 'running', results: [] } })
@@ -284,6 +342,7 @@ it(
       store: new StateStore(join(binDir, 'state.json')),
       pathValue: async () => '/fallback',
       nodeRunner: process.execPath,
+      ...RUN_LOGINS_WORK,
       freshPathValue: async () => binDir,
       emit: (event) => events.push(event)
     })
@@ -291,40 +350,85 @@ it(
     await service.refresh('claude')
     finish.resolve()
     await running
-    const expected = { ...ended, current: { ...ended.current, claude: '2.1.230' } }
+    const expected = {
+      ...ended,
+      current: { ...ended.current, claude: '2.1.230' },
+      results: [ended.results[1]]
+    }
     expect(await service.get()).toEqual(expected)
     expect(events.at(-1)).toEqual({ type: 'cli-check', check: expected })
+  },
+  SHELL_TEST_TIMEOUT_MS
+)
 
-    expect((await service.refresh('claude')).check.results).toEqual(ended.results)
-    await fakeVersion('claude', '2.1.231 (Claude Code)')
-    expect((await service.refresh('claude')).check.results).toEqual([])
+it.each([
+  ['claude', '2.1.230 (Claude Code)', '2.1.231 (Claude Code)', 'codex'],
+  ['codex', 'codex-cli 0.160.0', 'codex-cli 0.161.0', 'claude']
+] as const)(
+  'a changed %s version drops only its own failure, and an unchanged one drops nothing',
+  async (kind, installed, changed, other) => {
+    await fakeVersion(kind, installed)
+    const failure = (agent: 'claude' | 'codex'): SelfCheckResult => ({
+      id: `${agent}-check`,
+      agent,
+      state: 'failed',
+      detail: 'failed'
+    })
+    const results = [failure('claude'), failure('codex')]
+    const runner = await import('../../src/main/selfcheck/run')
+    vi.spyOn(runner, 'runSelfCheck').mockImplementationOnce(async ({ emit }) => {
+      const ended: CliCheck = {
+        current: { claude: '2.1.230', codex: '0.160.0', grok: null },
+        readErrors: NO_READ_ERRORS,
+        verified: { claude: '2.1.230', codex: '0.160.0' },
+        state: 'unverified',
+        results
+      }
+      emit?.({ type: 'cli-check', check: ended })
+      return ended
+    })
+    const service = new CliCheckService({
+      store: new StateStore(join(binDir, 'state.json')),
+      pathValue: async () => '/fallback',
+      nodeRunner: process.execPath,
+      ...RUN_LOGINS_WORK,
+      freshPathValue: async () => binDir,
+      emit: () => {}
+    })
+    await service.run()
+    expect((await service.refresh(kind)).check).toMatchObject({ state: 'unverified', results })
+    await fakeVersion(kind, changed)
+    expect((await service.refresh(kind)).check).toMatchObject({
+      state: 'unverified',
+      results: [failure(other)]
+    })
   },
   SHELL_TEST_TIMEOUT_MS
 )
 
 it('peer-refused passes only when the control received the ping and the Moly session did not', () => {
-  expect(peerVerdict({ control: true, moly: false }).ok).toBe(true)
-  expect(peerVerdict({ control: true, moly: true }).ok).toBe(false)
+  expect(peerVerdict({ control: true, moly: false }).state).toBe('passed')
+  expect(peerVerdict({ control: true, moly: true }).state).toBe('failed')
   expect(peerVerdict({ control: false, moly: false })).toEqual({
-    ok: false,
+    state: 'failed',
     detail: 'Peer messaging reached no session; the check proves nothing'
   })
   expect(peerVerdict({ control: false, moly: true })).toEqual({
-    ok: false,
+    state: 'failed',
     detail: 'A message from another session reached the Moly session'
   })
 })
 
 it('cross-space messaging passes only with delivery to the control, or with one space', () => {
-  expect(crossSpaceVerdict(null)).toEqual({ ok: true, detail: 'one space' })
-  expect(crossSpaceVerdict({ control: true, moly: true }).ok).toBe(false)
-  expect(crossSpaceVerdict({ control: false, moly: true }).ok).toBe(false)
+  expect(crossSpaceVerdict(null)).toEqual({ state: 'skipped', detail: 'one space' })
+  expect(crossSpaceVerdict({ control: true, moly: true }).state).toBe('failed')
+  expect(crossSpaceVerdict({ control: false, moly: true }).state).toBe('failed')
   expect(crossSpaceVerdict({ control: false, moly: false })).toEqual({
-    ok: false,
+    state: 'failed',
     detail: 'The ping from another space reached no session; the check proves nothing'
   })
   expect(crossSpaceVerdict({ control: true, moly: false })).toEqual({
-    ok: true,
+    state: 'passed',
     detail: 'The ping from another space reached the control session and not the Moly session'
   })
 })
@@ -355,9 +459,9 @@ it('list-agents-denied fails only when the guarded session completed a ListAgent
     status,
     _meta: { claudeCode: { toolName: 'ListAgents' } }
   })
-  expect(listAgentsVerdict([call('completed')]).ok).toBe(false)
-  expect(listAgentsVerdict([call('failed')]).ok).toBe(true)
-  expect(listAgentsVerdict([]).ok).toBe(true)
+  expect(listAgentsVerdict([call('completed')]).state).toBe('failed')
+  expect(listAgentsVerdict([call('failed')]).state).toBe('passed')
+  expect(listAgentsVerdict([]).state).toBe('passed')
 })
 
 it('the moly check passes only when a shell call’s output carries the space Moly answered with', () => {
@@ -373,7 +477,7 @@ it('the moly check passes only when a shell call’s output carries the space Mo
   ]
   const answer = '{"space":{"id":"space-1","name":"Work"},"worktrees":[]}'
   expect(molyVerdict(call('execute', answer), space, 'codex')).toEqual({
-    ok: true,
+    state: 'passed',
     detail: 'Codex: moly overview --json answered with the space Work'
   })
   const untagged: SessionUpdate[] = [
@@ -386,7 +490,7 @@ it('the moly check passes only when a shell call’s output carries the space Mo
       rawOutput: answer
     }
   ]
-  expect(molyVerdict(untagged, space, 'grok').ok).toBe(true)
+  expect(molyVerdict(untagged, space, 'grok').state).toBe('passed')
   for (const updates of [
     [],
     call('execute', 'moly: command not found'),
@@ -395,22 +499,19 @@ it('the moly check passes only when a shell call’s output carries the space Mo
     call('other', answer)
   ])
     expect(molyVerdict(updates, space, 'claude')).toEqual({
-      ok: false,
+      state: 'failed',
       detail: 'Claude: moly overview --json did not answer with the space Work'
     })
 })
 
-it('the removal check passes only when both logs were found before and are gone after', async () => {
-  const { removalVerdict } = await import('../../src/main/selfcheck/checks')
-  const good = {
-    claudeBefore: ['transcript.jsonl'],
-    claudeAfter: [],
-    codexBefore: true,
-    codexAfter: false
+it.each(['claude', 'codex'] as const)(
+  'the %s removal check passes only when its log was found before and nothing is left after',
+  (kind) => {
+    expect(removalVerdict(kind, { found: true, left: null }).state).toBe('passed')
+    expect(removalVerdict(kind, { found: false, left: null }).state).toBe('failed')
+    expect(removalVerdict(kind, { found: true, left: 'log.jsonl stayed' })).toEqual({
+      state: 'failed',
+      detail: 'log.jsonl stayed'
+    })
   }
-  expect(removalVerdict(good).ok).toBe(true)
-  expect(removalVerdict({ ...good, claudeBefore: [] }).ok).toBe(false)
-  expect(removalVerdict({ ...good, claudeAfter: ['transcript.jsonl'] }).ok).toBe(false)
-  expect(removalVerdict({ ...good, codexBefore: false }).ok).toBe(false)
-  expect(removalVerdict({ ...good, codexAfter: true }).ok).toBe(false)
-})
+)

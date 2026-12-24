@@ -598,30 +598,46 @@
     box-shadow: var(--pop-shadow);
     animation: fadein 120ms var(--ease);
   }
+  .chat-pane {
+    anchor-name: --chat;
+  }
   .chat-foot {
     anchor-name: --chat-foot;
   }
   .pick-bar {
     anchor-name: --pick-bar;
   }
-  .preview-beside {
-    anchor-name: --preview-beside;
-  }
-  /* The cards in the corner stay above the composer and the board's reply bar, and left of the
-     preview, whose page is a native view drawn over everything here. */
+  /* The cards end --card-inset short of the chat's right edge, clear of its scrollbar and of a panel
+     beside it: the preview's page is a native view drawn over everything here. They stand in the
+     chat's bottom corner when the space beside the composer holds the card and its inset, and above
+     the composer or the board's reply bar when it does not. The difference times 999 is below zero
+     in the first case and past any foot in the second. */
   .update-card,
   .star-card {
-    --card-floor: max(anchor(--chat-foot top, 0px), anchor(--pick-bar top, 0px));
-    --card-side: anchor(--preview-beside left, 0px);
+    --card-foot: max(anchor(--chat-foot top, 0px), anchor(--pick-bar top, 0px));
+    --card-floor: min(
+      var(--card-foot),
+      max(
+        anchor(--chat bottom, 0px),
+        (
+            var(--card-width) + var(--card-inset) -
+              (anchor-size(--chat width, 0px) - anchor-size(--chat-foot width, 0px)) / 2
+          ) *
+          999
+      )
+    );
+    --card-side: anchor(--chat right, 0px);
+    --card-inset: 24px;
+    right: calc(var(--card-side) + var(--card-inset));
+    width: var(--card-width);
   }
   .update-card {
     anchor-name: --update-card;
     position: fixed;
     z-index: 30;
-    right: calc(var(--card-side) + 16px);
     bottom: calc(var(--card-floor) + 16px);
-    /* Narrower beside a preview, so it covers less of the sidebar. */
-    width: clamp(320px, anchor-size(--chat-foot width, 404px) - 32px, 372px);
+    /* Narrower in a narrow chat, so it covers less of the sidebar. */
+    --card-width: clamp(320px, anchor-size(--chat-foot width, 404px) - 32px, 372px);
     /* Rows that do not fit below the title bar scroll. */
     top: 60px;
     max-height: stretch;
@@ -746,7 +762,11 @@
   }
   /* The library's bar is sticky in a scrolling list, where anchor() reads its place before the scroll. */
   .window-frame:has(.skills-batch) :is(.update-card, .star-card) {
-    --card-floor: 84px;
+    --card-foot: 84px;
+  }
+  /* A question in the transcript scrolls, so anchor() cannot keep the cards off it. */
+  .window-frame:has(.request-card) :is(.update-card, .star-card) {
+    visibility: hidden;
   }
   .new-session-anchor {
     anchor-name: --new-session;

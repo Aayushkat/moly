@@ -51,7 +51,7 @@ export function SecretRequestCard({
     <form
       role="group"
       aria-label={title}
-      className="card grid gap-2.5 border-line-strong p-3.5 text-xs"
+      className="card request-card grid gap-2.5 border-line-strong p-3.5 text-xs"
       onSubmit={(event) => void save(event)}
     >
       <h4 className="flex items-center gap-1.5 text-[13px] font-semibold">

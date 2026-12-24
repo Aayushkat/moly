@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SELF_CHECKS, type CheckOutcome } from '../../src/main/selfcheck/checks'
 import { defaultState } from '../../src/main/store'
 import { FIXTURE_BIN } from '../fixtures/fake-cli'
+import { LOGINS_WORK } from '../fixtures/cli-check'
 import { pathOf } from '../fixtures/platform'
 
 vi.mock('../../src/main/agents/shell-path', async (original) => ({
@@ -42,32 +43,54 @@ afterEach(async () => {
   vi.unstubAllEnvs()
   await rm(root, { recursive: true, force: true })
 })
-function check(signal?: AbortSignal): Promise<CheckOutcome> {
-  const item = SELF_CHECKS.find((check) => check.id === 'sign-in-prompt')
-  if (!item) throw new Error('Missing sign-in-prompt check')
+function check(
+  kind: 'github' | 'claude',
+  signal?: AbortSignal,
+  pathValue = pathOf(FIXTURE_BIN, process.env.PATH ?? '')
+): Promise<CheckOutcome> {
+  const item = SELF_CHECKS.find((check) => check.id === `sign-in-prompt-${kind}`)
+  if (!item) throw new Error(`Missing sign-in-prompt-${kind} check`)
   return item.run({
     tmpRoot: root,
-    pathValue: pathOf(FIXTURE_BIN, process.env.PATH ?? ''),
+    pathValue,
     nodeRunner: process.execPath,
+    ...LOGINS_WORK,
     state: defaultState,
     signal
   })
 }
-it('reads gh and Claude prompts, skips Codex and removes scratch folders', async () => {
-  expect(await check()).toEqual({
-    ok: true,
-    detail:
-      'Sign-in prompts read for gh and claude; codex is not checked because it opens the browser itself'
+it.each([
+  ['next-line', '', 'https://claude.ai/oauth/authorize?state=fake'],
+  ['same-line', '1', 'https://claude.com/cai/oauth/authorize?state=fake']
+])('reads the %s Claude prompt and removes its scratch folder', async (_form, sameLine, url) => {
+  vi.stubEnv('STUB_LOGIN_SAME_LINE', sameLine)
+  expect(await check('claude')).toEqual({
+    state: 'passed',
+    detail: 'claude: the sign-in prompt was read'
   })
-  expect(started.runs).toHaveLength(2)
-  expect(started.runs.every(({ ended }) => ended)).toBe(true)
+  expect(started.runs).toHaveLength(1)
+  expect(await started.runs[0]?.run.page).toEqual({ code: null, url })
+  expect(started.runs[0]?.ended).toBe(true)
   expect(await readdir(root)).toEqual([])
+})
+it('reads the gh prompt', async () => {
+  expect(await check('github')).toEqual({
+    state: 'passed',
+    detail: 'gh: the sign-in prompt was read'
+  })
+})
+it('is skipped when the CLI is not installed', async () => {
+  expect(await check('claude', undefined, root)).toEqual({
+    state: 'skipped',
+    detail: 'claude not installed'
+  })
+  expect(started.runs).toEqual([])
 })
 it('fails naming gh when its output has no prompt and cleans up', async () => {
   vi.stubEnv('STUB_LOGIN_OUTPUT', 'unreadable')
   vi.stubEnv('STUB_LOGIN_EXIT', '1')
-  expect(await check()).toMatchObject({
-    ok: false,
+  expect(await check('github')).toMatchObject({
+    state: 'failed',
     detail: expect.stringContaining('gh: Moly could not read the sign-in from gh')
   })
   expect(await readdir(root)).toEqual([])
@@ -75,7 +98,7 @@ it('fails naming gh when its output has no prompt and cleans up', async () => {
 it('an already cancelled check starts nothing', async () => {
   const controller = new AbortController()
   controller.abort()
-  await expect(check(controller.signal)).rejects.toThrow()
+  await expect(check('github', controller.signal)).rejects.toThrow()
   expect(await readdir(root)).toEqual([])
 })
 
@@ -85,12 +108,12 @@ it.each(['timeout', 'cancel'] as const)(
     vi.stubEnv('STUB_LOGIN_OUTPUT', 'unreadable')
     vi.useFakeTimers({ fakeNodeBuiltins: true })
     const controller = new AbortController()
-    const result = check(controller.signal)
+    const result = check('github', controller.signal)
     const assertion =
       mode === 'cancel'
         ? expect(result).rejects.toThrow()
         : expect(result).resolves.toMatchObject({
-            ok: false,
+            state: 'failed',
             detail: expect.stringContaining('gh: Moly could not read')
           })
     await started.ready.promise

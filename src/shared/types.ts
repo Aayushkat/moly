@@ -1152,7 +1152,10 @@ export type CliReadErrors = Record<AgentKind, string | null>
 
 export interface SelfCheckResult {
   id: string
-  ok: boolean
+  // The one a failure counts against.
+  agent: AccountKind
+  // skipped: nothing could be checked here, which is not a failure.
+  state: 'passed' | 'failed' | 'skipped'
   detail: string
 }
 

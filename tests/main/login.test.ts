@@ -257,8 +257,22 @@ function start(
   runs.push(run)
   return run
 }
+const CLAUDE_FORMS = [
+  {
+    form: 'next-line',
+    env: {},
+    url: 'https://claude.ai/oauth/authorize?state=fake',
+    refused: "If the browser didn't open, visit:\nhttp://claude.ai/a\n"
+  },
+  {
+    form: 'same-line',
+    env: { STUB_LOGIN_SAME_LINE: '1' },
+    url: 'https://claude.com/cai/oauth/authorize?state=fake',
+    refused: "If the browser didn't open, visit: http://claude.com/a\n"
+  }
+]
 describe('startSignIn', () => {
-  it.each(['github', 'claude', 'codex'] as const)(
+  it.each(['github', 'codex'] as const)(
     'reads %s from its page stream, including split lines',
     async (kind) => {
       const run = start(kind, { STUB_LOGIN_INTERLEAVE: '1' })
@@ -268,6 +282,37 @@ describe('startSignIn', () => {
       })
     }
   )
+  describe.each(CLAUDE_FORMS)('with the $form Claude page', ({ env, url, refused }) => {
+    it('reads it from stdout, including split lines', async () => {
+      const run = start('claude', { ...env, STUB_LOGIN_INTERLEAVE: '1' })
+      expect(await run.page).toEqual({ code: null, url })
+    })
+    it('writes the pasted code to stdin and retains exit status and final output', async () => {
+      const run = start('claude', env)
+      await run.page
+      await run.writeLine('ok#state\n')
+      expect(await run.exit).toMatchObject({
+        code: 0,
+        signal: null,
+        tails: { stdout: expect.stringContaining('Login successful.') }
+      })
+      expect(await readFile(join(sandbox, '.stub-status.json'), 'utf8')).toContain(
+        '"loggedIn":true'
+      )
+    })
+    it('stops before the code is pasted', async () => {
+      const run = start('claude', env)
+      await run.page
+      await run.stop()
+      await run.exit
+      await expect(readFile(join(sandbox, '.stub-status.json'))).rejects.toThrow()
+    })
+    it('refuses an http address and stops itself', async () => {
+      const run = start('claude', { STUB_LOGIN_OUTPUT: refused })
+      await expect(run.page).rejects.toThrow('Unexpected sign-in address')
+      await run.exit
+    })
+  })
   it.each(['stdout', 'stderr'])('reads the Grok page from %s', async (stream) => {
     const run = start('grok', { STUB_LOGIN_STREAM: stream })
     expect(await run.page).toEqual({
@@ -299,17 +344,6 @@ describe('startSignIn', () => {
     expect(JSON.stringify(await calls())).not.toContain('fake')
     expect(await readFile(global, 'utf8')).toBe('untouched')
     await expect(readFile(join(sandbox, 'login.gitconfig'))).rejects.toThrow()
-  })
-  it('writes Claude fallback to stdin and retains exit status and final output', async () => {
-    const run = start('claude')
-    await run.page
-    await run.writeLine('ok#state\n')
-    expect(await run.exit).toMatchObject({
-      code: 0,
-      signal: null,
-      tails: { stdout: expect.stringContaining('Login successful.') }
-    })
-    expect(await readFile(join(sandbox, '.stub-status.json'), 'utf8')).toContain('"loggedIn":true')
   })
   it('rejects absent or closed stdin with a safe message', async () => {
     const run = start('github')
@@ -343,13 +377,6 @@ describe('startSignIn', () => {
     )
     await vi.advanceTimersByTimeAsync(30000)
     await rejected
-  })
-  it('rejects unexpected hosts and stops itself', async () => {
-    const run = start('claude', {
-      STUB_LOGIN_OUTPUT: "If the browser didn't open, visit: http://claude.com/a\n"
-    })
-    await expect(run.page).rejects.toThrow('Unexpected sign-in address')
-    await run.exit
   })
 })
 

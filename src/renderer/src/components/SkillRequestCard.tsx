@@ -21,7 +21,11 @@ export function SkillRequestCard({
     )
   }
   return (
-    <div role="group" aria-label={t('skillAccess.wants', { agent })} className="card skill-request">
+    <div
+      role="group"
+      aria-label={t('skillAccess.wants', { agent })}
+      className="card request-card skill-request"
+    >
       <h4>
         <Sparkles />
         {t('skillAccess.wants', { agent })}

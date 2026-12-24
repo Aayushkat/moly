@@ -135,6 +135,14 @@ export interface AccountUsage {
   frozen(id: string): boolean
 }
 
+export function isFreeAccount(id: string, usage: AccountUsage): boolean {
+  return (
+    (usage.exhaustedUntil?.(id) ?? null) === null &&
+    !usage.frozen(id) &&
+    (usage.remaining(id) ?? Infinity) > 0
+  )
+}
+
 // Whether the agent is offered in the space and has an account that is not at a limit or frozen.
 export function hasFreeAccount(
   state: AppState,
@@ -144,12 +152,7 @@ export function hasFreeAccount(
 ): boolean {
   return (
     offeredInSpace(state, projectId, agent) &&
-    startAccounts(state, projectId, agent).some(
-      ({ id }) =>
-        (usage.exhaustedUntil?.(id) ?? null) === null &&
-        !usage.frozen(id) &&
-        (usage.remaining(id) ?? Infinity) > 0
-    )
+    startAccounts(state, projectId, agent).some(({ id }) => isFreeAccount(id, usage))
   )
 }
 

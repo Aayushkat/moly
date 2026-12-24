@@ -6,6 +6,7 @@ import { ControlledAgent } from '../fixtures/controlled-agent'
 import { SELF_CHECKS } from '../../src/main/selfcheck/checks'
 import { defaultState } from '../../src/main/store'
 import { git } from '../../src/main/git'
+import { LOGINS_WORK } from '../fixtures/cli-check'
 import type { LaunchDeps } from '../../src/main/launch'
 
 vi.mock('../../src/main/agents/acp-session', () => ({ AcpSession: ControlledAgent }))
@@ -51,6 +52,7 @@ it.each(['peer-refused', 'identity-env', 'limit-event'])(
       await expect(
         check.run({
           nodeRunner: process.execPath,
+          ...LOGINS_WORK,
           pathValue: '',
           tmpRoot: root,
           state: () => state
@@ -80,6 +82,7 @@ it('the moly check binds its probe token to the space and revokes it when the ch
       check.run({
         pathValue: '',
         nodeRunner: process.execPath,
+        ...LOGINS_WORK,
         tmpRoot: root,
         state: () => state,
         molylabMcp: { issueToken, revoke }

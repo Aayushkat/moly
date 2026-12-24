@@ -209,7 +209,7 @@ interface VendorLaunch {
   provision: (configDir: string) => Promise<void>
 }
 
-const VENDOR_LAUNCH: Record<Vendor, VendorLaunch> = {
+export const VENDOR_LAUNCH: Record<Vendor, VendorLaunch> = {
   claude: {
     configDirEnv: 'CLAUDE_CONFIG_DIR',
     mcpConfigFile: (configDir) => join(configDir ?? homedir(), '.claude.json'),

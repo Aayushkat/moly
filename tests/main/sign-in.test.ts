@@ -13,8 +13,10 @@ import { sessionOf } from '../fixtures/session'
 
 const gh =
   '\n! First copy your one-time code: ABCD-1234\nOpen this URL to continue in your web browser: https://github.com/login/device\n'
-const claude =
-  "If the browser didn't open, visit: https://claude.com/cai/oauth/authorize?state=fake\n"
+const claudeSameLine = (url: string): string => `If the browser didn't open, visit: ${url}\n`
+const claudeNextLine = (url: string): string => `If the browser didn't open, visit:\n${url}\n`
+const claudeCom = 'https://claude.com/cai/oauth/authorize?state=fake'
+const claudeAi = 'https://claude.ai/oauth/authorize?state=fake'
 const codex =
   'If your browser did not open, navigate to this URL to authenticate:\n\nhttps://auth.openai.com/oauth/authorize?state=fake\n'
 
@@ -90,7 +92,8 @@ describe('readSignInPage', () => {
     })
   })
   it.each([
-    ['claude', claude, 'https://claude.com/cai/oauth/authorize?state=fake'],
+    ['claude', claudeSameLine(claudeCom), claudeCom],
+    ['claude', claudeNextLine(claudeAi), claudeAi],
     ['codex', codex, 'https://auth.openai.com/oauth/authorize?state=fake']
   ] as const)('reads %s only after the URL line ends', (kind, output, url) => {
     expect(readSignInPage(kind, output.slice(0, -1))).toBeNull()
@@ -100,16 +103,30 @@ describe('readSignInPage', () => {
       url
     })
   })
-  it.each([
-    'https://example.com/a',
-    'http://claude.com/a',
-    'garbage',
-    'https://claude.com:444/a',
-    'https://evil@claude.com/a'
-  ])('refuses unexpected address %s', (url) => {
-    expect(() => readSignInPage('claude', claude.replace(/https:.*\n/, url + '\n'))).toThrow(
-      'Unexpected sign-in address from claude:'
-    )
+  it('waits for the Claude address on the next line to be complete', () => {
+    const output = claudeNextLine(claudeAi)
+    expect(readSignInPage('claude', output.slice(0, output.indexOf('https:')))).toBeNull()
+    expect(readSignInPage('claude', output.slice(0, output.indexOf('oauth')))).toBeNull()
+  })
+  describe.each([
+    ['same-line', claudeSameLine],
+    ['next-line', claudeNextLine]
+  ])('on the %s Claude page', (_form, page) => {
+    it.each([
+      'https://example.com/a',
+      'https://www.claude.ai/a',
+      'https://claude.ai.evil.com/a',
+      'https://evilclaude.ai/a',
+      'http://claude.ai/a',
+      'https://claude.ai:444/a',
+      'https://evil@claude.ai/a',
+      'https://:secret@claude.com/a',
+      'garbage'
+    ])('refuses unexpected address %s', (url) => {
+      expect(() => readSignInPage('claude', page(url))).toThrow(
+        'Unexpected sign-in address from claude:'
+      )
+    })
   })
 })
 it('validates the whole pasted code and bounds its length', () => {

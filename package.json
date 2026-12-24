@@ -1,7 +1,7 @@
 {
   "name": "molylab",
   "productName": "Moly",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "license": "Apache-2.0",
   "author": "Pavlo Kharmanskyi (https://github.com/kharmanskyi)",
@@ -16,7 +16,7 @@
     "dev": "electron-vite dev",
     "build": "npm run typecheck && electron-vite build",
     "test": "vitest run",
-    "selfcheck": "MOLY_SELFCHECK=1 vitest run selfcheck",
+    "selfcheck": "MOLY_SELFCHECK=1 vitest run selfcheck/",
     "e2e": "npm run build && playwright test --project=development",
     "suite:unit": "node scripts/suite.mjs unit",
     "suite:e2e": "node scripts/suite.mjs e2e",

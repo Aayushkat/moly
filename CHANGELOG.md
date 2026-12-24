@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.4 · 2026-12-24
+
+### Improved
+
+- **The self-check runs on accounts that work and shows a separate result for each agent, and the update card names what did not pass.**
+- The update and star cards sit in the corner and no longer cover the chat’s scrollbar.
+- All six effort levels fit in the model picker, and the Smart compact menu stays above the preview.
+- Clearer English texts, and Ukrainian texts that use the same terms everywhere.
+
+### Fixed
+
+- **Adding a Claude account works with both addresses of Claude’s sign-in page.**
+- **Libraries with known security problems are updated.**
+- A link to a page inside a GitHub repository is no longer taken for the repository itself.
+
 ## 0.1.3 · 2026-12-23
 
 ### New
@@ -18,7 +33,7 @@
 
 - A Claude Code or Codex update that Moly found is no longer forgotten when Moly restarts.
 - A pin on the preview takes its picture only after the page has finished drawing.
-- `git init` works inside a session.
+- Creating a git repository works inside a session.
 
 ## 0.1.0 · 2026-12-18
 

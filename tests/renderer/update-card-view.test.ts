@@ -10,7 +10,8 @@ import type {
   CliCheck,
   CliUpdate,
   CliUpdateStatus,
-  ReleaseUpdate
+  ReleaseUpdate,
+  SelfCheckResult
 } from '../../src/shared/types'
 import { NO_READ_ERRORS } from '../fixtures/cli-check'
 
@@ -25,6 +26,13 @@ const NONE: CliUpdate = {
 }
 const FOUND: Partial<CliUpdate> = { installed: '2.1.353', latest: '2.1.357' }
 const FAILURE = { at: '2026-12-23T08:00:00.000Z', reason: 'npm failed\nlog', duringUpdate: true }
+
+const FAILED_CLAUDE: SelfCheckResult = {
+  id: 'limit-event',
+  agent: 'claude',
+  state: 'failed',
+  detail: 'no event'
+}
 
 const status = (
   claude: Partial<CliUpdate>,
@@ -139,11 +147,38 @@ describe('an installed CLI', () => {
   })
 
   it('leads to what failed, and offers no second check while one runs', () => {
-    const results = [{ id: 'limit-event', ok: false, detail: 'no event' }]
+    const results = [FAILED_CLAUDE]
     expect(kinds(items({ check: check({ results }) })[0])).toEqual(['see-failed'])
     const [running] = items({ check: check({ results, state: 'running' }) })
     expect(running?.line).toBe(t('selfcheck.checking'))
     expect(kinds(running)).toEqual([])
+  })
+
+  it('shows a failure only on the agent it is about, and none for a skipped check', () => {
+    const both = { verified: { claude: '2.1.353', codex: '0.160.0' } }
+    const lines = (results: SelfCheckResult[]): (string | null)[] =>
+      items({ check: check({ ...both, results }) }).map(({ line }) => line)
+    const names = t('selfcheck.names.limitEvent')
+    const [failed, ask] = [t('updateCard.checkFailedLine', { names }), t('updateCard.checkLine')]
+    expect(lines([FAILED_CLAUDE])).toEqual([failed, ask])
+    expect(lines([{ ...FAILED_CLAUDE, agent: 'codex' }])).toEqual([ask, failed])
+    expect(lines([{ ...FAILED_CLAUDE, agent: 'github' }])).toEqual([ask, ask])
+    expect(lines([{ ...FAILED_CLAUDE, state: 'skipped' }])).toEqual([ask, ask])
+  })
+
+  it('names what failed, and past three checks names two and counts the rest', () => {
+    const line = (...ids: string[]): string | null | undefined =>
+      items({
+        check: check({
+          verified: { claude: '2.1.353', codex: '0.165.0' },
+          results: ids.map((id) => ({ ...FAILED_CLAUDE, id }))
+        })
+      })[0]?.line
+    const ids = ['session-removal-claude', 'sign-in-prompt-claude', 'limit-event']
+    expect(line(...ids)).toBe('Did not pass: session removal, sign-in page, and live limit events.')
+    expect(line(...ids, 'identity-env')).toBe(
+      'Did not pass: session removal, sign-in page, and 2 more.'
+    )
   })
 
   it('goes once verified, and stays closed for each agent until its version changes', () => {

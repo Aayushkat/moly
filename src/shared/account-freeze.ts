@@ -8,7 +8,12 @@ export function activeFreeze(account: Freezable | undefined, now: number): Accou
   return freeze.until === null || Date.parse(freeze.until) > now ? freeze : null
 }
 
-export function frozenIn(account: Freezable | undefined, spaceId: string, now: number): boolean {
+// spaceId null asks outside any space, where only a freeze made for every space counts.
+export function frozenIn(
+  account: Freezable | undefined,
+  spaceId: string | null,
+  now: number
+): boolean {
   const freeze = activeFreeze(account, now)
   return freeze !== null && (freeze.spaceId === null || freeze.spaceId === spaceId)
 }
@@ -20,7 +25,7 @@ export function frozenEverywhere(account: Freezable | undefined, now: number): b
 export function isAccountFrozen(
   state: Pick<AppState, 'aiAccounts'>,
   accountId: string,
-  spaceId: string,
+  spaceId: string | null,
   now: number
 ): boolean {
   return frozenIn(

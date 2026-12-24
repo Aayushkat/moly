@@ -8,13 +8,15 @@ import {
   type RanRelease,
   type ReadyUpdate,
   type ReleaseUpdate,
+  type SelfCheckResult,
   type UpdatableAgent,
   type VerifiedCliVersions
 } from '../../shared/types'
 import { entriesBetween, parseChangelog, type ChangelogEntry } from './changelog'
 import { oneLine } from './format'
 import { failedText } from './release-update-view'
-import { plural, t } from './strings/t'
+import { checkName } from './self-check-view'
+import { listNames, plural, t } from './strings/t'
 
 export type UpdateState = 'available' | 'updating' | 'installed' | 'failed' | 'ready'
 
@@ -153,21 +155,29 @@ function installedItem(
     return null
   if (verified[agent] === null && updatedAt === null) return null
   const checking = state === 'running'
-  const failed = !checking && results.some(({ ok }) => !ok)
+  const failed = results.filter((result) => result.agent === agent && result.state === 'failed')
   return {
     id: agent,
     state: 'installed',
     title: t('updateCard.installed', { name, version }),
-    line: t(
-      checking
-        ? 'selfcheck.checking'
-        : failed
-          ? 'updateCard.checkFailedLine'
-          : 'updateCard.checkLine'
-    ),
-    actions: checking ? [] : [{ kind: failed ? 'see-failed' : 'check' }],
+    line: checking
+      ? t('selfcheck.checking')
+      : failed.length
+        ? failedLine(failed)
+        : t('updateCard.checkLine'),
+    actions: checking ? [] : [{ kind: failed.length ? 'see-failed' : 'check' }],
     closed: { claude: null, codex: null, ...noticeClosed, [agent]: version }
   }
+}
+
+function failedLine(failed: SelfCheckResult[]): string {
+  const names = failed.map(checkName)
+  // The card is narrow, so past three names the rest are only counted.
+  const shown =
+    names.length > 3
+      ? [...names.slice(0, 2), t('updateCard.moreFailed', { count: names.length - 2 })]
+      : names
+  return t('updateCard.checkFailedLine', { names: listNames(shown) })
 }
 
 function molyItem({ moly, molyLater, about }: UpdateFacts): MolyItem | null {

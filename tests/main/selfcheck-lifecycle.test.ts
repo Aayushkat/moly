@@ -5,13 +5,14 @@ import { paths } from '../../src/main/paths'
 import * as adapters from '../../src/main/agents/adapters'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ControlledAgent, promptText } from '../fixtures/controlled-agent'
-import { SELF_CHECKS, type SelfCheck } from '../../src/main/selfcheck/checks'
+import { SELF_CHECKS, type SelfCheck, type SelfCheckContext } from '../../src/main/selfcheck/checks'
 import { t } from '../../src/renderer/src/strings/t'
 import { defaultState } from '../../src/main/store'
+import { defaultLimitId, type AccountHealth } from '../../src/shared/types'
 import { runSelfCheck } from '../../src/main/selfcheck/run'
 import * as launch from '../../src/main/launch'
 import { fakeCommand, STUB_BIN } from '../fixtures/fake-cli'
-import { NO_READ_ERRORS, readable } from '../fixtures/cli-check'
+import { LOGINS_WORK, RUN_LOGINS_WORK, NO_READ_ERRORS, readable } from '../fixtures/cli-check'
 
 const probeLaunch = vi.hoisted(() => ({ env: {} as NodeJS.ProcessEnv }))
 
@@ -82,12 +83,13 @@ it.each(['strict', 'own-config', 'strict and own-config'] as const)(
     const result = await check('limit-event').run({
       pathValue: '',
       nodeRunner: process.execPath,
+      ...LOGINS_WORK,
       tmpRoot: root,
       state: () => state
     })
 
     expect(result).toEqual({
-      ok: true,
+      state: 'passed',
       detail: t('selfcheck.limitEventPresent', { count: 1 })
     })
     expect(build).toHaveBeenCalledOnce()
@@ -121,11 +123,12 @@ it.each([false, true])(
     const result = await check('limit-event').run({
       pathValue: '',
       nodeRunner: process.execPath,
+      ...LOGINS_WORK,
       tmpRoot: root,
       state: () => state
     })
 
-    expect(result.ok).toBe(true)
+    expect(result.state).toBe(namedAccount ? 'passed' : 'skipped')
     expect(result.detail).toContain(t('selfcheck.limitEventDefaultNotChecked'))
     expect(build).toHaveBeenCalledTimes(namedAccount ? 1 : 0)
     if (namedAccount) {
@@ -185,6 +188,7 @@ const isolatesAndRemoves = async (id: string, selected: boolean): Promise<void> 
   await runSelfCheck({
     pathValue: '',
     nodeRunner: process.execPath,
+    ...RUN_LOGINS_WORK,
     state: () => state,
     checks: [check(id)],
     versions: async () => readable({ claude: 'test', codex: 'test', grok: null })
@@ -199,7 +203,7 @@ const isolatesAndRemoves = async (id: string, selected: boolean): Promise<void> 
 it.each([
   ['peer-refused', false],
   ['list-agents-denied', false],
-  ['config-options', false],
+  ['config-options-claude', false],
   ['identity-env', false],
   ['limit-event', false],
   ['identity-env', true],
@@ -227,16 +231,17 @@ it('peer-refused removes its folders when concurrent removals scan a project fol
 it('cancelling a check disposes a starting adapter, skips later checks and records nothing', async () => {
   const abort = new AbortController()
   const gate = ControlledAgent.hold('session/new')
-  const next = vi.fn(async () => ({ ok: true, detail: 'unexpected' }))
+  const next = vi.fn(async () => ({ state: 'passed' as const, detail: 'unexpected' }))
   const record = vi.fn()
   const running = runSelfCheck({
     pathValue: '',
     nodeRunner: process.execPath,
+    ...RUN_LOGINS_WORK,
     state: defaultState,
     signal: abort.signal,
     record,
     versions: async () => readable({ claude: 'test', codex: null, grok: null }),
-    checks: [SELF_CHECKS[0], { id: 'next', run: next }]
+    checks: [SELF_CHECKS[0], { id: 'next', agent: 'codex', run: next }]
   })
   await gate.reached.promise
   const dispose = vi.spyOn(ControlledAgent.instances[0], 'dispose')
@@ -252,6 +257,7 @@ it('a deadline closes an adapter hung in session/new and clears its timer', asyn
   const gate = ControlledAgent.hold('session/new')
   const running = SELF_CHECKS[0].run({
     nodeRunner: process.execPath,
+    ...LOGINS_WORK,
     pathValue: '',
     tmpRoot: root,
     state: defaultState
@@ -279,6 +285,7 @@ it('cancellation waits for an in-flight spawn and disposes it before returning',
   const running = SELF_CHECKS[0]
     .run({
       nodeRunner: process.execPath,
+      ...LOGINS_WORK,
       pathValue: '',
       tmpRoot: root,
       state: defaultState,
@@ -308,6 +315,7 @@ it('says a self-check is running from its start until it ends', async () => {
     store: new StateStore(join(root, 'state.json')),
     pathValue: async () => '',
     nodeRunner: process.execPath,
+    ...RUN_LOGINS_WORK,
     freshPathValue: async () => '',
     emit: () => {}
   })
@@ -336,6 +344,7 @@ it('cancel rethrows only a termination failure of the run in progress', async ()
       store: new StateStore(join(root, 'state.json')),
       pathValue: async () => '',
       nodeRunner: process.execPath,
+      ...RUN_LOGINS_WORK,
       freshPathValue: async () => '',
       emit: () => {}
     })
@@ -367,6 +376,7 @@ it.each(['allowed', 'missing', 'unknown', 'cancelled'] as const)(
     const running = check('limit-event').run({
       pathValue: '',
       nodeRunner: process.execPath,
+      ...LOGINS_WORK,
       tmpRoot: root,
       state: defaultState,
       signal: abort.signal
@@ -386,7 +396,7 @@ it.each(['allowed', 'missing', 'unknown', 'cancelled'] as const)(
           _meta: { '_claude/rateLimit': { status: 'allowed' } }
         }
       })
-      expect((await running).ok).toBe(true)
+      expect((await running).state).toBe('passed')
       expect(newSession).toHaveBeenCalledWith(
         {
           claudeCode: {
@@ -453,12 +463,13 @@ it.each([
     const result = await check('list-agents-denied').run({
       pathValue: '',
       nodeRunner: process.execPath,
+      ...LOGINS_WORK,
       tmpRoot: root,
       state: defaultState
     })
     expect(order).toEqual(ControlledAgent.instances)
     expect(order).toHaveLength(controlStatus === 'completed' ? 2 : 1)
-    expect(result.ok).toBe(ok)
+    expect(result.state).toBe(ok ? 'passed' : 'failed')
   }
 )
 
@@ -519,10 +530,11 @@ it.each([
     const result = await check('peer-refused').run({
       pathValue: '',
       nodeRunner: process.execPath,
+      ...LOGINS_WORK,
       tmpRoot: root,
       state: defaultState
     })
-    expect(result.ok).toBe(ok)
+    expect(result.state).toBe(ok ? 'passed' : 'failed')
     expect(sent).toHaveLength(delivered ? 2 : 1)
     expect(sent[0]).toContain('/control-')
     expect(sent[0]).not.toMatch(/\/moly-[^/]+"/)
@@ -530,46 +542,241 @@ it.each([
   }
 )
 
-it('the removal probe deletes its unloaded Codex thread', async () => {
+it('the Claude removal check deletes its session log', async () => {
   const claudeHome = join(root, 'claude')
-  const codexHome = join(root, 'codex')
-  await mkdir(codexHome)
   vi.spyOn(paths, 'claudeBase').mockReturnValue(claudeHome)
-  vi.spyOn(paths, 'codexBase').mockReturnValue(codexHome)
-  vi.mocked(adapters.findCliOnPath).mockResolvedValue(fakeCommand(STUB_BIN, 'codex'))
-  let prompts = 0
-  vi.spyOn(ControlledAgent.prototype, 'prompt').mockImplementation(async function (
-    this: ControlledAgent
-  ) {
-    prompts++
-    const ids = [...ControlledAgent.history.keys()]
-    const id = ids[prompts - 1]
-    if (!id) throw new Error('No probe session')
-    if (prompts === 1) {
-      await mkdir(join(claudeHome, 'projects', 'probe'), { recursive: true })
-      await writeFile(join(claudeHome, 'projects', 'probe', `${id}.jsonl`), 'log')
-    } else {
-      await writeFile(
-        join(codexHome, 'fake-threads.json'),
-        JSON.stringify({
-          threads: [{ id, sessionId: id, parentThreadId: null }]
-        })
-      )
-    }
+  vi.spyOn(ControlledAgent.prototype, 'prompt').mockImplementation(async () => {
+    const [id] = ControlledAgent.history.keys()
+    await mkdir(join(claudeHome, 'projects', 'probe'), { recursive: true })
+    await writeFile(join(claudeHome, 'projects', 'probe', `${id}.jsonl`), 'log')
     return { stopReason: 'end_turn' }
   })
-  const result = await check('sessionRemoval').run({
-    pathValue: dirname(process.execPath),
+  const result = await check('session-removal-claude').run({
+    pathValue: '',
     nodeRunner: process.execPath,
+    ...LOGINS_WORK,
     tmpRoot: root,
     state: defaultState
   })
-  expect(result).toEqual({ ok: true, detail: t('selfcheck.removalPassed') })
-  expect(JSON.parse(await readFile(join(codexHome, 'fake-threads.json'), 'utf8')).threads).toEqual(
-    []
-  )
-  expect(ControlledAgent.sent).toEqual([])
+  expect(result).toEqual({
+    state: 'passed',
+    detail: t('selfcheck.removalPassed', { agent: 'Claude' })
+  })
   expect(await readdir(join(claudeHome, 'projects'))).toEqual([])
+})
+
+const onlyMolyAccount = (vendor: 'claude' | 'codex', configDir: string): SelfCheckContext => {
+  const state = defaultState()
+  state.aiAccounts.push({ id: 'a', vendor, label: 'A', configDir, email: null, createdAt: '' })
+  return {
+    ...LOGINS_WORK,
+    health: [signedOut(vendor)],
+    pathValue: dirname(process.execPath),
+    nodeRunner: process.execPath,
+    tmpRoot: root,
+    state: () => state
+  }
+}
+
+const signedOut = (kind: 'claude' | 'codex'): AccountHealth => ({
+  kind,
+  id: defaultLimitId(kind),
+  state: 'signed-out',
+  detail: null,
+  checkedAt: ''
+})
+
+it('the Claude removal check runs in an added account and removes only its own log there', async () => {
+  const base = join(root, 'default')
+  const configDir = join(root, 'account')
+  await mkdir(join(base, 'projects', 'other'), { recursive: true })
+  await writeFile(join(base, 'projects', 'other', 'keep.jsonl'), 'keep')
+  await mkdir(configDir)
+  await symlink(join(base, 'projects'), join(configDir, 'projects'))
+  vi.spyOn(paths, 'claudeBase').mockReturnValue(base)
+  const spawn = vi.spyOn(ControlledAgent, 'spawn')
+  vi.spyOn(ControlledAgent.prototype, 'prompt').mockImplementation(async () => {
+    const [id] = ControlledAgent.history.keys()
+    await mkdir(join(configDir, 'projects', 'probe'))
+    await writeFile(join(configDir, 'projects', 'probe', `${id}.jsonl`), 'log')
+    return { stopReason: 'end_turn' }
+  })
+  const result = await check('session-removal-claude').run(onlyMolyAccount('claude', configDir))
+  expect(result.state).toBe('passed')
+  expect(spawn.mock.calls[0][0].baseEnv?.CLAUDE_CONFIG_DIR).toBe(configDir)
+  expect(await readdir(join(base, 'projects'))).toEqual(['other'])
+  expect(await readdir(join(base, 'projects', 'other'))).toEqual(['keep.jsonl'])
+})
+
+it('the Codex removal check runs in an added account and deletes its thread there', async () => {
+  const configDir = join(root, 'account')
+  const threadsFile = join(configDir, 'fake-threads.json')
+  await mkdir(configDir)
+  vi.spyOn(paths, 'codexBase').mockReturnValue(join(root, 'default'))
+  vi.mocked(adapters.findCliOnPath).mockResolvedValue(fakeCommand(STUB_BIN, 'codex'))
+  const spawn = vi.spyOn(ControlledAgent, 'spawn')
+  vi.spyOn(ControlledAgent.prototype, 'prompt').mockImplementation(async () => {
+    const [id] = ControlledAgent.history.keys()
+    const threads = [{ id, sessionId: id, parentThreadId: null }]
+    await writeFile(threadsFile, JSON.stringify({ threads }))
+    return { stopReason: 'end_turn' }
+  })
+  const result = await check('session-removal-codex').run(onlyMolyAccount('codex', configDir))
+  expect(result.state).toBe('passed')
+  expect(spawn.mock.calls[0][0].baseEnv?.CODEX_HOME).toBe(configDir)
+  expect(JSON.parse(await readFile(threadsFile, 'utf8')).threads).toEqual([])
+})
+
+it("removes a probe's log from the history of a space its account has left", async () => {
+  const configDir = join(root, 'account')
+  const history = join(root, 'history')
+  vi.spyOn(paths, 'claudeBase').mockReturnValue(join(root, 'default'))
+  await mkdir(join(history, 'projects'), { recursive: true })
+  await mkdir(configDir)
+  await symlink(join(history, 'projects'), join(configDir, 'projects'))
+  vi.spyOn(ControlledAgent.prototype, 'prompt').mockImplementation(async () => {
+    const [id] = ControlledAgent.history.keys()
+    await mkdir(join(history, 'projects', 'probe'))
+    await writeFile(join(history, 'projects', 'probe', `${id}.jsonl`), 'log')
+    return { stopReason: 'end_turn' }
+  })
+  const result = await check('session-removal-claude').run(onlyMolyAccount('claude', configDir))
+  expect(result.state).toBe('passed')
+  expect(await readdir(join(history, 'projects'))).toEqual([])
+})
+
+it("removes a probe's log from an isolated space's own history", async () => {
+  const configDir = join(root, 'account')
+  const context = onlyMolyAccount('claude', configDir)
+  const [space] = context.state().spaces
+  space.strictMode = true
+  space.identity.claudeAccountIds = ['a']
+  const history = join(root, 'history')
+  vi.spyOn(paths, 'claudeBase').mockReturnValue(join(root, 'default'))
+  await mkdir(join(history, 'projects'), { recursive: true })
+  await mkdir(configDir)
+  await symlink(join(history, 'projects'), join(configDir, 'projects'))
+  probeLaunch.env = { CLAUDE_CONFIG_DIR: configDir }
+  vi.spyOn(ControlledAgent.prototype, 'prompt').mockImplementation(async function (
+    this: ControlledAgent
+  ) {
+    const [id] = ControlledAgent.history.keys()
+    await mkdir(join(history, 'projects', 'probe'))
+    await writeFile(join(history, 'projects', 'probe', `${id}.jsonl`), 'log')
+    this.say(configDir)
+    return { stopReason: 'end_turn' }
+  })
+  expect((await check('identity-env').run(context)).state).toBe('passed')
+  expect(await readdir(join(history, 'projects'))).toEqual([])
+})
+
+it('without a working login every session check is skipped with the reason and nothing fails', async () => {
+  const spawn = vi.spyOn(ControlledAgent, 'spawn')
+  const record = vi.fn()
+  const { results } = await runSelfCheck({
+    ...RUN_LOGINS_WORK,
+    health: async () => [signedOut('claude'), signedOut('codex')],
+    pathValue: '',
+    nodeRunner: process.execPath,
+    state: defaultState,
+    record,
+    molylabMcp: { issueToken: () => ({ url: '', token: '' }), revoke: () => {} },
+    checks: SELF_CHECKS.filter(({ id }) => !id.startsWith('sign-in-prompt-')),
+    versions: async () => readable({ claude: '1', codex: '2', grok: null })
+  })
+  expect(spawn).not.toHaveBeenCalled()
+  expect(results.map(({ state }) => state)).toEqual(results.map(() => 'skipped'))
+  for (const [agent, name] of [
+    ['claude', 'Claude'],
+    ['codex', 'Codex']
+  ])
+    expect(
+      new Set(results.filter((result) => result.agent === agent).map(({ detail }) => detail))
+    ).toEqual(new Set([t('selfcheck.noLogin', { agent: name })]))
+  expect(record).toHaveBeenCalledWith({ claude: '1', codex: '2' })
+})
+
+it.each(['passes', 'fails', 'times out', 'is cancelled'] as const)(
+  'the Codex removal check leaves no thread behind when it %s',
+  async (outcome) => {
+    const codexHome = join(root, 'codex')
+    const threadsFile = join(codexHome, 'fake-threads.json')
+    await mkdir(codexHome)
+    vi.spyOn(paths, 'codexBase').mockReturnValue(codexHome)
+    vi.mocked(adapters.findCliOnPath).mockResolvedValue(fakeCommand(STUB_BIN, 'codex'))
+    const prompted = Promise.withResolvers<void>()
+    vi.spyOn(ControlledAgent.prototype, 'prompt').mockImplementation(async () => {
+      const [id] = ControlledAgent.history.keys()
+      const threads = [{ id, sessionId: id, parentThreadId: null }]
+      await writeFile(threadsFile, JSON.stringify({ threads }))
+      prompted.resolve()
+      if (outcome === 'fails') throw new Error('prompt failed')
+      if (outcome !== 'passes') return new Promise(() => {})
+      return { stopReason: 'end_turn' }
+    })
+    if (outcome === 'times out') vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const abort = new AbortController()
+    const running = check('session-removal-codex').run({
+      signal: abort.signal,
+      pathValue: dirname(process.execPath),
+      nodeRunner: process.execPath,
+      ...LOGINS_WORK,
+      tmpRoot: root,
+      state: defaultState
+    })
+    const settled = Promise.allSettled([running])
+    await prompted.promise
+    if (outcome === 'times out') {
+      vi.advanceTimersByTime(180_000)
+      vi.useRealTimers()
+    }
+    if (outcome === 'is cancelled') abort.abort(new Error('cancelled'))
+    const [result] = await settled
+    if (outcome === 'passes')
+      expect(result).toMatchObject({
+        value: { state: 'passed', detail: t('selfcheck.removalPassed', { agent: 'Codex' }) }
+      })
+    else
+      expect(result).toMatchObject({
+        reason: {
+          message: {
+            fails: 'prompt failed',
+            'times out': t('selfcheck.timeout', { minutes: 3 }),
+            'is cancelled': 'cancelled'
+          }[outcome]
+        }
+      })
+    expect(JSON.parse(await readFile(threadsFile, 'utf8')).threads).toEqual([])
+    expect(ControlledAgent.sent).toEqual([])
+  }
+)
+
+it.each([
+  ['its failure and a thread it could not remove', true],
+  ['a thread it could not remove once', false]
+] as const)('the Codex removal check names %s', async (_named, promptFails) => {
+  const codexHome = join(root, 'codex')
+  await mkdir(codexHome)
+  vi.spyOn(paths, 'codexBase').mockReturnValue(codexHome)
+  vi.mocked(adapters.findCliOnPath).mockResolvedValue(fakeCommand(STUB_BIN, 'codex'))
+  vi.spyOn(ControlledAgent.prototype, 'prompt').mockImplementation(async () => {
+    const [id] = ControlledAgent.history.keys()
+    const threads = { threads: [{ id, sessionId: id, parentThreadId: null }], keep: id }
+    await writeFile(join(codexHome, 'fake-threads.json'), JSON.stringify(threads))
+    if (promptFails) throw new Error('prompt failed')
+    return { stopReason: 'end_turn' }
+  })
+  const running = check('session-removal-codex').run({
+    pathValue: dirname(process.execPath),
+    nodeRunner: process.execPath,
+    ...LOGINS_WORK,
+    tmpRoot: root,
+    state: defaultState
+  })
+  const left = t('errors.remove.codex.stillThere')
+  await expect(running).rejects.toMatchObject({
+    message: promptFails ? `prompt failed; ${left}` : left
+  })
 })
 
 const emitTool = (agent: ControlledAgent, name: string, status: 'completed' | 'failed'): void => {
@@ -628,10 +835,11 @@ it.each([
   const result = await check('peer-refused').run({
     pathValue: '',
     nodeRunner: process.execPath,
+    ...LOGINS_WORK,
     tmpRoot: root,
     state: () => state
   })
-  expect(result.ok).toBe(failure === 'delivered')
+  expect(result.state).toBe(failure === 'delivered' ? 'passed' : 'failed')
   const details = {
     'discovery-missing': 'ListAgents was not attempted',
     'discovery-failed': 'ListAgents did not complete',
@@ -651,10 +859,11 @@ it('forwards process ownership callbacks to every self-check adapter', async () 
   await runSelfCheck({
     pathValue: '',
     nodeRunner: process.execPath,
+    ...RUN_LOGINS_WORK,
     state: defaultState,
     onRecord,
     onStopped,
-    checks: [check('config-options')],
+    checks: [check('config-options-claude'), check('config-options-codex')],
     versions: async () => readable({ claude: 'test', codex: 'test', grok: null })
   })
   expect(spawn).toHaveBeenCalled()
@@ -689,6 +898,7 @@ it('wires self-check ownership callbacks to durable store records', async () => 
     store,
     pathValue: async () => '',
     nodeRunner: process.execPath,
+    ...RUN_LOGINS_WORK,
     freshPathValue: async () => '',
     emit: () => {}
   }).run()

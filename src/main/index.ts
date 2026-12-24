@@ -1337,6 +1337,8 @@ async function start(): Promise<void> {
     freshPathValue: refreshShellPath,
     nodeRunner: NODE_RUNNER,
     emit,
+    health: () => accounts.checkHealth(),
+    limits,
     molylabMcp
   })
   const cliInstall = new CliInstallService({

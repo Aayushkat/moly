@@ -1,6 +1,12 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { t } from '../src/renderer/src/strings/t'
-import { openFixture, sendEvent, sides, type Sides } from './frontend-fixture'
+import {
+  expectClearAtWidths,
+  expectHiddenByQuestion,
+  overlap,
+  THERE_AND_BACK
+} from './card-fixture'
+import { openFixture, sendEvent, sides } from './frontend-fixture'
 import { giveStarFocus, seedStarScene } from './star-fixture'
 
 const resize = (app: ElectronApplication, width: number, height: number): Promise<void> =>
@@ -17,9 +23,6 @@ async function letStarOpen(page: Page): Promise<void> {
   })
   await expect(page.locator('.star-card')).toBeVisible()
 }
-
-const overlap = (a: Sides, b: Sides): boolean =>
-  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 
 for (const scene of ['fall', 'corner'] as const) {
   test(`the ${scene} card leaves the chat, the preview and the update card free`, async () => {
@@ -66,6 +69,19 @@ for (const scene of ['fall', 'corner'] as const) {
           .toBe(false)
         expect((await sides(card)).bottom).toBeLessThanOrEqual((await sides(foot)).top)
       }
+
+      // The panel, not the card: in the corner scene Moly leans out past the panel to the chat's edge.
+      await expectClearAtWidths(page, panel)
+      await preview.getByRole('button', { name: t('preview.close'), exact: true }).click()
+      await expectClearAtWidths(page, panel)
+      await updateCard.getByRole('button', { name: t('updateCard.later') }).click()
+      await expect(updateCard).toHaveCount(0)
+      // Only the fall card is checked for the corner: the corner scene never fits at these widths.
+      await expectClearAtWidths(page, panel, THERE_AND_BACK, scene === 'fall' ? 1800 : undefined)
+      await expectHiddenByQuestion(page, panel, fixture.sessionId)
+
+      await field.click()
+      await page.keyboard.press('End')
 
       await card.getByRole('button', { name: t('star.later') }).click()
       await expect(card).toHaveCount(0)

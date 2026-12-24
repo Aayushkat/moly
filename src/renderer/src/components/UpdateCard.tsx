@@ -42,7 +42,7 @@ function perform(action: UpdateAction): void {
     case 'check':
       return run(window.moly.runSelfCheck())
     case 'see-failed':
-      return openSettings('about')
+      return openSettings('about', null, null, 'self-check')
     case 'restart':
       return run(window.moly.softRestart())
     case 'retry-moly':

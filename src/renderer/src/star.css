@@ -527,7 +527,6 @@
   position: fixed;
   z-index: 30;
   top: 60px;
-  right: calc(var(--card-side) + var(--star-gap));
   bottom: calc(max(var(--card-floor), anchor(--update-card top, 0px)) + var(--star-gap));
   position-try-fallbacks: --star-beside-update, --star-low;
   color: var(--fg);
@@ -538,8 +537,11 @@
   visibility: hidden;
 }
 @position-try --star-beside-update {
-  right: calc(anchor(--update-card left, var(--card-side)) + var(--star-gap));
-  bottom: calc(var(--card-floor) + var(--star-gap));
+  right: max(
+    calc(var(--card-side) + var(--card-inset)),
+    calc(anchor(--update-card left, 0px) + var(--star-gap))
+  );
+  bottom: calc(var(--card-foot) + var(--star-gap));
 }
 @position-try --star-low {
   min-height: 0;
@@ -566,9 +568,9 @@
 
 .star-fall {
   --star-gap: 16px;
+  --card-width: 312px;
   align-self: end;
   display: flex;
-  width: 312px;
   min-height: min-content;
   max-height: stretch;
 }
@@ -669,11 +671,13 @@
    bottom one, or lower when the window leaves less. */
 .star-corner {
   --star-gap: 0px;
+  /* Moly leans out from the chat's edge; her panel stands well clear of the scrollbar. */
+  --card-inset: 0px;
+  --card-width: 496px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: flex-end;
-  width: 496px;
   min-height: 310px;
 }
 .star-corner::after {

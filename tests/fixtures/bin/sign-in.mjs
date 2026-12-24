@@ -4,6 +4,10 @@ import { spawn } from 'node:child_process'
 
 export default function login(kind) {
   const env = process.env
+  const claudePage =
+    env.STUB_LOGIN_SAME_LINE === '1'
+      ? ' https://claude.com/cai/oauth/authorize?state=fake\nPaste code here if prompted > \n'
+      : '\nhttps://claude.ai/oauth/authorize?state=fake\nPaste code here if prompted > '
   const stream =
     kind === 'claude' || (kind === 'grok' && env.STUB_LOGIN_STREAM !== 'stderr')
       ? process.stdout
@@ -11,8 +15,7 @@ export default function login(kind) {
   const other = stream === process.stdout ? process.stderr : process.stdout
   const transcript = {
     gh: '\n! First copy your one-time code: ABCD-1234\nOpen this URL to continue in your web browser: https://github.com/login/device\n',
-    claude:
-      "Opening browser to sign in…\nIf the browser didn't open, visit: https://claude.com/cai/oauth/authorize?state=fake\nPaste code here if prompted > \n",
+    claude: `Opening browser to sign in…\nIf the browser didn't open, visit:${claudePage}`,
     codex:
       'Starting local login server on http://localhost:1455.\nIf your browser did not open, navigate to this URL to authenticate:\n\nhttps://auth.openai.com/oauth/authorize?state=fake\n',
     grok: 'Opening browser…\nhttps://auth.x.ai/oauth2/authorize?state=fake&redirect_uri=http%3A%2F%2F127.0.0.1%3A5123%2Fcallback\n'

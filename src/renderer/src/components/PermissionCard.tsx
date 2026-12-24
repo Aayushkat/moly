@@ -63,7 +63,7 @@ export function PermissionCard({
   const respond = (optionId: string | null): void =>
     run(window.moly.respondPermission(request.requestId, optionId), request.sessionId)
   return (
-    <div role="group" aria-label={t('permission.label')} className="card">
+    <div role="group" aria-label={t('permission.label')} className="card request-card">
       <div className="p-3">
         <div className={`flex items-center gap-2 ${request.helper ? '' : 'font-medium'}`}>
           <StatusGlyph state="waiting" />

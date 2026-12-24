@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { defaultState } from '../src/main/store'
 import { t } from '../src/renderer/src/strings/t'
+import { expectClearAtWidths, expectHiddenByQuestion, THERE_AND_BACK } from './card-fixture'
 import { openFixture, sendEvent, sides } from './frontend-fixture'
 
-test('the update card stays above the composer and left of the preview', async () => {
+test('the update card takes the corner when it fits and leaves the chat free', async () => {
   test.setTimeout(60_000)
   const fixture = await openFixture()
   const { app, page } = fixture.launched
@@ -50,6 +51,13 @@ test('the update card stays above the composer and left of the preview', async (
     const alone = await sides(card)
     expect(alone.right).toBeGreaterThan(composer.right)
     expect(alone.bottom).toBeLessThanOrEqual((await sides(page.locator('.composer'))).top)
+
+    await expectClearAtWidths(page, card, THERE_AND_BACK, 1800)
+    await expectHiddenByQuestion(page, card, fixture.sessionId)
+
+    await page.evaluate((id) => window.moly.navigatePreview(id, 'about:blank'), fixture.sessionId)
+    await expect(preview).toBeVisible()
+    await expectClearAtWidths(page, card)
   } finally {
     await fixture.close()
   }

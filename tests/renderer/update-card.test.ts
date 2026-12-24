@@ -85,10 +85,12 @@ it('starts the self-check after an update, leads a failed one to About and can b
   await click(button(container, t('common.close')))
   expect(updateSettings).toHaveBeenCalledWith({ cliNoticeClosed: { claude: '2', codex: null } })
 
-  const results = [{ id: 'limit-event', ok: false, detail: 'no event' }]
+  const results = [
+    { id: 'limit-event', agent: 'claude' as const, state: 'failed' as const, detail: 'no event' }
+  ]
   act(() => useMoly.setState({ cliCheck: { ...cliCheck, results } }))
   await click(button(container, t('updateCard.checkFailed')))
-  expect(useMoly.getState().settingsView).toBe('about')
+  expect(useMoly.getState()).toMatchObject({ settingsView: 'about', settingsFocus: 'self-check' })
 })
 
 it('restarts into a Moly update, retries a failed one and follows its events', async () => {

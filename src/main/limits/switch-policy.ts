@@ -130,7 +130,7 @@ export function accountLimits(
   state: AppState,
   limits: Pick<LimitService, 'snapshot' | 'exhaustedUntil'>,
   now: () => number = Date.now,
-  spaceId: string
+  spaceId: string | null
 ): AccountLimits {
   return {
     remaining: (id) => remainingPct(limits.snapshot(id), now()),

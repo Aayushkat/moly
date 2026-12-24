@@ -12,9 +12,16 @@ import { TitleBar } from '../../src/renderer/src/components/TitleBar'
 import { SettingsPanel } from '../../src/renderer/src/components/SettingsPanel'
 import { useMoly } from '../../src/renderer/src/store'
 import { resetTime } from '../../src/renderer/src/format'
-import type { AppState, Project, Session, Task } from '../../src/shared/types'
+import type {
+  AppState,
+  CliCheck,
+  Project,
+  SelfCheckResult,
+  Session,
+  SessionIdentityView,
+  Task
+} from '../../src/shared/types'
 import { t } from '../../src/renderer/src/strings/t'
-import type { CliCheck, SessionIdentityView } from '../../src/shared/types'
 import { sessionOf, taskOf } from '../fixtures/session'
 import { button, change, get, click, flush, mockMoly, render } from '../fixtures/dom'
 import { NO_READ_ERRORS } from '../fixtures/cli-check'
@@ -247,6 +254,58 @@ it('Settings does not claim an unread CLI is verified, and allows rerunning a ve
   expect(runSelfCheck).toHaveBeenCalledOnce()
   act(() => useMoly.setState({ cliCheck: { ...check, state: 'running' } }))
   expect(button(container, t('selfcheck.run')).disabled).toBe(true)
+})
+it('Settings lists each failure under its agent, GitHub and Grok too, and checks skipped for one reason together', async () => {
+  const failed = (id: string, agent: SelfCheckResult['agent']): SelfCheckResult => ({
+    id,
+    agent,
+    state: 'failed',
+    detail: `${agent} broke`
+  })
+  const results: SelfCheckResult[] = [
+    failed('sign-in-prompt-github', 'github'),
+    failed('moly-answers-grok', 'grok'),
+    { ...failed('limit-event', 'claude'), state: 'skipped', detail: 'no login' },
+    { ...failed('peer-refused', 'claude'), state: 'skipped', detail: 'no login' }
+  ]
+  useMoly.setState({ cliCheck: { ...check, results } })
+  const { container } = render(createElement(SelfCheckSection))
+  expect([...container.querySelectorAll('li')].map((item) => item.textContent)).toEqual([
+    'GitHub · sign-in pagegithub broke',
+    'Grok · moly commandgrok broke',
+    'Claude Code · live limit events, Claude Code · blocking other sessions’ messagesno login'
+  ])
+  expect([...container.querySelectorAll('h2')].map((heading) => heading.textContent)).toEqual([
+    t('selfcheck.failures'),
+    t('selfcheck.skipped')
+  ])
+  const [failures, notChecked] = [...container.querySelectorAll('h2 svg')]
+  expect(failures?.innerHTML).not.toBe(notChecked?.innerHTML)
+})
+it('Settings gives the reason for skipped checks even when nothing failed', async () => {
+  const results: SelfCheckResult[] = [
+    { id: 'limit-event', agent: 'claude', state: 'skipped', detail: 'no login' }
+  ]
+  useMoly.setState({ cliCheck: { ...check, state: 'verified', results } })
+  const { container } = render(createElement(SelfCheckSection))
+  expect(container.querySelector('[role=dialog]')?.textContent).toContain('no login')
+  expect(container.textContent).not.toContain(t('selfcheck.failures'))
+})
+it('Settings opens the list when results arrive and when the update card asks again', async () => {
+  useMoly.setState({ cliCheck: null, settingsFocus: null })
+  const { container } = render(createElement(SelfCheckSection))
+  const results: SelfCheckResult[] = [
+    { id: 'limit-event', agent: 'claude', state: 'failed', detail: 'no event' }
+  ]
+  act(() => useMoly.setState({ cliCheck: { ...check, results } }))
+  expect(container.querySelector('[role=dialog]')).not.toBeNull()
+  await click(button(container, t('selfcheck.notVerified')))
+  expect(container.querySelector('[role=dialog]')).toBeNull()
+  act(() => useMoly.setState({ cliCheck: structuredClone({ ...check, results }) }))
+  expect(container.querySelector('[role=dialog]')).toBeNull()
+  act(() => useMoly.setState({ settingsFocus: 'self-check' }))
+  expect(container.querySelector('[role=dialog]')).not.toBeNull()
+  expect(useMoly.getState().settingsFocus).toBeNull()
 })
 it('the command palette still opens New task', async () => {
   const { state } = setup()
