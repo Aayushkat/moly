@@ -27,7 +27,7 @@ import { sessionOf } from '../../fixtures/session'
 import type { StateStore } from '../../../src/main/store'
 import { MAX_NUDGES } from '../../../src/shared/work-step-state'
 import { TASK_PLAN } from '../../fixtures/orchestrator'
-import { PROCESS_STATE_TIMEOUT_MS } from '../../fixtures/timeouts'
+import { PROCESS_STATE_TIMEOUT_MS } from '../../fixtures/timeouts.mts'
 import {
   builder,
   builderCommits,

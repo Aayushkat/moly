@@ -10,7 +10,7 @@ import { dayOf } from '../../../src/shared/day'
 import { runGit } from '../../fixtures/git'
 import { TASK_PLAN } from '../../fixtures/orchestrator'
 import { sessionOf } from '../../fixtures/session'
-import { PROCESS_STATE_TIMEOUT_MS } from '../../fixtures/timeouts'
+import { PROCESS_STATE_TIMEOUT_MS } from '../../fixtures/timeouts.mts'
 import { READY_BRANCH } from '../../../src/shared/orchestrator/landing'
 import { MAX_MERGE_ATTEMPTS } from '../../../src/shared/orchestrator/merge-queue'
 import {

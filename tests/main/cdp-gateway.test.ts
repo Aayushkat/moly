@@ -8,7 +8,7 @@ import { installCdpGateway, previewWsEndpoint } from '../../src/main/preview/cdp
 import { PreviewLeases } from '../../src/main/preview/cdp/preview-leases'
 import { PreviewTokens } from '../../src/main/preview/cdp/preview-tokens'
 import { fakePreviewWebContents, type FakePreviewWebContents } from '../fixtures/fake-preview'
-import { PROCESS_STATE_TIMEOUT_MS } from '../fixtures/timeouts'
+import { PROCESS_STATE_TIMEOUT_MS } from '../fixtures/timeouts.mts'
 
 const cleanups: (() => Promise<void>)[] = []
 afterEach(async () => {

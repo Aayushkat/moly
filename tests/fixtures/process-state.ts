@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { expect, vi } from 'vitest'
-import { PROCESS_STATE_TIMEOUT_MS } from './timeouts'
+import { PROCESS_STATE_TIMEOUT_MS } from './timeouts.mts'
 
 const stateOf = (pid: number): string => {
   try {

@@ -1,5 +1,5 @@
 import { defineConfig } from '@playwright/test'
-import { TEST_BUILD_ID } from './tests/fixtures/build-stamp'
+import { TEST_BUILD_ID } from './tests/fixtures/build-stamp.mts'
 
 // Specs import main-process modules that read the build-time __BUILD_ID__, which only the vite
 // builds define. Workers load this config before any spec.

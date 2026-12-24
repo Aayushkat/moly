@@ -5,7 +5,7 @@ import type { GoalSource } from '../../../src/shared/orchestrator/state'
 import { TASK_PLAN } from '../../fixtures/orchestrator'
 import { runGit } from '../../fixtures/git'
 import { IDENTITY } from '../../fixtures/identity'
-import { SHELL_TEST_TIMEOUT_MS } from '../../fixtures/timeouts'
+import { SHELL_TEST_TIMEOUT_MS } from '../../fixtures/timeouts.mts'
 import {
   deps,
   env,

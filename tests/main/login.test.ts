@@ -14,7 +14,7 @@ import {
 import { startSignIn, type SignInRun } from '../../src/main/accounts/login'
 import { cliName } from '../../src/main/accounts/sign-in'
 import { groupAnswers, waitForProcessGone } from '../fixtures/process-state'
-import { PROCESS_STATE_TIMEOUT_MS } from '../fixtures/timeouts'
+import { PROCESS_STATE_TIMEOUT_MS } from '../fixtures/timeouts.mts'
 import { FIXTURE_BIN, fakeCommand } from '../fixtures/fake-cli'
 import { pathOf } from '../fixtures/platform'
 

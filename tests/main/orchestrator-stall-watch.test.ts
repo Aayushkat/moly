@@ -16,7 +16,7 @@ import { byId } from '../../src/shared/by-id'
 import { t } from '../../src/renderer/src/strings/t'
 import { fixtureGitEnv, runGit } from '../fixtures/git'
 import { TASK_PLAN } from '../fixtures/orchestrator'
-import { PROCESS_STATE_TIMEOUT_MS } from '../fixtures/timeouts'
+import { PROCESS_STATE_TIMEOUT_MS } from '../fixtures/timeouts.mts'
 import { sessionOf, taskOf } from '../fixtures/session'
 
 const START = new Date('2026-11-18T01:00:00.000Z')

@@ -11,7 +11,7 @@ import { readLibraryIndex, writeLibraryIndex } from '../../src/main/skills/libra
 import { placeSkill } from '../../src/main/skills/placement'
 import { addSkills as importSkills } from '../../src/main/skills/import-skills'
 import { hashSkillFolder } from '../../src/main/skills/content-hash'
-import { SHELL_TEST_TIMEOUT_MS } from '../fixtures/timeouts'
+import { SHELL_TEST_TIMEOUT_MS } from '../fixtures/timeouts.mts'
 import { BACKUP_URL as url, backupRemote, tempRoot, writeSkill } from '../fixtures/skills'
 import { onMac } from '../fixtures/platform'
 import { linkFolder } from '../fixtures/fs'

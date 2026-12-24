@@ -15,7 +15,7 @@ import { remoteUrls } from '../../src/main/tickets/github'
 import { failedTests } from '../../src/shared/orchestrator/full-run'
 import { replyGoal } from '../../src/shared/orchestrator/goal-text'
 import { parseDiff } from '../../src/shared/orchestrator/stop-rules'
-import { SHELL_TEST_TIMEOUT_MS } from '../fixtures/timeouts'
+import { SHELL_TEST_TIMEOUT_MS } from '../fixtures/timeouts.mts'
 import { onMac } from '../fixtures/platform'
 
 const REPO = fileURLToPath(new URL('../..', import.meta.url))

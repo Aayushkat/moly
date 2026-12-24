@@ -9,7 +9,7 @@ import {
 } from '../../src/shared/orchestrator/state'
 import { useMoly } from '../../src/renderer/src/store'
 import type { AppState, LimitSnapshot } from '../../src/shared/types'
-import { button, click, mockMoly, render, stubResizeObserver } from '../fixtures/dom'
+import { button, click, flush, mockMoly, render, stubResizeObserver } from '../fixtures/dom'
 import { startState } from '../fixtures/start-accounts'
 
 type Saved = OrchestratorSettingsChange
@@ -23,11 +23,16 @@ beforeEach(() => {
 })
 afterEach(() => act(() => useMoly.setState(useMoly.getInitialState(), true)))
 
-function settingsOf(orchestrator: OrchestratorState, state: AppState = startState()): HTMLElement {
-  return render(createElement(AutopilotAndChecks, { orchestrator, state })).container
+async function settingsOf(
+  orchestrator: OrchestratorState,
+  state: AppState = startState()
+): Promise<HTMLElement> {
+  const { container } = render(createElement(AutopilotAndChecks, { orchestrator, state }))
+  await flush()
+  return container
 }
 
-function settings(state?: AppState): HTMLElement {
+async function settings(state?: AppState): Promise<HTMLElement> {
   return settingsOf(newOrchestrator('p', []), state)
 }
 
@@ -49,8 +54,8 @@ function usedUp(accountId: string): LimitSnapshot {
   }
 }
 
-it('shows each level with its range and a separate planner row', () => {
-  const screen = settings()
+it('shows each level with its range and a separate planner row', async () => {
+  const screen = await settings()
   const levels = [...screen.querySelectorAll('li[aria-label^="Level"]')]
   expect(levels.map((level) => level.getAttribute('aria-label'))).toEqual([
     'Level 1',
@@ -62,14 +67,14 @@ it('shows each level with its range and a separate planner row', () => {
 })
 
 it('adds a level and removes one, handing the last level its range back', async () => {
-  const screen = settings()
+  const screen = await settings()
   await click(button(screen, '+ Add level'))
   expect(saved()).toHaveLength(4)
   await click(button(screen, 'Remove Level 3'))
   expect(saved().map(({ upTo }) => upTo)).toEqual([4, 10])
 })
 
-it('cannot add a sixth level or remove the only one', () => {
+it('cannot add a sixth level or remove the only one', async () => {
   const five = { ...newOrchestrator('p', []) }
   five.settings.whoBuilds.levels = [2, 4, 6, 8, 10].map((upTo) => ({
     agent: 'claude',
@@ -77,24 +82,24 @@ it('cannot add a sixth level or remove the only one', () => {
     effort: null,
     upTo
   }))
-  expect(button(settingsOf(five), '+ Add level').disabled).toBe(true)
+  expect(button(await settingsOf(five), '+ Add level').disabled).toBe(true)
   const one = newOrchestrator('p', [])
   one.settings.whoBuilds.levels = [{ agent: 'claude', model: null, effort: null, upTo: 10 }]
-  expect(button(settingsOf(one), 'Remove Level 1').disabled).toBe(true)
+  expect(button(await settingsOf(one), 'Remove Level 1').disabled).toBe(true)
 })
 
 it('moves a border by one and stops one short of the next level', async () => {
-  const screen = settings()
+  const screen = await settings()
   await click(button(screen, 'Higher: Level 1'))
   expect(saved().map(({ upTo }) => upTo)).toEqual([5, 6, 10])
   const edge = newOrchestrator('p', [])
   edge.settings.whoBuilds.levels[0].upTo = 5
-  expect(button(settingsOf(edge), 'Higher: Level 1').disabled).toBe(true)
-  expect(button(settingsOf(edge), 'Lower: Level 1').disabled).toBe(false)
+  expect(button(await settingsOf(edge), 'Higher: Level 1').disabled).toBe(true)
+  expect(button(await settingsOf(edge), 'Lower: Level 1').disabled).toBe(false)
 })
 
 it('greys an agent the space has no account of', async () => {
-  const screen = settings()
+  const screen = await settings()
   await click(button(screen, 'Agent for Level 1'))
   const codex = button(screen, 'Codex')
   expect(codex.getAttribute('aria-disabled')).toBe('true')
@@ -102,17 +107,17 @@ it('greys an agent the space has no account of', async () => {
   expect(button(screen, 'Claude').getAttribute('aria-disabled')).not.toBe('true')
 })
 
-it('says which agent has no free account', () => {
+it('says which agent has no free account', async () => {
   const state = startState()
   useMoly.setState({ limits: [usedUp('a'), usedUp('b')] })
-  const rows = [...settings(state).querySelectorAll('li[aria-label^="Level"]')]
+  const rows = [...(await settings(state)).querySelectorAll('li[aria-label^="Level"]')]
   expect(rows[1].textContent).toContain('No free Claude account')
   expect(rows[0].textContent).toContain('No free Codex account')
 })
 
-it('says nothing while the agent has a free account', () => {
+it('says nothing while the agent has a free account', async () => {
   useMoly.setState({ limits: [usedUp('a')] })
-  const rows = [...settings().querySelectorAll('li[aria-label^="Level"]')]
+  const rows = [...(await settings()).querySelectorAll('li[aria-label^="Level"]')]
   expect(rows[1].textContent).not.toContain('No free')
 })
 
@@ -126,7 +131,7 @@ it('saves a picked model and keeps the effort', async () => {
     effort: 'high',
     upTo: 6
   }
-  const screen = settingsOf(orchestrator, state)
+  const screen = await settingsOf(orchestrator, state)
   await click(button(screen, 'Model for Level 2'))
   await click(button(screen, 'Haiku'))
   expect(changeSettings.mock.calls.at(-1)?.[1].whoBuilds?.levels[1]).toMatchObject({
@@ -135,16 +140,16 @@ it('saves a picked model and keeps the effort', async () => {
   })
 })
 
-it('does not warn about the planner having no free account', () => {
+it('does not warn about the planner having no free account', async () => {
   useMoly.setState({ limits: [usedUp('a'), usedUp('b')] })
-  const planner = settings().querySelector('[aria-label="Planner"]')
+  const planner = (await settings()).querySelector('[aria-label="Planner"]')
   expect(planner?.textContent).not.toContain('No free')
 })
 
 it('shows Claude with its defaults as the reviewer next to the builder settings', async () => {
   const state = startState()
   state.agentOffers = { claude: { models: [], efforts: [{ value: 'high', name: 'High' }] } }
-  const screen = settings(state)
+  const screen = await settings(state)
   await act(async () => {})
   const row = screen.querySelector('[aria-label="Who reviews"]')
   expect(row?.textContent).toContain('Claude')
@@ -161,7 +166,7 @@ it('saves reviewer model and effort without changing builders', async () => {
     }
   }
   const orchestrator = newOrchestrator('p', [])
-  const screen = settingsOf(orchestrator, state)
+  const screen = await settingsOf(orchestrator, state)
   await click(button(screen, 'Model for Who reviews'))
   await click(button(screen, 'Opus'))
   expect(changeSettings).toHaveBeenLastCalledWith('p', {
@@ -177,7 +182,7 @@ it('saves reviewer model and effort without changing builders', async () => {
 it('resets the reviewer model and effort when switching agent', async () => {
   const orchestrator = newOrchestrator('p', [])
   orchestrator.settings.whoReviews = { agent: 'codex', model: 'saved-model', effort: 'high' }
-  const screen = settingsOf(orchestrator)
+  const screen = await settingsOf(orchestrator)
   await click(button(screen, 'Agent for Who reviews'))
   await click(button(screen, 'Claude'))
   expect(changeSettings).toHaveBeenLastCalledWith('p', {

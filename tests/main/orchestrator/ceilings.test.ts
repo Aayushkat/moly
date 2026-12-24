@@ -6,7 +6,7 @@ import type { DraftTask } from '../../../src/shared/orchestrator/plan'
 import { findTask } from '../../../src/main/orchestrator/views'
 import { runGit } from '../../fixtures/git'
 import { taskOf } from '../../fixtures/session'
-import { PROCESS_STATE_TIMEOUT_MS } from '../../fixtures/timeouts'
+import { PROCESS_STATE_TIMEOUT_MS } from '../../fixtures/timeouts.mts'
 import {
   builderCommits,
   created,

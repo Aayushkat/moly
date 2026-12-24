@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config'
-import { TEST_BUILD_ID } from './tests/fixtures/build-stamp'
-import { SHELL_TEST_TIMEOUT_MS } from './tests/fixtures/timeouts'
+import { TEST_BUILD_ID } from './tests/fixtures/build-stamp.mts'
+import { SHELL_TEST_TIMEOUT_MS } from './tests/fixtures/timeouts.mts'
 
 export default defineConfig({
   define: {

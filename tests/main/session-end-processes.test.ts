@@ -11,7 +11,7 @@ import { fakeAgentCommand } from '../fixtures/fake-agent-command'
 import { withSpaceMcpServers } from '../fixtures/mcp'
 import { isProcessRunning, waitForProcessGone } from '../fixtures/process-state'
 import { sessionOf, taskOf } from '../fixtures/session'
-import { PROCESS_STATE_TIMEOUT_MS } from '../fixtures/timeouts'
+import { PROCESS_STATE_TIMEOUT_MS } from '../fixtures/timeouts.mts'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/unused' } }))
 

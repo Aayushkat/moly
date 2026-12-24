@@ -17,7 +17,7 @@ import { t } from '../../../src/renderer/src/strings/t'
 import { dayOf } from '../../../src/shared/day'
 import { runGit } from '../../fixtures/git'
 import { sessionOf } from '../../fixtures/session'
-import { PROCESS_STATE_TIMEOUT_MS } from '../../fixtures/timeouts'
+import { PROCESS_STATE_TIMEOUT_MS } from '../../fixtures/timeouts.mts'
 import {
   answerQuestion,
   archiveSession,

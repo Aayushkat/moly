@@ -73,7 +73,7 @@ const namesSecret = (rel: string): boolean =>
   NEVER_SHARED.some((secret) => relWithin(secret, rel.toLowerCase()))
 
 const realpathOrNull = (path: string): Promise<string | null> =>
-  unlessCode('ENOENT', null, realpath(path))
+  unlessCode(['ENOENT', 'ELOOP'], null, realpath(path))
 
 export async function ensureStrictHome(input: {
   home: string
@@ -156,18 +156,22 @@ export async function ensureStrictHome(input: {
 
   async function hasSecretLink(source: string): Promise<boolean> {
     if (!(await lstat(source)).isDirectory()) return false
-    let entries
     try {
-      entries = await readdir(source, { recursive: true, withFileTypes: true })
+      return await containsSecretLink(source)
     } catch (error) {
       if (isPermissionDenied(error))
         throw new Error(t('strict.folderUnreadable', { path: source }), { cause: error })
       throw error
     }
-    for (const entry of entries) {
-      if (!entry.isSymbolicLink()) continue
-      const path = join(entry.parentPath, entry.name)
-      if (await leadsToSecret(path)) return true
+  }
+
+  // Never follows a directory link, so a link loop cannot walk back into this folder.
+  async function containsSecretLink(dir: string): Promise<boolean> {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name)
+      if (entry.isSymbolicLink()) {
+        if (await leadsToSecret(path)) return true
+      } else if (entry.isDirectory() && (await containsSecretLink(path))) return true
     }
     return false
   }

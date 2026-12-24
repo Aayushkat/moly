@@ -1,7 +1,7 @@
 import { ConversationIndex } from '../../src/main/conversations/conversation-index'
 import { sessionOf, taskOf } from '../fixtures/session'
 import { createTaskFromTicket } from '../../src/main/tickets/tickets'
-import { PROCESS_STATE_TIMEOUT_MS } from '../fixtures/timeouts'
+import { PROCESS_STATE_TIMEOUT_MS } from '../fixtures/timeouts.mts'
 import { Transcript } from '../../src/main/agents/transcript'
 import { sessionNeedsYou } from '../../src/renderer/src/board-model'
 import { SavedChats } from '../../src/main/agents/saved-chats'

@@ -23,7 +23,7 @@ import { paths } from '../../src/main/paths'
 import type { Platform } from '../../src/shared/platform'
 import { t } from '../../src/renderer/src/strings/t'
 import { CLAUDE_PLAN_EXIT_OPTIONS } from '../fixtures/controlled-agent'
-import { SHELL_TEST_TIMEOUT_MS } from '../fixtures/timeouts'
+import { SHELL_TEST_TIMEOUT_MS } from '../fixtures/timeouts.mts'
 import { onMac, systemPath } from '../fixtures/platform'
 
 const system = vi.hoisted(() => ({ platform: 'mac' as Platform }))
