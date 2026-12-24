@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   exitLog: vi.fn<(line: string) => void>(),
   quit: vi.fn(),
   relaunch: vi.fn(),
+  exit: vi.fn(),
   softRestart: async (): Promise<void> => {},
   prepareRestart: vi.fn<(mode: string, hooks: unknown) => Promise<void>>(async () => {}),
   update: vi.fn(),
@@ -62,6 +63,7 @@ vi.mock('electron', async () => {
     setAboutPanelOptions: vi.fn(),
     quit: h.quit,
     relaunch: h.relaunch,
+    exit: h.exit,
     dock: { hide: vi.fn(), setBadge: vi.fn() }
   })
   const display = { id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }
@@ -114,6 +116,11 @@ vi.mock('electron', async () => {
     }
   }
 })
+// The suite exercises the macOS start path; Linux would refuse to start before it.
+vi.mock('../../src/main/platform', async () => ({
+  platform: 'mac',
+  systemSupported: true
+}))
 vi.mock('../../src/main/window-memory', () => ({
   readSavedWindow: () => null,
   rememberWindow: () => ({ flush: async () => {} })

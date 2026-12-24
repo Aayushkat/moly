@@ -26,6 +26,12 @@ export default defineConfig(
   },
   tseslint.configs.recommended,
   {
+    rules: {
+      // An underscore prefix marks an argument a callback must accept but does not use.
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }]
+    }
+  },
+  {
     files: ['**/*.{js,mjs}'],
     rules: {
       '@typescript-eslint/explicit-function-return-type': 'off'
