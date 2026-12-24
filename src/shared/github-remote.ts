@@ -12,14 +12,14 @@ function githubPath(remote: string): string | null {
 }
 
 export function githubRepo(remote: string): string | null {
-  const [owner, repo] = (githubPath(remote) ?? '')
+  const [owner, repo, ...extra] = (githubPath(remote) ?? '')
     .replace(/^\/+|\/+$/g, '')
     .replace(/\.git$/i, '')
     .split('/')
-  return owner && repo ? `${owner}/${repo}` : null
+  return owner && repo && extra.length === 0 ? `${owner}/${repo}` : null
 }
 
-// A remote without both owner and repo is not one Moly can send work to.
+// A remote must identify one repository, not a path inside it.
 export function isGithubRemote(remote: string): boolean {
   return githubRepo(remote) !== null
 }
