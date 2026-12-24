@@ -62,8 +62,9 @@ updates, build review presets from them and back the library up with Git.
 
 ## Account pooling
 
-Connect several Claude and ChatGPT (Codex) accounts, and Moly treats them as one pool. It shows the usage and limits of each account, and when one reaches its limit, Moly moves
-the work to the next account, so your agents keep going.
+Connect several Claude and ChatGPT (Codex) accounts, and Moly treats them as one pool. You can see
+each account’s usage and limits. When one account reaches its limit, Moly moves the work to the next
+account so your agents can keep going.
 
 <img src=".github/readme/limits.png" width="560" alt="The limits panel: how much of its 5-hour window each account in the pool has used.">
 

@@ -141,7 +141,8 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
       },
       importing: 'Імпортуємо…',
       empty: 'Сервери не знайдено',
-      emptyHint: 'Moly переглянула ваші файли Claude Code і Codex та .mcp.json ваших проєктів.',
+      emptyHint:
+        'Moly переглянула ваші файли Claude Code і Codex, а також файли .mcp.json у ваших проєктах.',
       rescan: 'Шукати знову',
       unreadable: 'Не вдалося прочитати {file}: {reason}',
       done: {
@@ -241,13 +242,13 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
     freeUp: 'Звільнити',
     freeUpAll: 'Звільнити все',
     freeAllConfirm:
-      'Звільнити {size}? Чати й точки повернення підуть у Кошик, решту буде видалено.',
+      'Звільнити {size}? Чати й контрольні точки буде переміщено в Смітник. Решту елементів зі списку буде видалено назавжди.',
     move: 'Перемістити',
     delete: 'Видалити',
     cancel: 'Скасувати',
-    inTrash: 'У Кошику',
+    inTrash: 'У Смітнику',
     freed: 'Звільнено',
-    trashNote: 'Переміщено в Кошик. Очистьте Кошик, щоб повернути місце.',
+    trashNote: 'Переміщено в Смітник. Очистьте Смітник, щоб звільнити місце.',
     recycleFailed: '{path} не вдалося перемістити в Кошик.',
     stuckDeletes:
       'Windows не прийняла ці видалені елементи в Кошик. Moly зберігає їх і спробує знову під час виходу:',
@@ -271,20 +272,20 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
         many: 'Завантажені пакети в {count} worktree без роботи'
       },
       chats: 'Журнали чатів, старші за {days} днів',
-      checkpoints: 'Точки повернення видалених чатів'
+      checkpoints: 'Контрольні точки видалених чатів'
     },
     why: {
       worktrees:
         'Їхню роботу злито, незбереженого не лишилося, і ніхто не відкривав їх {days} днів',
       packages: 'Агент завантажить їх знову, коли цей worktree знадобиться наступного разу',
       chats: 'Лише чати сесій, яких Moly більше не показує',
-      checkpoints: 'До них уже ніщо не може повернутися'
+      checkpoints: 'Чати, до яких належали ці контрольні точки, уже видалено'
     },
     confirm: {
-      worktrees: 'Назавжди видалити {size} злитих worktree?',
-      packages: 'Назавжди видалити {size} завантажених пакетів?',
-      chats: 'Перемістити {size} старих чатів у Кошик?',
-      checkpoints: 'Перемістити {size} точок повернення в Кошик?'
+      worktrees: 'Назавжди видалити злиті worktree ({size})?',
+      packages: 'Назавжди видалити завантажені пакети ({size})?',
+      chats: 'Перемістити старі чати ({size}) у Смітник?',
+      checkpoints: 'Перемістити контрольні точки ({size}) у Смітник?'
     },
     went: {
       worktrees: 'Worktree · {title}',
@@ -301,7 +302,7 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
         worktrees: 'Злиті worktree',
         packages: 'Завантажені пакети',
         chats: 'Старі журнали чатів',
-        checkpoints: 'Точки повернення видалених чатів'
+        checkpoints: 'Контрольні точки видалених чатів'
       },
       nothingFreed: 'Місце не звільнено',
       freed: 'Звільнено {size}',
@@ -318,14 +319,14 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
       keptGroup: 'Збережено: {items} — {reason}',
       items: {
         worktrees: {
-          one: '{count} робоче дерево',
-          few: '{count} робочі дерева',
-          many: '{count} робочих дерев'
+          one: '{count} worktree',
+          few: '{count} worktree',
+          many: '{count} worktree'
         },
         packages: {
-          one: '{count} папка пакунків',
-          few: '{count} папки пакунків',
-          many: '{count} папок пакунків'
+          one: '{count} папка пакетів',
+          few: '{count} папки пакетів',
+          many: '{count} папок пакетів'
         },
         chats: {
           one: '{count} журнал чату',
@@ -333,9 +334,9 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
           many: '{count} журналів чату'
         },
         checkpoints: {
-          one: '{count} точка повернення',
-          few: '{count} точки повернення',
-          many: '{count} точок повернення'
+          one: '{count} контрольна точка',
+          few: '{count} контрольні точки',
+          many: '{count} контрольних точок'
         }
       },
       reason: {
@@ -402,13 +403,13 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
     install: 'Встановити',
     installing: 'Встановлення…',
     failed: 'Не вдалося встановити: {reason}',
-    retry: 'Повторити',
+    retry: 'Спробувати ще раз',
     startAgain: 'Запустити знову',
     signIn: 'Увійти',
     details: 'Подробиці',
     output: 'Вивід інсталятора',
     noOutput: 'Інсталятор нічого не вивів.',
-    folders: 'Теки, де шукала Moly'
+    folders: 'Папки, у яких Moly шукала програми'
   },
   cliUpdate: {
     npmPermission: 'npm не зміг записати в {folder}: доступ заборонено',
@@ -491,7 +492,7 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
     title: 'Jira',
     none: 'Немає',
     scopeTitle: '{name} · Jira',
-    lead: 'Дає змогу брати тікети Jira в нові робочі копії. Moly читає Jira з API-токеном простору і не віддає його агентам.',
+    lead: 'Створюйте worktree з тікетів Jira. Moly використовує API-токен простору для читання даних із Jira й не передає його агентам.',
     key: {
       title: '1. Підключення Jira',
       detail: 'Виберіть сайт Jira в розділі «Акаунти» налаштувань простору.',
@@ -501,8 +502,9 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
       accepted: 'Jira приймає API-токен сайту {site}'
     },
     source: {
-      title: '2. Тікети в «Новій робочій копії»',
-      detail: '«Нова робоча копія» › «З тікета» показує перші 50 задач, які знаходить фільтр.',
+      title: '2. Тікети у вікні «Новий worktree»',
+      detail:
+        'У розділі «Новий worktree» › «З тікета» показано перші 50 тікетів, що відповідають фільтру.',
       countNone: 'Фільтр не знаходить тікетів',
       count: {
         one: 'Фільтр знаходить {count} тікет',
@@ -515,18 +517,19 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
     },
     filter: {
       title: 'Фільтр',
-      lead: 'JQL-запит для тікетів цього простору. Залиште порожнім, щоб бачити свої відкриті задачі.',
+      lead: 'JQL-запит визначає, які тікети показувати в цьому просторі. Залиште поле порожнім, щоб бачити свої відкриті тікети.',
       label: 'JQL-фільтр',
       save: 'Зберегти фільтр'
     },
     accounts: {
       site: 'Адреса сайту',
-      email: 'Пошта',
+      email: 'Електронна адреса',
       token: 'API-токен',
       tokenEmpty: 'Вставте API-токен Jira.',
       tokenMalformed: 'Це не схоже на API-токен Jira. Вставте його ще раз.',
-      badEmail: 'Вкажіть пошту акаунта Atlassian, якому належить токен.',
-      rejected: 'Jira відхилив цю пошту або API-токен. Перевірте їх і спробуйте ще раз.',
+      badEmail: 'Укажіть електронну адресу акаунта Atlassian, якому належить токен.',
+      rejected:
+        'Jira відхилив цю електронну адресу або API-токен. Перевірте їх і спробуйте ще раз.',
       refused: 'Jira відмовив у доступі до цього сайту. Перевірте права акаунта.',
       notJira: 'За цією адресою Jira не знайдено. Перевірте адресу сайту.',
       failed: 'Не вдалося перевірити сайт Jira. Спробуйте ще раз.',
@@ -543,8 +546,8 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
       badPath: 'Укажіть шлях до ресурсу Jira REST v2.',
       keyRejected:
         'Jira відхилив цю електронну адресу або API-токен. Перевірте їх і спробуйте ще раз.',
-      forbidden: 'Jira відмовив у доступі. Перевірте права облікового запису.',
-      notFound: 'Цей ресурс Jira не знайдено або він недоступний цьому обліковому запису.',
+      forbidden: 'Jira відмовив у доступі. Перевірте права акаунта.',
+      notFound: 'Цей ресурс Jira не знайдено або він недоступний цьому акаунту.',
       busy: 'Jira обмежує частоту запитів. Спробуйте пізніше.',
       refused: 'Jira відхилив запит. Перевірте поля та спробуйте ще раз.',
       unavailable:
@@ -595,8 +598,9 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
       accepted: 'Linear приймає ключ {server}'
     },
     source: {
-      title: '2. Тікети в «Новому worktree»',
-      detail: '«Новий worktree» › «З тікета» показує відкриті тікети Linear, призначені вам.',
+      title: '2. Тікети у вікні «Новий worktree»',
+      detail:
+        'У розділі «Новий worktree» › «З тікета» показано призначені вам відкриті тікети Linear.',
       countNone: 'У Linear немає відкритих тікетів для вас',
       count: {
         one: 'У Linear {count} відкритий тікет для вас',
@@ -645,7 +649,7 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
     grok: {
       noAccount: 'Спершу додайте акаунт Grok у цей простір',
       sandboxFileUnreadable:
-        'Moly не змогла додати захист тек для цієї сесії до {file}: {message}. Виправте або приберіть цей файл, а потім запустіть сесію знову.',
+        'Moly не змогла додати захист папок для цієї сесії до {file}: {message}. Виправте або приберіть цей файл, а потім запустіть сесію знову.',
       sandboxProfilesNotTable: 'запис profiles у ньому не є таблицею',
       refusedToStart: 'Grok відмовився запускатися (код {code}). Повідомлення: {output}'
     },
@@ -797,7 +801,7 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
       grokAccountUnknown: 'Невідомий акаунт Grok: {id}',
       githubAccountUnknown: 'Невідомий акаунт GitHub: {id}',
       commitNameInvalid: 'Ім’я для комітів має містити символ, який Git може зберегти',
-      commitEmailInvalid: 'Email для комітів виглядає неправильним',
+      commitEmailInvalid: 'Перевірте електронну адресу для комітів',
       privateKeyRequired: 'Виберіть приватний ключ, а не файл .pub',
       sshKeyExpansionUnsupported: 'Шляхи до SSH-ключів із ${…} не підтримуються',
       sshKeyMissing: 'SSH-ключ не знайдено: {path}',
@@ -829,7 +833,7 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
         'Схоже, секрет записано прямо в адресу або аргументи. Додайте сервер вручну й зберігайте секрет у заголовку чи змінній середовища.',
       importHeaders: 'Він задає більше одного заголовка, а Moly зберігає один на сервер.',
       importHeaderHelper: 'Його заголовки надходять від команди, а Moly команд не запускає.',
-      importWorkingDirectory: 'Він задає робочу теку, а Moly не вміє її задавати.',
+      importWorkingDirectory: 'Указано робочу папку, але Moly не підтримує цей параметр.',
       importFieldInvalid: 'Одне з його полів записано у вигляді, який Moly не може прочитати.',
       importAdded: 'Його вже додано до Moly.',
       importNameTaken: 'У Moly уже є інший сервер з назвою {name}.',
@@ -894,7 +898,7 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
     macSleepUnreadable: 'Moly не вдалося зрозуміти з виводу pmset, чи вимкнено сон Mac.',
     macSleepPermissionFailed: 'macOS не змінила дозвіл Moly перемикати сон: {detail}',
     macSleepPermissionUnreadable:
-      'Moly не вдалося запитати в sudo, чи можна їй перемикати сон Mac ({code}).',
+      'Moly не змогла перевірити через sudo, чи має дозвіл керувати режимом сну Mac ({code}).',
     macSleepCommandFailed: 'Moly не вдалося прочитати або перемкнути сон Mac ({command} {code}).',
     macSleepNotSwitchedOn:
       'sudo не дозволив Moly знову ввімкнути сон Mac. Щоб увімкнути його, виконайте в Терміналі «sudo pmset -a disablesleep 0».',
@@ -949,7 +953,7 @@ export const errorsAndIntegrations: Pick<Translation<'uk'>, KeysOf<'errors-and-i
     },
     secrets: {
       encryptionUnavailable:
-        'Windows зараз не може шифрувати секрети цього користувача, тому Moly не зберегла цей. Нічого не записано.',
+        'Windows зараз не може шифрувати секрети цього користувача, тому Moly не зберегла цей секрет. Нічого не записано.',
       undecryptable:
         'Moly не змогла розшифрувати цей збережений секрет. Його зберіг інший користувач Windows або інший комп’ютер. Введіть його знову.',
       vaultDamaged:
