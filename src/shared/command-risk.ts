@@ -39,6 +39,9 @@ const PACKAGE_NETWORK = setOf(
 )
 const GH_PUBLISH_ACTIONS = setOf('create merge edit close comment delete review upload reopen')
 
+const HIDING_OPENERS = setOf('$( <( >( <<')
+
+// `words` end with the files the command reads from through `<`.
 interface SimpleCommand {
   words: string[]
   writes: string[]
@@ -49,40 +52,49 @@ const LOCAL: Risk = { level: 'local' }
 const UNKNOWN: Risk = { level: 'unknown' }
 const outside = (...reasons: OutsideReason[]): Risk => ({ level: 'outside', reasons })
 
+// The character the shell reads at `at`: it drops a backslash-newline before it reads operators, so
+// one can split `$(`.
+function shellCharAt(line: string, at: number): string {
+  let from = at
+  while (line.startsWith('\\\n', from)) from += 2
+  return line[from] ?? ''
+}
+
 // Splits a shell line into simple commands. Anything that hides what runs (command substitution,
 // process substitution, here-documents, unbalanced quotes) makes the whole line unreadable: null.
 export function parseCommandLine(line: string): SimpleCommand[] | null {
   const commands: SimpleCommand[] = []
   let words: string[] = []
+  let reads: string[] = []
   let writes: string[] = []
   let word = ''
   let quoted = false
-  let writing = false
+  // The redirect whose word comes next: `<`, `<&`, `>` or `>&`.
+  let redirect = ''
   const endWord = (): void => {
     if (word || quoted) {
-      ;(writing ? writes : words).push(word)
-      writing = false
+      const list = redirect === '' ? words : redirect.startsWith('<') ? reads : writes
+      // After `&` a number is a stream and `-` closes one; anything else is a file.
+      if (!redirect.endsWith('&') || !/^[\d-]+$/.test(word)) list.push(word)
+      redirect = ''
     }
     word = ''
     quoted = false
   }
   const endCommand = (): boolean => {
     endWord()
-    if (writing) return false
-    if (words.length || writes.length) commands.push({ words, writes })
+    if (redirect) return false
+    if (words.length || reads.length || writes.length)
+      commands.push({ words: [...words, ...reads], writes })
     words = []
+    reads = []
     writes = []
     return true
   }
   for (let i = 0; i < line.length; i++) {
     const char = line[i]
     const next = line[i + 1]
-    if (
-      char === '`' ||
-      (char === '$' && next === '(') ||
-      (char === '<' && (next === '<' || next === '('))
-    )
-      return null
+    if (char === '`' || HIDING_OPENERS.has(char + shellCharAt(line, i + 1))) return null
     if (char === "'") {
       const end = line.indexOf("'", i + 1)
       if (end < 0) return null
@@ -94,24 +106,20 @@ export function parseCommandLine(line: string): SimpleCommand[] | null {
       while (end < line.length && line[end] !== '"') end += line[end] === '\\' ? 2 : 1
       if (end >= line.length) return null
       const inner = line.slice(i + 1, end)
-      if (inner.includes('$(') || inner.includes('`')) return null
-      word += inner.replace(/\\(.)/g, '$1')
+      if (/\$(?:\\\n)*\(|`/.test(inner)) return null
+      word += inner.replace(/\\(?:\n|(.))/g, '$1')
       quoted = true
       i = end
     } else if (char === '\\') {
-      word += next ?? ''
+      if (next !== '\n') word += next ?? ''
       i++
-    } else if (char === '>' || (char === '&' && next === '>')) {
+    } else if (char === '&' && (redirect === '<' || redirect === '>') && !word && !quoted) {
+      redirect += '&'
+    } else if (char === '<' || char === '>' || (char === '&' && next === '>')) {
       if (/^\d+$/.test(word) && !quoted) word = ''
       else endWord()
       if (char === '&') i++
-      if (line[i + 1] === '>') i++
-      if (line[i + 1] === '&') {
-        i++
-        while (/[\d-]/.test(line[i + 1] ?? '')) i++
-      } else writing = true
-    } else if (char === '<') {
-      endWord()
+      redirect = char === '<' ? '<' : '>'
     } else if (char === ';' || char === '|' || char === '&' || char === '\n') {
       if (!endCommand()) return null
       if ((char === '|' || char === '&') && next === char) i++

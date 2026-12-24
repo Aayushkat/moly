@@ -104,6 +104,66 @@ describe('commands that reach outside this worktree', () => {
   })
 })
 
+describe('commands continued on the next line with a backslash', () => {
+  it.each([
+    ['cat \\\n~/.ssh/id_rsa', 'cat ~/.ssh/id_rsa'],
+    ['cat ~/.s\\\nsh/id_rsa', 'cat ~/.ssh/id_rsa'],
+    ['cat "\\\n/etc/hosts"', 'cat "/etc/hosts"'],
+    ['echo x > \\\n/tmp/out.txt', 'echo x > /tmp/out.txt'],
+    ['cd src && \\\n  rm -rf dist', 'cd src && rm -rf dist'],
+    ['git \\\n  push origin main', 'git push origin main'],
+    ['r\\\nm -rf dist', 'rm -rf dist'],
+    ['git push origin main 2>\\\n&1', 'git push origin main 2>&1'],
+    ['npm \\\n  test', 'npm test']
+  ])('%j is judged as %j', (continued, oneLine) => {
+    expect(level(oneLine)).not.toBe('unknown')
+    expect(commandRisk(continued, WORKTREE)).toEqual(commandRisk(oneLine, WORKTREE))
+  })
+
+  it.each([
+    'echo $\\\n\\\n(rm -rf dist)',
+    'echo "$\\\n(rm -rf dist)"',
+    'cat <\\\n(rm -rf dist)',
+    'echo >\\\n(rm -rf dist)'
+  ])('%j still hides what runs', (command) => {
+    expect(level(command)).toBe('unknown')
+  })
+
+  it('a backslash and a newline in single quotes stay text', () => {
+    expect(commandRisk("rm -rf dist; echo 'cost $\\\n('", WORKTREE)).toEqual({
+      level: 'outside',
+      reasons: ['deletes']
+    })
+  })
+
+  it.each(['ls # list \\\nrm -rf dist', 'echo \\\\\nrm -rf dist'])(
+    '%j ends its first command at the newline',
+    (command) => {
+      expect(commandRisk(command, WORKTREE)).toEqual({ level: 'outside', reasons: ['deletes'] })
+    }
+  )
+})
+
+describe('redirects', () => {
+  it.each([
+    ['</dev/null git push origin main', ['publishes']],
+    ['git <&3 clean -fdx', ['deletes']],
+    ['npm test 2>&1#; git clean -fdx', ['deletes']],
+    ['grep < /etc/passwd root', ['elsewhere']]
+  ])('%s hides neither the program nor the file', (command, reasons) => {
+    expect(commandRisk(command, WORKTREE)).toEqual({ level: 'outside', reasons })
+  })
+
+  it.each([
+    ['npm test >&2', 'safe'],
+    ['npm test 2>&-', 'safe'],
+    ['npm test >&out.txt', 'local'],
+    ['npm test 2>&1>out.txt', 'local']
+  ])('%s is %s: only a file is written to', (command, expected) => {
+    expect(level(command)).toBe(expected)
+  })
+})
+
 describe('commands Moly cannot read', () => {
   it.each([
     'python script.py',
@@ -114,6 +174,8 @@ describe('commands Moly cannot read', () => {
     'bash -c "ls"',
     'ls | xargs cat',
     'cat <<EOF > notes.txt',
+    'echo done >(rm -rf dist)',
+    'echo done > >(rm -rf dist)',
     "echo 'unterminated",
     '',
     'npx some-unknown-tool',
