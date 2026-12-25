@@ -306,7 +306,7 @@ interface InTheWay {
   onDisk: string
 }
 
-// The untracked, not ignored files where merging commit into HEAD would write a file of its own.
+// Git may overwrite an ignored file without warning, so include it in the comparison.
 async function untrackedInTheWay(
   repoPath: string,
   commit: string,
@@ -319,14 +319,7 @@ async function untrackedInTheWay(
   const magic = icase ? ':(literal,icase)' : ':(literal)'
   const listed = await git(
     repoPath,
-    [
-      'ls-files',
-      '-z',
-      '--others',
-      '--exclude-standard',
-      '--',
-      ...added.map(({ path }) => magic + path)
-    ],
+    ['ls-files', '-z', '--others', '--', ...added.map(({ path }) => magic + path)],
     env
   )
   const byKey = new Map(added.map((file) => [key(file.path), file]))
