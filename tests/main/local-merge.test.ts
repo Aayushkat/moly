@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -583,6 +583,42 @@ describe('a clean turn end', () => {
     })
     await rm(join(repo, file))
     expect(await bar()).toEqual({ kind: 'merged' })
+  })
+
+  it.each([
+    ['settings/local/theme.json', 'settings'],
+    ['settings', 'settings/local/theme.json']
+  ])('preserves ignored %s when the merge adds %s', async (local, incoming) => {
+    const nestedRoot = local === 'settings' ? worktree : repo
+    await mkdir(join(nestedRoot, 'settings', 'local'), { recursive: true })
+    await commit(worktree, incoming, 'same bytes\n')
+    await writeFile(join(repo, '.git', 'info', 'exclude'), 'settings\n')
+    await writeFile(join(repo, local), 'same bytes\n')
+    expect(await runGit(env, repo, 'check-ignore', local)).toBe(local)
+    const before = await head()
+    await turnEnd()
+    expect(await readFile(join(repo, local), 'utf8')).toBe('same bytes\n')
+    expect(await head()).toBe(before)
+    expect(await bar()).toEqual({
+      kind: 'refused',
+      reason: 'untrackedDiffer',
+      files: [local],
+      waits: true
+    })
+    await rm(join(repo, local))
+    expect(await bar()).toEqual({ kind: 'merged' })
+    expect(await readFile(join(repo, incoming), 'utf8')).toBe('same bytes\n')
+  })
+
+  it('merges alongside an ignored sibling with a shared name prefix', async () => {
+    await mkdir(join(worktree, 'settings'))
+    await commit(worktree, 'settings/theme', 'incoming\n')
+    await mkdir(join(repo, 'settings'))
+    await writeFile(join(repo, '.git', 'info', 'exclude'), 'settings/\n')
+    await writeFile(join(repo, 'settings/theme.local'), 'mine\n')
+    await turnEnd()
+    expect(await bar()).toEqual({ kind: 'merged' })
+    expect(await readFile(join(repo, 'settings/theme.local'), 'utf8')).toBe('mine\n')
   })
 
   it('asks and changes nothing on Ask me', async () => {
